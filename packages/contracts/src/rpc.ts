@@ -444,7 +444,7 @@ export const WS_METHODS = {
   mcpAppsToolInfo: "mcpApps.toolInfo",
   mcpAppsReadResource: "mcpApps.readResource",
   mcpAppsUpdateModelContext: "mcpApps.updateModelContext",
-  // Synara Design canvas (design-canvas)
+  // DAK Design canvas (design-canvas)
   subscribeCanvasEvents: "canvas.subscribe",
   canvasList: "canvas.list",
   canvasGet: "canvas.get",
@@ -2004,7 +2004,7 @@ export class RpcScopeAuthorization extends RpcMiddleware.Service<RpcScopeAuthori
   { error: EnvironmentAuthorizationError },
 ) {}
 
-// ---- Synara Design canvas ----
+// ---- DAK Design canvas ----
 export class CanvasRpcError extends Schema.TaggedError<CanvasRpcError>()("CanvasRpcError", {
   message: Schema.String,
   code: Schema.optional(Schema.String),

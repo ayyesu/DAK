@@ -593,7 +593,7 @@ const INHERITED = new Set(
 const LAYER_ROOT_POSITIONING = /^(?:position|top|right|bottom|left|inset(?:-.+)?|z-index)$/;
 
 // Styles and classes are written separately; the rest only mean something to the editor.
-const SKIPPED_ATTRIBUTE = /^(?:style|class|data-name|data-hidden|data-locked|data-synara-.*)$/;
+const SKIPPED_ATTRIBUTE = /^(?:style|class|data-name|data-hidden|data-locked|data-dak-.*)$/;
 // Valid JSX in every toolchain: no namespaces (`a:b`) or dots.
 const JSX_ATTRIBUTE_NAME = /^[A-Za-z_][\w-]*$/;
 const REACT_RESERVED = /^(?:on|(?:ref|key|children|dangerouslysetinnerhtml)$)/i;
@@ -983,7 +983,7 @@ export function canvasNodeToReact(input: {
   const lines = layerId === null ? exportFrame() : target ? exportLayer(target) : null;
   const header = [
     "/**",
-    ` * ${["From Synara canvas", commentText(input.title)].filter(Boolean).join(": ")}`,
+    ` * ${["From DAK canvas", commentText(input.title)].filter(Boolean).join(": ")}`,
     ...(Number.isNaN(input.date.getTime())
       ? []
       : [

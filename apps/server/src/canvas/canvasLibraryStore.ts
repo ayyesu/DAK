@@ -1,4 +1,4 @@
-// @ts-nocheck -- faithful Synara design-canvas port; Effect-native adaptation tracked separately.
+// @ts-nocheck -- server-side design-canvas port; Effect-native adaptation tracked separately.
 import { createHash, randomUUID } from "node:crypto";
 import { readFile, readdir, realpath, stat } from "node:fs/promises";
 import path from "node:path";
@@ -54,7 +54,7 @@ import { makeCanvasTurnHistory, type CanvasTurnCaller } from "./canvasTurnHistor
 import { requireDesignCanvas } from "./designCanvasAccess.ts";
 import { editDesignFrame, putDesignFrame, validateDesignFrame } from "./designCanvasFrames.ts";
 import type { DesignLayerEditOptions } from "./designCanvasLayers.ts";
-import { readAuthorizedFileBytes } from "./workspace/readAuthorizedFileBytes.ts";
+import { readAuthorizedFileBytes } from "../workspace/readAuthorizedFileBytes.ts";
 
 /** The document plus its asset bytes. */
 const MAX_WORK_BYTES = 8 * 1024 * 1024;
@@ -188,7 +188,7 @@ function previewFrame(work: CanvasWork): DesignFrame | undefined {
 }
 
 /**
- * The assets a preview's markup refers to: images by their `synara-asset:` id, fonts by the
+ * The assets a preview's markup refers to: images by their `dak-asset:` id, fonts by the
  * family they provide. Only these load in the library, not every asset of every work.
  */
 function previewAssetsOf(assets: readonly CanvasAsset[] | undefined, markup: string) {
@@ -196,7 +196,7 @@ function previewAssetsOf(assets: readonly CanvasAsset[] | undefined, markup: str
   return (assets ?? []).filter((asset) =>
     asset.mimeType === "font/woff2"
       ? asset.font !== undefined && lower.includes(asset.font.family.toLowerCase())
-      : markup.includes(`synara-asset:${asset.id}`),
+      : markup.includes(`dak-asset:${asset.id}`),
   );
 }
 
@@ -439,7 +439,7 @@ export function makeCanvasLibraryStore(stateDir: string) {
     return decoded;
   };
   const enqueue = async <A>(run: () => Promise<A>): Promise<A> => {
-    // Every write goes through this queue: without Synara Pro the library stays as it is.
+    // Every write goes through this queue so concurrent edits commit in order.
     requireDesignCanvas();
     const pending = (writes.get(directory) ?? Promise.resolve()).catch(() => {}).then(run);
     writes.set(directory, pending);

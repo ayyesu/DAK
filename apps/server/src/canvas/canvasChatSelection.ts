@@ -1,4 +1,4 @@
-// @ts-nocheck -- faithful Synara design-canvas port; Effect-native adaptation tracked separately.
+// @ts-nocheck -- server-side design-canvas port; Effect-native adaptation tracked separately.
 import type { CanvasChatSelectionInput, CanvasWork, ThreadId } from "@dak/contracts";
 
 const SELECTION_TTL_MS = 30 * 60 * 1000;

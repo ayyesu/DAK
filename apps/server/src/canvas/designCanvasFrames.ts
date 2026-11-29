@@ -1,4 +1,4 @@
-// @ts-nocheck -- faithful Synara design-canvas port; Effect-native adaptation tracked separately.
+// @ts-nocheck -- server-side design-canvas port; Effect-native adaptation tracked separately.
 import { createHash } from "node:crypto";
 import {
   DESIGN_CANVAS_MAX_FRAMES,
@@ -9,7 +9,7 @@ import {
   type DesignLayerDuplicate,
   type DesignLayersEditInput,
 } from "@dak/contracts";
-import { stableJsonStringify } from "@dak/shared/browserAutomationCatalogue";
+import { stableJsonStringify } from "./stableJson.ts";
 import { serializeDesignLayers, validateDesignLayers } from "@dak/shared/designCanvasLayers";
 import { inlineDesignStyles, parseDeclarations } from "./designCanvasInline.ts";
 import {

@@ -16,7 +16,7 @@ import {
 /** The family a font asset is known by in designs: its catalog name or a work-local name. */
 export const designFontFamily = (asset: CanvasAsset) => asset.font?.family ?? `Canvas-${asset.id}`;
 
-export const DESIGN_LAYER_ATTRIBUTE = "data-synara-layer-id";
+export const DESIGN_LAYER_ATTRIBUTE = "data-dak-layer-id";
 export const DESIGN_HTML_TAGS = new Set(
   "div span p h1 h2 h3 h4 h5 h6 main section article header footer nav aside ul ol li dl dt dd table thead tbody tfoot tr th td caption colgroup col br hr pre code blockquote strong em b i u s small sub sup mark label button input textarea select option optgroup progress meter details summary figure figcaption img a".split(
     " ",
@@ -39,9 +39,7 @@ export function isDesignAttributeAllowed(tag: string, name: string, value: strin
   return (
     ATTRIBUTES.has(name) ||
     /^data-[a-z0-9_.:-]+$/.test(name) ||
-    (tag === "img" &&
-      name === "src" &&
-      /^synara-asset:[a-zA-Z0-9][a-zA-Z0-9_-]{0,79}$/.test(value)) ||
+    (tag === "img" && name === "src" && /^dak-asset:[a-zA-Z0-9][a-zA-Z0-9_-]{0,79}$/.test(value)) ||
     (tag === "img" &&
       name === "src" &&
       /^data:image\/(png|jpeg|gif|webp);base64,[a-zA-Z0-9+/=\s]+$/.test(value))

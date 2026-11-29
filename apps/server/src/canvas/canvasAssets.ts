@@ -1,10 +1,10 @@
-// @ts-nocheck -- faithful Synara design-canvas port; Effect-native adaptation tracked separately.
+// @ts-nocheck -- server-side design-canvas port; Effect-native adaptation tracked separately.
 import { realpath } from "node:fs/promises";
 import path from "node:path";
 import type { CanvasAssetUpload, CanvasImportImageInput } from "@dak/contracts";
-import { pngDimensions } from "./pngHeader.ts";
-import { jpegDimensions } from "./jpegHeader.ts";
-import { readAuthorizedFileBytes } from "./workspace/readAuthorizedFileBytes.ts";
+import { pngDimensions } from "../pngHeader.ts";
+import { jpegDimensions } from "../jpegHeader.ts";
+import { readAuthorizedFileBytes } from "../workspace/readAuthorizedFileBytes.ts";
 
 /** Work-owned assets have no chat retention lease, external URL, or startup credential. */
 export async function importCanvasAsset(

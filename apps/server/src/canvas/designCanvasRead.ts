@@ -1,4 +1,4 @@
-// @ts-nocheck -- faithful Synara design-canvas port; Effect-native adaptation tracked separately.
+// @ts-nocheck -- server-side design-canvas port; Effect-native adaptation tracked separately.
 // FILE: designCanvasRead.ts
 // Purpose: Cheap agent reads of a frame's layer forest: a compact indented tree and a
 //          bounded search by text, layer name or tag.
@@ -175,8 +175,8 @@ export function formatDesignLayerTree(
   const header = [
     `${plan.rootLayerId === null ? "Frame" : `Layer ${plan.rootLayerId} (parent ${plan.parentId ?? "frame root"}) in frame`} ${frame.id} ${preview(frame.title, 80)} ${frame.width}×${frame.height}, revision ${frame.revision}, ${total} layers, depth ${plan.depth}.`,
     sizes
-      ? "Sizes are W×H in frame pixels, measured by an open Synara window."
-      : "Sizes show ? because no open Synara window measured this frame.",
+      ? "Sizes are W×H in frame pixels, measured by an open DAK window."
+      : "Sizes show ? because no open DAK window measured this frame.",
   ];
   if (plan.rootLayerId === null && frame.style)
     header.push(

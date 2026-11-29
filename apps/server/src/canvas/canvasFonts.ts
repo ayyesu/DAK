@@ -1,4 +1,4 @@
-// @ts-nocheck -- faithful Synara design-canvas port; Effect-native adaptation tracked separately.
+// @ts-nocheck -- server-side design-canvas port; Effect-native adaptation tracked separately.
 // FILE: canvasFonts.ts
 // Purpose: Google Fonts catalog and download-once WOFF2 store for design canvas works.
 //          Designs name a family (`font-family: Inter`); its Latin files become

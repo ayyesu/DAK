@@ -1,11 +1,11 @@
-// @ts-nocheck -- faithful Synara design-canvas port; Effect-native adaptation tracked separately.
+// @ts-nocheck -- server-side design-canvas port; Effect-native adaptation tracked separately.
 import { randomUUID } from "node:crypto";
 import type {
   CanvasMeasuredLayer,
   CanvasStreamEvent,
   CanvasSubmitRenderInput,
 } from "@dak/contracts";
-import { pngDimensions } from "./pngHeader.ts";
+import { pngDimensions } from "../pngHeader.ts";
 
 const RENDER_TIMEOUT_MS = 20_000;
 /** Measuring only lays the frame out; a tree read waits this long before showing `?`. */
@@ -49,7 +49,7 @@ function requestFromWindow<A>(
   const { signal, label } = options;
   if (renderClients <= 0)
     return Promise.reject(
-      new Error(`${label}s need an open Synara window. Ask the user to open Synara, then retry.`),
+      new Error(`${label}s need an open DAK window. Ask the user to open DAK, then retry.`),
     );
   if (signal?.aborted) return Promise.reject(new Error(`${label} cancelled.`));
   const requestId = `render_${randomUUID()}`;
@@ -75,7 +75,7 @@ function requestFromWindow<A>(
       },
       timer: setTimeout(() => {
         settle();
-        reject(new Error(`No Synara window answered the ${label.toLowerCase()} request in time.`));
+        reject(new Error(`No DAK window answered the ${label.toLowerCase()} request in time.`));
       }, options.timeoutMs),
     });
     signal?.addEventListener("abort", abort, { once: true });
@@ -84,7 +84,7 @@ function requestFromWindow<A>(
 }
 
 /**
- * The server has no layout engine, so an open Synara window renders the frame through the same
+ * The server has no layout engine, so an open DAK window renders the frame through the same
  * sanitized renderer the canvas uses and posts back a PNG. The first answer wins. With
  * `layerId` the image is the frame cropped to that layer's box.
  */
@@ -148,7 +148,7 @@ export function requestCanvasMeasure(
         if ("error" in result) throw new Error(`Measuring failed: ${result.error}`);
         // An older window answers every render request with an image.
         if (!("layers" in result))
-          throw new Error("Measuring failed: this Synara window cannot measure layers.");
+          throw new Error("Measuring failed: this DAK window cannot measure layers.");
         return new Map(
           result.layers.filter((layer) => wanted.has(layer.id)).map((layer) => [layer.id, layer]),
         );
