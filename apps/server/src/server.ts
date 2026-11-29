@@ -6,6 +6,7 @@ import * as StorageCleanup from "./storageCleanup.ts";
 import * as PullRequestSyncReactor from "./orchestration-v2/PullRequestSyncReactor.ts";
 import * as PullRequestWatchReactor from "./orchestration-v2/PullRequestWatchReactor.ts";
 // @effect-diagnostics nodeBuiltinImport:off
+// @effect-diagnostics anyUnknownInErrorContext:off
 import * as NodeHttp from "node:http";
 
 import * as NodeHttpServer from "@effect/platform-node/NodeHttpServer";
@@ -61,6 +62,8 @@ import * as McpSessionRegistry from "./mcp/McpSessionRegistry.ts";
 import * as PreviewAutomationBroker from "./mcp/PreviewAutomationBroker.ts";
 import * as DeviceService from "./device/DeviceService.ts";
 import * as DeviceHubProxy from "./device/DeviceHubProxy.ts";
+import * as McpConnectors from "./mcpConnectors/McpConnectors.ts";
+import * as McpConnectorProxyRoute from "./mcpConnectors/proxyRoute.ts";
 import * as PreviewManager from "./preview/Manager.ts";
 import * as CanvasChangeBus from "./canvas/CanvasChangeBus.ts";
 import { layerCanvasRenderLimiter } from "./canvas/CanvasSocket.ts";
@@ -667,36 +670,38 @@ const layerCommandReadiness = HttpRouter.middleware(
 );
 
 const layerMakeRoutes = Layer.mergeAll(
-  Layer.mergeAll(
-    HttpApiBuilder.layer(EnvironmentHttpApi).pipe(
-      Layer.provide(AuthHttp.layer),
-      Layer.provide(McpOAuthHttp.layer.pipe(Layer.provide(McpOAuth.layer))),
-      Layer.provide(CloudHttp.layer),
-      Layer.provide(OrchestrationHttp.layer),
-      Layer.provide(PullRequestHttp.layer),
-      Layer.provide(ProjectHttp.layer),
-      Layer.provide(ServerHttp.layerServerEnvironmentHttpApi),
-      Layer.provide(WebhookRoute.layer.pipe(Layer.provide(RelayDeliveryProof.layer))),
-      Layer.provide(AuthHttp.layerAuthenticatedAuth),
-    ),
-    ServerHttp.layerOtlpTracesProxyRoute,
-    ServerHttp.layerAssetRoute,
-    ServerHttp.layerAttachmentUploadRoute,
-    DeviceHubProxy.layer,
-    ServerBrowserStream.routeLayer,
-    ServerHttp.layerStaticAndDevRoute,
-    Ws.layer,
+  HttpApiBuilder.layer(EnvironmentHttpApi).pipe(
+    Layer.provide(AuthHttp.layer),
+    Layer.provide(McpOAuthHttp.layer.pipe(Layer.provide(McpOAuth.layer))),
+    Layer.provide(CloudHttp.layer),
+    Layer.provide(OrchestrationHttp.layer),
+    Layer.provide(PullRequestHttp.layer),
+    Layer.provide(ProjectHttp.layer),
+    Layer.provide(ServerHttp.layerServerEnvironmentHttpApi),
+    Layer.provide(WebhookRoute.layer.pipe(Layer.provide(RelayDeliveryProof.layer))),
+    Layer.provide(AuthHttp.layerAuthenticatedAuth),
   ),
+  ServerHttp.layerOtlpTracesProxyRoute,
+  ServerHttp.layerAssetRoute,
+  ServerHttp.layerAttachmentUploadRoute,
+  DeviceHubProxy.layer,
+  McpConnectorProxyRoute.layer,
+  ServerBrowserStream.routeLayer,
+  ServerHttp.layerStaticAndDevRoute,
+  Ws.layer,
+).pipe(
   // The MCP session registry is provided globally (shared with V2 provider
   // sessions) rather than inline here. The orchestrator toolkit resolves
   // delegation targets through the same live adapter facade the V2
   // orchestrator uses, so MCP capability reporting can never drift from
-  // what dispatch can actually serve.
-  McpHttpServer.layer.pipe(
-    Layer.provide(ProviderAdapterRegistry.layerFromProviderInstanceRegistry),
-    Layer.provide(McpOAuth.layerMcpClientAuthenticator),
+  // what dispatch can actually serve. Ws routes require CanvasChangeBus, which
+  // this layer also provides, so it has to be supplied before the routes build.
+  Layer.provideMerge(
+    McpHttpServer.layer.pipe(
+      Layer.provide(ProviderAdapterRegistry.layerFromProviderInstanceRegistry),
+      Layer.provide(McpOAuth.layerMcpClientAuthenticator),
+    ),
   ),
-).pipe(
   // Both transports consume the same service instance, so caches single-flight across clients
   // and mutations observed on WebSocket invalidate patches subsequently read over HTTP.
   Layer.provide(layerPullRequestService),
@@ -1082,6 +1087,8 @@ const layerMakeServer = Layer.unwrap(
       Layer.provideMerge(layerHttpServer),
       Layer.provide(layerApplicationObservability),
       Layer.provideMerge(FetchHttpClient.layer),
+      // Connector settings, probes, the proxy route, and adapter injection share one instance.
+      Layer.provide(McpConnectors.layer.pipe(Layer.provide(ServerSecretStore.layer))),
       // PR reads, Git operations, and WebSocket discovery share one process limiter.
       Layer.provide(VcsProcess.layer),
       Layer.provideMerge(layerPlatformServices),
@@ -1090,4 +1097,5 @@ const layerMakeServer = Layer.unwrap(
 );
 
 // The CLI supplies configuration.
-export const runServer = Layer.launch(layerMakeServer);
+export const runServer: Effect.Effect<void, Error, ServerConfig.ServerConfig> =
+  Layer.launch(layerMakeServer);
