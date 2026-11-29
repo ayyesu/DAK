@@ -213,6 +213,13 @@ export const RPC_REQUIRED_SCOPES = {
   [WS_METHODS.subscribeServerLifecycle]: AuthOrchestrationReadScope,
   [WS_METHODS.subscribeAuthAccess]: AuthAccessReadScope,
   [WS_METHODS.subscribeBackgroundPolicy]: AuthOrchestrationReadScope,
+  // Canvas reads stay with the thread read scope; writes are client-guarded above.
+  [WS_METHODS.subscribeCanvasEvents]: AuthOrchestrationReadScope,
+  [WS_METHODS.canvasList]: AuthOrchestrationReadScope,
+  [WS_METHODS.canvasGet]: AuthOrchestrationReadScope,
+  [WS_METHODS.canvasGetAsset]: AuthOrchestrationReadScope,
+  [WS_METHODS.canvasFontCatalog]: AuthOrchestrationReadScope,
+  [WS_METHODS.canvasTurnActivity]: AuthOrchestrationReadScope,
 } as const satisfies Readonly<Record<WsRpcMethod, AuthEnvironmentScope>>;
 
 export function requiredScopeForRpcMethod(method: string): AuthEnvironmentScope {

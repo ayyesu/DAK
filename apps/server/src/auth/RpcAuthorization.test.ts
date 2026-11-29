@@ -2,6 +2,7 @@ import {
   AuthEnvironmentMaintainScope,
   AuthDiagnosticsReadScope,
   AuthFilesystemReadScope,
+  AuthFilesystemWriteScope,
   AuthProvidersManageScope,
   AuthSettingsWriteScope,
   DEFAULT_SERVER_SETTINGS,
@@ -33,6 +34,30 @@ import * as RpcAuthorization from "./RpcAuthorization.ts";
 describe("RPC authorization scopes", () => {
   it("declares exactly one scope for every RPC in the server group", () => {
     expect(new Set(Object.keys(RPC_REQUIRED_SCOPES))).toEqual(new Set(WsRpcGroup.requests.keys()));
+  });
+
+  it("keeps canvas reads separate from document and asset mutations", () => {
+    for (const method of [
+      WS_METHODS.subscribeCanvasEvents,
+      WS_METHODS.canvasList,
+      WS_METHODS.canvasGet,
+      WS_METHODS.canvasGetAsset,
+      WS_METHODS.canvasFontCatalog,
+      WS_METHODS.canvasTurnActivity,
+    ]) {
+      expect(requiredScopeForRpcMethod(method)).toBe(AuthOrchestrationReadScope);
+    }
+    for (const method of [
+      WS_METHODS.canvasCreate,
+      WS_METHODS.canvasUpdate,
+      WS_METHODS.canvasEditLayers,
+      WS_METHODS.canvasRestoreTurn,
+    ]) {
+      expect(requiredScopeForRpcMethod(method)).toBe(AuthOrchestrationOperateScope);
+    }
+    for (const method of [WS_METHODS.canvasImportImage, WS_METHODS.canvasCopyAssets]) {
+      expect(requiredScopeForRpcMethod(method)).toBe(AuthFilesystemWriteScope);
+    }
   });
 
   it("authorizes background policy reporting and observation deliberately", () => {

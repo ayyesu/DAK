@@ -1,10 +1,5 @@
 import { scopeThreadRef } from "@dak/client-runtime/environment";
-import {
-  type CanvasDocumentId,
-  type EnvironmentId,
-  type ProjectId,
-  ThreadId,
-} from "@dak/contracts";
+import { type CanvasId, type EnvironmentId, type ProjectId, ThreadId } from "@dak/contracts";
 import { beforeEach, describe, expect, it } from "vite-plus/test";
 
 import { useClosedViewStore } from "./closedViewStore";
@@ -216,7 +211,7 @@ describe("rightPanelStore", () => {
 
   describe("canvas designs", () => {
     const design = {
-      documentId: "doc-a" as CanvasDocumentId,
+      documentId: "doc-a" as CanvasId,
       projectId: "project-a" as ProjectId,
     };
     const surfacesOf = () =>
@@ -256,7 +251,7 @@ describe("rightPanelStore", () => {
       expect(
         store.openCanvasProactive(
           refA,
-          { documentId: "doc-b" as CanvasDocumentId, projectId: "project-a" as ProjectId },
+          { documentId: "doc-b" as CanvasId, projectId: "project-a" as ProjectId },
           revision,
         ),
       ).toBe(false);

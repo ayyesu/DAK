@@ -5964,13 +5964,19 @@ export default function ChatView(props: ChatViewProps) {
    */
   const canvasActivityQuery = useEnvironmentQuery(
     useMemo(() => {
-      if (activeProject === null || activeThreadRef === null) return null;
+      if (activeThreadRef === null) return null;
       return canvasEnvironment.activity({
         environmentId: activeThreadRef.environmentId,
-        input: { projectId: activeProject.id },
+        input: { threadId: activeThreadRef.threadId },
       });
-    }, [activeProject?.id, activeThreadRef?.environmentId]),
+    }, [activeThreadRef?.threadId, activeThreadRef?.environmentId]),
   );
+  /** The most recently updated design this thread touched; one design is offered once per turn. */
+  const canvasActivity = useMemo(() => {
+    const activities = canvasActivityQuery.data?.activities;
+    if (!activities || activities.length === 0) return null;
+    return [...activities].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))[0] ?? null;
+  }, [canvasActivityQuery.data]);
   /** The design this turn has already been offered, so one design is opened once. */
   const proactiveCanvasRef = useRef<{
     readonly threadKey: string;
@@ -5989,11 +5995,10 @@ export default function ChatView(props: ChatViewProps) {
    * under them on the next edit.
    */
   useEffect(() => {
-    const activity = canvasActivityQuery.data;
+    const activity = canvasActivity;
     const observation = proactivePanelObservationRef.current;
     if (
       activity === null ||
-      activity.trashed ||
       activeThreadRef === null ||
       activeProject === null ||
       activeRunningTurnId === null ||
@@ -6010,24 +6015,24 @@ export default function ChatView(props: ChatViewProps) {
       previous !== null &&
       previous.threadKey === activeThreadKey &&
       previous.turnId === activeRunningTurnId &&
-      previous.documentId === activity.documentId
+      previous.documentId === activity.workId
     ) {
       return;
     }
     proactiveCanvasRef.current = {
       threadKey: activeThreadKey,
       turnId: activeRunningTurnId,
-      documentId: activity.documentId,
+      documentId: activity.workId,
     };
     useRightPanelStore
       .getState()
       .openCanvasProactive(
         activeThreadRef,
-        { documentId: activity.documentId, projectId: activeProject.id, title: activity.title },
+        { documentId: activity.workId, projectId: activeProject.id, title: activity.workTitle },
         observation.userActionRevision,
       );
   }, [
-    canvasActivityQuery.data,
+    canvasActivity,
     activeThreadKey,
     activeThreadRef,
     activeProject,

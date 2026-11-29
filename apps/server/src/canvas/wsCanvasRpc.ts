@@ -1,12 +1,10 @@
 // FILE: wsCanvasRpc.ts
-// Purpose: The `canvas.*` RPC handlers and their event stream, as one Pro-gated unit.
+// Purpose: The `canvas.*` RPC handlers and their event stream.
 // Layer: server RPC handlers
 //
-// Extracted from wsRpc.ts (as wsAccountRpc.ts is) so the gate is enumerable: every
-// handler built here asks designCanvasAccess before it does any work, and the tests
-// iterate this module's keys, so a canvas RPC added here is gated and covered by
-// construction. Without Synara Pro (or the development opt-in) each one fails with
-// the stable PRO_REQUIRED refusal and the library on disk is left untouched.
+// Kept as one module so the handler set is enumerable: a canvas RPC added here is
+// covered by the same project guard, error mapping, and event stream as the rest.
+// DAK grants canvas access on every host, so no entitlement check runs per call.
 
 import {
   type CanvasAddFontInput,
@@ -20,30 +18,34 @@ import {
   type CanvasWorkInput,
   type ProjectId,
   WS_METHODS,
-  type CanvasRpcError,
+  CanvasRpcError,
 } from "@dak/contracts";
-import { Effect, Option, Queue, Stream } from "effect";
+import { Data, Effect, Option, Queue, Stream } from "effect";
 
 import { canvasImageAsset } from "./canvasAssets.ts";
 import { setCanvasChatSelection } from "./canvasChatSelection.ts";
 import { makeCanvasFontService } from "./canvasFonts.ts";
 import { makeCanvasLibraryStore } from "./canvasLibraryStore.ts";
 import { registerCanvasRenderClient, submitCanvasRender } from "./canvasRenderRequests.ts";
-import {
-  designCanvasProRequiredError,
-  isDesignCanvasEnabled,
-  onDesignCanvasAccessChange,
-} from "./designCanvasAccess.ts";
-
 type CanvasLibraryStore = ReturnType<typeof makeCanvasLibraryStore>;
+
+class CanvasOperationError extends Data.TaggedError("CanvasOperationError")<{
+  readonly message: string;
+  readonly cause: unknown;
+}> {}
+
+const operationError = (cause: unknown, fallback = "Canvas operation failed.") =>
+  new CanvasOperationError({
+    message: cause instanceof Error && cause.message.trim().length > 0 ? cause.message : fallback,
+    cause,
+  });
 
 export interface CanvasRpcHandlerDeps {
   readonly stateDir: string;
   /** Whether the project a work names exists; a missing one refuses the write. */
-  readonly projectExists: (projectId: ProjectId) => Effect.Effect<boolean, unknown>;
-  /** Stream admission and live-UI backpressure for `canvas.subscribe` (wsRpc's helpers). */
+  readonly projectExists: (projectId: ProjectId) => Effect.Effect<boolean, never>;
+  /** Stream admission and live-UI backpressure for `canvas.subscribe` (ws.ts helpers). */
   readonly guardEventStream: (
-    clientId: number,
     stream: Stream.Stream<CanvasStreamEvent>,
   ) => Stream.Stream<CanvasStreamEvent, CanvasRpcError>;
   readonly toRpcError: (cause: unknown, fallbackMessage: string) => CanvasRpcError;
@@ -52,53 +54,40 @@ export interface CanvasRpcHandlerDeps {
 export function makeCanvasRpcHandlers(deps: CanvasRpcHandlerDeps) {
   const canvasLibrary = makeCanvasLibraryStore(deps.stateDir);
   const canvasFonts = makeCanvasFontService({ stateDir: deps.stateDir });
-  // Checked when each request runs, so a lapse or renewal applies to the next call.
-  const gate = Effect.suspend(() =>
-    isDesignCanvasEnabled() ? Effect.void : Effect.fail(designCanvasProRequiredError()),
-  );
-  const canvasEffect = <A>(make: () => Effect.Effect<A, unknown>) =>
-    gate.pipe(
-      Effect.flatMap(() =>
-        make().pipe(Effect.mapError((cause) => deps.toRpcError(cause, "Canvas operation failed"))),
-      ),
-    );
-  const canvasRpc = <A>(run: () => Promise<A>) =>
-    canvasEffect(() => Effect.tryPromise({ try: run, catch: (error) => error }));
+  const canvasEffect = <A>(make: () => Effect.Effect<A, CanvasOperationError | CanvasRpcError>) =>
+    make().pipe(Effect.mapError((cause) => deps.toRpcError(cause, "Canvas operation failed")));
+  const promiseEffect = <A>(run: () => Promise<A>) =>
+    Effect.tryPromise(run).pipe(Effect.mapError((cause) => operationError(cause)));
+  const canvasRpc = <A>(run: () => Promise<A>) => canvasEffect(() => promiseEffect(run));
   /** A work that names a project is written only while that project exists. */
-  const withDesignProject = <A>(projectId: ProjectId | null | undefined, run: () => Promise<A>) =>
-    canvasEffect(() =>
-      projectId
-        ? deps
-            .projectExists(projectId)
-            .pipe(
-              Effect.flatMap((exists) =>
-                exists
-                  ? Effect.tryPromise({ try: run, catch: (error) => error })
-                  : Effect.fail(new Error("Project not found.")),
-              ),
-            )
-        : Effect.tryPromise({ try: run, catch: (error) => error }),
-    );
+  const withDesignProject = <A>(projectId: ProjectId | null | undefined, run: () => Promise<A>) => {
+    const write = promiseEffect(run);
+    const checked = projectId
+      ? deps
+          .projectExists(projectId)
+          .pipe(
+            Effect.flatMap((exists) =>
+              exists
+                ? write.pipe(
+                    Effect.mapError((cause) => deps.toRpcError(cause, "Canvas operation failed")),
+                  )
+                : Effect.fail(new CanvasRpcError({ message: "Project not found." })),
+            ),
+          )
+      : write;
+    return canvasEffect(() => checked);
+  };
 
   const events = Stream.callback<CanvasStreamEvent>((queue) =>
     Effect.gen(function* () {
       const publish = (event: CanvasStreamEvent) => {
-        // Losing Pro silences an open subscription rather than failing it (a failed
-        // stream reconnects the client's whole socket); the client unsubscribes once
-        // its config shows the lock.
-        if (!isDesignCanvasEnabled()) return;
         Effect.runFork(Queue.offer(queue, event).pipe(Effect.asVoid));
       };
       const unsubscribe = canvasLibrary.subscribe(publish);
       // Each live editor client can answer agent screenshot requests.
       const releaseRenderer = registerCanvasRenderClient();
-      // Regaining Pro repairs whatever changed meanwhile with a full refetch.
-      const unwatch = onDesignCanvasAccessChange(({ access }) => {
-        if (access === "granted") publish({ type: "changed" });
-      });
       yield* Effect.addFinalizer(() =>
         Effect.sync(() => {
-          unwatch();
           unsubscribe();
           releaseRenderer();
         }),
@@ -109,13 +98,8 @@ export function makeCanvasRpcHandlers(deps: CanvasRpcHandlerDeps) {
   );
 
   return {
-    [WS_METHODS.subscribeCanvasEvents]: (
-      _input: unknown,
-      { clientId }: { readonly clientId: number },
-    ) =>
-      isDesignCanvasEnabled()
-        ? deps.guardEventStream(clientId, events)
-        : Stream.fail(designCanvasProRequiredError()),
+    [WS_METHODS.subscribeCanvasEvents]: (_input: unknown, _options: unknown) =>
+      deps.guardEventStream(events),
     [WS_METHODS.canvasList]: (input: Parameters<CanvasLibraryStore["list"]>[0]) =>
       canvasRpc(() => canvasLibrary.list(input)),
     [WS_METHODS.canvasGet]: (input: CanvasWorkInput) =>
@@ -179,4 +163,11 @@ export function makeCanvasRpcHandlers(deps: CanvasRpcHandlerDeps) {
 export const projectExistsFrom =
   <E>(lookup: (projectId: ProjectId) => Effect.Effect<Option.Option<unknown>, E>) =>
   (projectId: ProjectId) =>
-    lookup(projectId).pipe(Effect.map(Option.isSome));
+    lookup(projectId).pipe(
+      Effect.map(Option.isSome),
+      // A failed lookup cannot prove the project exists; refuse the write instead.
+      Effect.catchIf(
+        (error): error is E => true,
+        () => Effect.succeed(false),
+      ),
+    );

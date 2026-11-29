@@ -823,6 +823,7 @@ const registerCanvasScreenshot = Effect.fn("McpHttpServer.registerCanvasScreensh
   const threads = yield* ThreadManagementService.ThreadManagementService;
   const projects = yield* ProjectService.ProjectService;
   const bus = yield* CanvasChangeBus.CanvasChangeBus;
+  const config = yield* ServerConfig.ServerConfig;
   // The toolkit hashes image bytes when it stamps them, so Crypto has to be in the context the
   // handler is invoked in. Provided here rather than at the call site so the tool carries its own
   // requirement instead of every caller having to remember it.
@@ -839,6 +840,7 @@ const registerCanvasScreenshot = Effect.fn("McpHttpServer.registerCanvasScreensh
         Effect.provideService(ThreadManagementService.ThreadManagementService, threads),
         Effect.provideService(ProjectService.ProjectService, projects),
         Effect.provideService(CanvasChangeBus.CanvasChangeBus, bus),
+        Effect.provideService(ServerConfig.ServerConfig, config),
         Effect.provideService(Crypto.Crypto, crypto),
       ),
     "screenshot",

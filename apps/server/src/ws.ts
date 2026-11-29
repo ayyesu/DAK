@@ -1830,11 +1830,9 @@ const layerWsRpc = (
       const canvasRpcHandlers = makeCanvasRpcHandlers({
         stateDir: config.stateDir,
         projectExists: projectExistsFrom((projectId) => projectStore.get(projectId)),
-        guardEventStream: (_clientId, stream) =>
-          bufferLiveStream(
-            stream.pipe(
-              Stream.mapError((cause) => toCanvasRpcError(cause, "Canvas event stream failed")),
-            ),
+        guardEventStream: (stream) =>
+          bufferLiveStream(stream).pipe(
+            Stream.mapError((cause) => toCanvasRpcError(cause, "Canvas event stream failed")),
           ),
         toRpcError: toCanvasRpcError,
       });

@@ -16,6 +16,7 @@ import {
 } from "./designCanvas.ts";
 
 export const CanvasId = DesignFrameId;
+export type CanvasId = typeof CanvasId.Type;
 /**
  * The stable refusal every canvas RPC, stream and agent tool answers without Synara Pro
  * (`WsRpcError.code` on the wire, the gateway error's message for agents).
