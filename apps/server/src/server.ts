@@ -65,8 +65,6 @@ import * as DeviceHubProxy from "./device/DeviceHubProxy.ts";
 import * as McpConnectors from "./mcpConnectors/McpConnectors.ts";
 import * as McpConnectorProxyRoute from "./mcpConnectors/proxyRoute.ts";
 import * as PreviewManager from "./preview/Manager.ts";
-import * as CanvasChangeBus from "./canvas/CanvasChangeBus.ts";
-import { layerCanvasRenderLimiter } from "./canvas/CanvasSocket.ts";
 import * as PortScanner from "./preview/PortScanner.ts";
 import * as ServerBrowser from "./preview/ServerBrowser.ts";
 import * as DesktopBrowserChannel from "./preview/DesktopBrowserChannel.ts";
@@ -406,10 +404,6 @@ const layerPreview = Layer.empty.pipe(
 // One change bus for the whole environment: a design's store is built per project, so a bus
 // inside one would have nobody listening. The render limiter is here for the same reason — it is a
 // property of the machine's CPU, not of any one project.
-const layerCanvas = Layer.empty.pipe(
-  Layer.provideMerge(CanvasChangeBus.layer),
-  Layer.provideMerge(layerCanvasRenderLimiter),
-);
 
 const layerDevice = DeviceService.layer.pipe(
   Layer.provide(layerServerSettings),
@@ -585,7 +579,7 @@ const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
   Layer.provideMerge(GitHubApi.layerWithDependencies),
   Layer.provideMerge(layerGit),
   Layer.provideMerge(layerVcs),
-  Layer.provideMerge(Layer.mergeAll(layerTerminal, layerPreview, layerDevice, layerCanvas)),
+  Layer.provideMerge(Layer.mergeAll(layerTerminal, layerPreview, layerDevice)),
   Layer.provideMerge(layerPersistence),
   // Both read a user-owned file out of the state directory and stream changes
   // to clients; neither depends on the other.
@@ -694,7 +688,7 @@ const layerMakeRoutes = Layer.mergeAll(
   // sessions) rather than inline here. The orchestrator toolkit resolves
   // delegation targets through the same live adapter facade the V2
   // orchestrator uses, so MCP capability reporting can never drift from
-  // what dispatch can actually serve. Ws routes require CanvasChangeBus, which
+  // what dispatch can actually serve. Ws routes require the orchestration services, which
   // this layer also provides, so it has to be supplied before the routes build.
   Layer.provideMerge(
     McpHttpServer.layer.pipe(
