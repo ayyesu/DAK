@@ -257,6 +257,12 @@ const make = Effect.gen(function* () {
     const reused = input.reusedWorktree;
     const tracked = input.workspaceStrategy.type === "worktree" || reused !== undefined;
     const createdWorktrees: Array<{ readonly cwd: string; readonly path: string }> = [];
+    const trackCreatedWorktree = (cwd: string, path: string) =>
+      Effect.sync(() => {
+        if (!createdWorktrees.some((created) => created.path === path)) {
+          createdWorktrees.push({ cwd, path });
+        }
+      });
     const worktreeRepositories: Array<OrchestrationV2ThreadWorktreeRepository> = [];
     let setupTerminalId: string | null = null;
     let workspaceRecorded = false;
@@ -476,16 +482,16 @@ const make = Effect.gen(function* () {
               },
               {
                 progress: {
-                  onWorktreeClaimed: (worktreePath) =>
-                    Effect.sync(() => {
-                      createdWorktrees.push({ cwd: repoCwd, path: worktreePath });
-                    }),
+                  onWorktreeClaimed: (worktreePath) => trackCreatedWorktree(repoCwd, worktreePath),
                   onCheckoutProgress: (progress) =>
                     setupTracker.stage(threadId, "checkout", { percent: progress.percent }),
                 },
               },
             )
             .pipe(Effect.mapError(mapError(input, "provision-worktree", threadId)));
+          // The progress callback can claim the path early, but cleanup must not
+          // depend on the git adapter invoking it.
+          yield* trackCreatedWorktree(repoCwd, worktree.worktree.path);
           if (index === 0) {
             worktreePath = worktree.worktree.path;
             branch = worktree.worktree.refName;
