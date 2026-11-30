@@ -94,20 +94,22 @@ export function useCanvasPageActions(
     remove: async (id: string) => {
       const at = work.pages.findIndex((item) => item.id === id);
       const page = work.pages[at];
-      if (
-        !page ||
-        !(await ensureNativeApi().dialogs.confirm(
-          t("workspace:canvasDeletePageHint", { title: page.title }),
-        ))
-      )
-        return;
       try {
+        if (
+          !page ||
+          !(await ensureNativeApi().dialogs.confirm(
+            t("workspace:canvasDeletePageHint", { title: page.title }),
+          ))
+        )
+          return;
         const saved = await change({ type: "delete", id });
         if (id !== currentPageId) return;
         const neighbour = work.pages[at + 1] ?? work.pages[at - 1];
         const next = saved.pages.find((item) => item.id === neighbour?.id) ?? saved.pages[0]!;
         onSelect(next.id);
       } catch (cause) {
+        // The native confirmation bridge can reject as well as the delete write. Keep both
+        // failures on the same user-visible error path instead of leaking an unhandled promise.
         report(cause);
       }
     },

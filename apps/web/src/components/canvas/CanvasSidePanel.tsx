@@ -245,9 +245,17 @@ export function CanvasSidePanel({
               : event.key === "ArrowRight"
                 ? KEYBOARD_STEP
                 : 0;
-          if (step === 0) return;
+          const next =
+            event.key === "Home"
+              ? MIN_WIDTH
+              : event.key === "End"
+                ? MAX_WIDTH
+                : step !== 0
+                  ? clampWidth(shown.current + step)
+                  : null;
+          if (next === null) return;
           event.preventDefault();
-          settle(clampWidth(shown.current + step));
+          settle(next);
         }}
       />
     </aside>

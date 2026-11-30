@@ -1,6 +1,7 @@
 import type { DesignFrame } from "@dak/contracts";
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 import { useTranslation } from "~/i18n";
+import { useContainerSize } from "~/hooks/useContainerSize";
 import type { DesignRenderContext } from "~/lib/designCanvas";
 import { CanvasIcon } from "~/lib/icons";
 import { cn } from "~/lib/utils";
@@ -29,6 +30,7 @@ const MAX_FITTED_ASPECT = 2.2;
 export function canvasFrameStripScale(
   frames: readonly Pick<DesignFrame, "width" | "height">[],
   reserved = 0,
+  availableWidth = INNER_WIDTH,
 ) {
   if (frames.length === 0) return 1;
   const totalWidth = frames.reduce((sum, frame) => sum + frame.width, 0);
@@ -37,7 +39,8 @@ export function canvasFrameStripScale(
   );
   return Math.min(
     THUMB_HEIGHT / tallest,
-    (INNER_WIDTH - reserved - FRAME_GAP * (frames.length - 1)) / totalWidth,
+    // A narrow card must never produce a negative scale (which flips frame dimensions).
+    Math.max(0, availableWidth - reserved - FRAME_GAP * (frames.length - 1)) / totalWidth,
   );
 }
 
@@ -60,13 +63,23 @@ export function CanvasFrameStrip({
   frameLabel?: (frame: DesignFrame) => string;
   className?: string;
 }) {
+  const [container, setContainer] = useState<HTMLDivElement | null>(null);
+  const size = useContainerSize(container);
   // More frames than fit: the last place says how many more there are.
   const more = frames.length > MAX_FRAMES ? frames.length - (MAX_FRAMES - 1) : 0;
   const shown = frames.slice(0, more ? MAX_FRAMES - 1 : MAX_FRAMES);
-  const scale = canvasFrameStripScale(shown, more ? MORE_TILE_WIDTH + FRAME_GAP : 0);
+  // The strip is reused in cards and other containers of different widths. Measure its content
+  // box instead of assuming every consumer is exactly 300px wide.
+  const availableWidth = Math.max(0, size?.width ?? INNER_WIDTH);
+  const scale = canvasFrameStripScale(
+    shown,
+    more ? MORE_TILE_WIDTH + FRAME_GAP : 0,
+    availableWidth,
+  );
   const firstMore = frames[shown.length];
   return (
     <div
+      ref={setContainer}
       className={cn(
         "flex h-32 shrink-0 items-start justify-center-safe gap-[18px] overflow-clip px-4 pt-3",
         CANVAS_SURFACE_CLASS_NAME,
