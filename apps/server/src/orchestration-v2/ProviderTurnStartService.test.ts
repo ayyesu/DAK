@@ -1,3 +1,4 @@
+// @effect-diagnostics nodeBuiltinImport:off -- Canvas context tests use temporary state directories.
 import { expect, it, vi } from "vite-plus/test";
 import { it as effectIt } from "@effect/vitest";
 import {
@@ -23,7 +24,12 @@ import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
+import * as NodeFS from "node:fs";
+import * as NodeOS from "node:os";
+import * as NodePath from "node:path";
 
+import { makeCanvasLibraryStore } from "../canvas/canvasLibraryStore.ts";
+import * as ServerConfig from "../config.ts";
 import * as GitWorkflow from "../git/GitWorkflowService.ts";
 import * as ProjectService from "../project/ProjectService.ts";
 import * as ProviderAuthService from "../provider/ProviderAuthService.ts";
@@ -95,6 +101,9 @@ it("does not commit running state when inherited background routing cannot be re
         Layer.mock(ContextHandoffService.ContextHandoffServiceV2)({}),
         Layer.mock(EventSink.EventSinkV2)({ writeIfRunCurrent }),
         IdAllocator.layer,
+        Layer.succeed(ServerConfig.ServerConfig, {
+          stateDir: "/tmp/dak-provider-turn-start-no-canvas",
+        } as never),
         Layer.succeed(FileSystem.FileSystem, { exists: () => Effect.succeed(false) } as never),
         Layer.mock(GitWorkflow.GitWorkflowService)({ pruneWorktrees, createWorktree }),
         Layer.mock(ProjectService.ProjectService)({
@@ -155,6 +164,10 @@ it("does not commit running state when inherited background routing cannot be re
 
 function makeLocalCommandHarness(input: {
   readonly text: string;
+  readonly stateDir?: string;
+  readonly capturePrompt?: (text: string) => void;
+  /** Opens a provider session while leaving the projection store readable. */
+  readonly openSession?: boolean;
   readonly previousNativeSession?: boolean;
   readonly previousMessages?: ReadonlyArray<string>;
   readonly logoutFailure?: string;
@@ -414,7 +427,7 @@ function makeLocalCommandHarness(input: {
                   ),
                 ),
               )
-            : input.failReadsAfterRunning === true
+            : input.failReadsAfterRunning === true || input.openSession === true
               ? Effect.succeed({
                   driver: providerThread.driver,
                   providerSession: {
@@ -430,15 +443,40 @@ function makeLocalCommandHarness(input: {
                     lastError: null,
                   },
                   ensureThread: () => Effect.succeed(providerThread),
+                  startTurn: (turnInput: { message: { text: string } }) => {
+                    input.capturePrompt?.(turnInput.message.text);
+                    return Effect.void;
+                  },
                 } as never)
               : Effect.die("A local command must not open a native session."),
   );
   const startRootRun = vi.fn<
     (input: RunExecutionService.RunExecutionServiceV2StartRootRunInput) => Effect.Effect<void>
-  >(() =>
-    input.failReadsAfterRunning === true
-      ? Effect.void
-      : Effect.die("A local command must not start a native turn."),
+  >((rootInput) =>
+    input.capturePrompt === undefined
+      ? input.failReadsAfterRunning === true || input.openSession === true
+        ? Effect.void
+        : Effect.die("A local command must not start a native turn.")
+      : Effect.gen(function* () {
+          yield* rootInput.session
+            .startTurn({
+              appThread: rootInput.appThread,
+              threadId: rootInput.appThread.id,
+              runId: rootInput.run.id,
+              runOrdinal: rootInput.run.ordinal,
+              providerTurnOrdinal: rootInput.providerTurnOrdinal,
+              attemptId: rootInput.attemptId,
+              rootNodeId: rootInput.rootNode.id,
+              providerThread: rootInput.providerThread,
+              message: rootInput.message,
+              modelSelection: rootInput.modelSelection,
+              runtimePolicy: rootInput.runtimePolicy,
+              ...(rootInput.nativeThreadHasTurns === undefined
+                ? {}
+                : { nativeThreadHasTurns: rootInput.nativeThreadHasTurns }),
+            } as never)
+            .pipe(Effect.ignoreCause);
+        }),
   );
   const failReadIfRunning = Effect.suspend(() =>
     input.failReadsAfterRunning === true &&
@@ -491,6 +529,9 @@ function makeLocalCommandHarness(input: {
         }),
         Layer.mock(EventSink.EventSinkV2)({ writeIfRunCurrent }),
         IdAllocator.layer,
+        Layer.succeed(ServerConfig.ServerConfig, {
+          stateDir: input.stateDir ?? "/tmp/dak-provider-turn-start-no-canvas",
+        } as never),
         FileSystem.layerNoop({}),
         Layer.mock(GitWorkflow.GitWorkflowService)({}),
         Layer.mock(ProjectService.ProjectService)({}),
@@ -855,3 +896,73 @@ for (const previousMessages of [[], ["/compact", " /COMPACT "]]) {
       }),
   );
 }
+
+it("prefixes the provider prompt with linked canvas context outside the user message", async () => {
+  const baseDir = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "dak-provider-canvas-"));
+  const stateDir = NodePath.join(baseDir, "userdata");
+  try {
+    const store = makeCanvasLibraryStore(stateDir);
+    await store.create({ id: "work-turn-context", title: "Untitled canvas" });
+    await store.bindChat({
+      workId: "work-turn-context",
+      pageId: "page-main",
+      threadId: ThreadId.make("thread-native-account-command"),
+    });
+    let prompt = "";
+    const harness = makeLocalCommandHarness({
+      text: "Make this frame blue",
+      stateDir,
+      openSession: true,
+      capturePrompt: (text) => {
+        prompt = text;
+      },
+    });
+
+    await Effect.runPromise(harness.start);
+
+    expect(prompt).toContain("<dak_canvas_context>");
+    expect(prompt).toContain("dak_canvas_guide");
+    expect(prompt.indexOf("<dak_canvas_context>")).toBeLessThan(prompt.indexOf("User message:"));
+    expect(prompt).toContain("User message:\nMake this frame blue");
+  } finally {
+    NodeFS.rmSync(baseDir, { recursive: true, force: true });
+  }
+});
+
+it("keeps the authored prompt unchanged when no canvas is linked", async () => {
+  let prompt = "";
+  const harness = makeLocalCommandHarness({
+    text: "Continue",
+    openSession: true,
+    capturePrompt: (text) => {
+      prompt = text;
+    },
+  });
+
+  await Effect.runPromise(harness.start);
+
+  expect(prompt).toBe("Continue");
+});
+
+it("never fails a provider turn when canvas context lookup throws", async () => {
+  const baseDir = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "dak-provider-canvas-error-"));
+  const stateDir = NodePath.join(baseDir, "not-a-directory");
+  NodeFS.writeFileSync(stateDir, "canvas state must be a directory");
+  let prompt = "";
+  try {
+    const harness = makeLocalCommandHarness({
+      text: "Continue",
+      stateDir,
+      openSession: true,
+      capturePrompt: (text) => {
+        prompt = text;
+      },
+    });
+
+    await Effect.runPromise(harness.start);
+
+    expect(prompt).toBe("Continue");
+  } finally {
+    NodeFS.rmSync(baseDir, { recursive: true, force: true });
+  }
+});

@@ -26,6 +26,7 @@ import * as EventStore from "./EventStore.ts";
 import * as IdAllocator from "./IdAllocator.ts";
 import * as LegacyV1ThreadImporter from "./legacy/LegacyV1ThreadImporter.ts";
 import * as Orchestrator from "./Orchestrator.ts";
+import * as CanvasTurnCleanup from "../canvas/canvasTurnCleanup.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
 import * as ProjectionMaintenance from "./ProjectionMaintenance.ts";
 import * as ProjectStore from "./ProjectStore.ts";
@@ -227,6 +228,10 @@ const layerOrchestratorProvided = Orchestrator.layer.pipe(
   ),
 );
 
+const layerCanvasTurnCleanup = CanvasTurnCleanup.layer.pipe(
+  Layer.provide(layerOrchestratorProvided),
+);
+
 const layerAgentSessionImporterProvided = AgentSessionImporter.layer.pipe(
   Layer.provide(
     Layer.mergeAll(
@@ -354,6 +359,7 @@ export const layerProduction = Layer.mergeAll(
   layerScheduledTaskProvided,
   layerGoalServiceProvided,
   layerSecretRequestsProvided,
+  layerCanvasTurnCleanup,
   UsageLimitRecoveryWorker.layer.pipe(
     Layer.provide(Layer.mergeAll(ProjectionStore.layer, layerThreadManagementProvided)),
   ),

@@ -25,7 +25,6 @@ const workspaceFiles = [
   "oxlint-plugin-dak/package.json",
   // Anything apps/server depends on with a `workspace:*` spec has to be in this
   // list, or the fixture's install dies with ERR_PNPM_WORKSPACE_PKG_NOT_FOUND.
-  "packages/canvas-engine/package.json",
   "packages/client-runtime/package.json",
   "packages/contracts/package.json",
   "packages/shared/package.json",
