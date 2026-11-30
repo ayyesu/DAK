@@ -1,10 +1,17 @@
 import { OrchestratorMcpFailure } from "@dak/contracts";
 import * as Effect from "effect/Effect";
 
+import { canvasImageAsset } from "../../../canvas/canvasAssets.ts";
 import * as CanvasChangeBus from "../../../canvas/CanvasChangeBus.ts";
+import {
+  canvasSelectedItems,
+  readCanvasChatSelection,
+} from "../../../canvas/canvasChatSelection.ts";
+import { makeCanvasFontService } from "../../../canvas/canvasFonts.ts";
 import { makeCanvasLibraryStore } from "../../../canvas/canvasLibraryStore.ts";
 import { requestCanvasRender } from "../../../canvas/canvasRenderRequests.ts";
 import * as ServerConfig from "../../../config.ts";
+import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";
 import { type CanvasScreenshotInput, CanvasScreenshotToolkit, CanvasToolkit } from "./tools.ts";
 
@@ -29,6 +36,14 @@ const withStore = <A>(run: (store: CanvasStore) => Promise<A>) =>
     );
   });
 
+const withFonts = <A>(run: (fonts: ReturnType<typeof makeCanvasFontService>) => Promise<A>) =>
+  Effect.gen(function* () {
+    const config = yield* ServerConfig.ServerConfig;
+    return yield* Effect.tryPromise(() =>
+      run(makeCanvasFontService({ stateDir: config.stateDir })),
+    ).pipe(Effect.mapError(toFailure));
+  });
+
 const handlers = {
   dak_canvas_guide: McpToolAccess.reads(() => Effect.succeed(GUIDE)),
   dak_canvas_list: McpToolAccess.reads((input) => withStore((store) => store.list(input))),
@@ -46,6 +61,57 @@ const handlers = {
   ),
   dak_canvas_restore_turn: McpToolAccess.writes((input) =>
     withStore((store) => store.restoreTurn(input)),
+  ),
+  dak_canvas_inspect: McpToolAccess.reads((input) => withStore((store) => store.get(input.workId))),
+  dak_canvas_create_folder: McpToolAccess.writes((input) =>
+    withStore((store) => store.createFolder(input)),
+  ),
+  dak_canvas_duplicate: McpToolAccess.writes((input) =>
+    withStore((store) => store.duplicate(input)),
+  ),
+  dak_canvas_pages: McpToolAccess.writes((input) => withStore((store) => store.changePages(input))),
+  dak_canvas_layout: McpToolAccess.writes((input) => withStore((store) => store.layout(input))),
+  dak_canvas_put_frame: McpToolAccess.writes((input) =>
+    withStore((store) => store.putFrame(input)),
+  ),
+  dak_canvas_restore_frames: McpToolAccess.writes((input) =>
+    withStore((store) => store.restoreFrames(input)),
+  ),
+  dak_canvas_comments: McpToolAccess.actsAsCaller((input) =>
+    Effect.gen(function* () {
+      const scope = yield* McpInvocationContext.McpInvocationContext;
+      const threadId = scope.thread?.threadId;
+      if (!threadId)
+        return yield* Effect.fail(
+          new OrchestratorMcpFailure({
+            code: "capability_denied",
+            message: "Only an agent running in a DAK thread can post canvas comments.",
+          }),
+        );
+      return yield* withStore((store) => store.changeComments(input, { kind: "agent", threadId }));
+    }),
+  ),
+  dak_canvas_import_asset: McpToolAccess.writes((input) =>
+    withStore((store) => store.putAssets(input.workId, [canvasImageAsset(input)])),
+  ),
+  dak_canvas_font_catalog: McpToolAccess.reads(() => withFonts((fonts) => fonts.catalog())),
+  dak_canvas_add_font: McpToolAccess.writes((input) =>
+    Effect.gen(function* () {
+      const uploads = yield* withFonts((fonts) => fonts.download(input.family));
+      return yield* withStore((store) => store.putAssets(input.workId, uploads));
+    }),
+  ),
+  dak_canvas_read_selection: McpToolAccess.reads((input) =>
+    Effect.gen(function* () {
+      const selection = readCanvasChatSelection(input.threadId);
+      if (!selection) return { workId: null, pageId: null, items: [] };
+      const work = yield* withStore((store) => store.get(selection.workId));
+      return {
+        workId: work.id,
+        pageId: selection.pageId,
+        items: canvasSelectedItems(work, selection),
+      };
+    }),
   ),
 } satisfies McpToolAccess.Handlers<typeof CanvasToolkit.tools>;
 

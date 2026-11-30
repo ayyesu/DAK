@@ -1,5 +1,8 @@
 import type { ScopedThreadRef, ThreadId } from "@dak/contracts";
 
+/** Default lifetime for canvas toasts, in milliseconds. */
+export const DEFAULT_TOAST_TIMEOUT_MS = 5000;
+
 /**
  * Base UI toast updates omit `undefined` fields, so callers that need to remove
  * an action must pass a defined `actionProps` whose `children` are empty.

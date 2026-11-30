@@ -35,6 +35,7 @@ function ComboboxInput({
   startAddon,
   size,
   unstyled = false,
+  inputClassName,
   ...props
 }: Omit<ComboboxPrimitive.Input.Props, "size"> & {
   showTrigger?: boolean;
@@ -42,6 +43,7 @@ function ComboboxInput({
   startAddon?: React.ReactNode;
   size?: "sm" | "default" | "lg" | number;
   unstyled?: boolean;
+  inputClassName?: string | undefined;
   ref?: React.Ref<HTMLInputElement>;
 }) {
   const sizeValue = (size ?? "default") as "sm" | "default" | "lg" | number;
@@ -72,6 +74,7 @@ function ComboboxInput({
             className={cn(
               "has-disabled:opacity-100",
               unstyled && "rounded-none bg-transparent text-sm",
+              inputClassName,
             )}
             nativeInput
             size={sizeValue}
@@ -269,8 +272,24 @@ function ComboboxStatus({ className, ...props }: ComboboxPrimitive.Status.Props)
 
 const useComboboxFilter = ComboboxPrimitive.useFilter;
 
+function ComboboxGroup({ className, ...props }: React.ComponentProps<"div">) {
+  return <div role="group" data-slot="combobox-group" className={className} {...props} />;
+}
+
+function ComboboxGroupLabel({ className, ...props }: React.ComponentProps<"div">) {
+  return (
+    <div
+      data-slot="combobox-group-label"
+      className={cn("px-2 py-1.5 text-xs font-medium text-muted-foreground", className)}
+      {...props}
+    />
+  );
+}
+
 export {
   Combobox,
+  ComboboxGroup,
+  ComboboxGroupLabel,
   ComboboxInput,
   ComboboxSearchInput,
   ComboboxTrigger,

@@ -25,4 +25,12 @@ function KbdGroup({ className, ...props }: React.ComponentProps<"kbd">) {
   );
 }
 
-export { Kbd, KbdGroup };
+function ShortcutKbd({
+  shortcutLabel,
+  children,
+  ...props
+}: React.ComponentProps<"kbd"> & { shortcutLabel?: string | null | undefined }) {
+  return <Kbd {...props}>{children ?? shortcutLabel}</Kbd>;
+}
+
+export { Kbd, ShortcutKbd, KbdGroup };

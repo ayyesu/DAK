@@ -1,13 +1,22 @@
 import {
+  CanvasAddFontInput,
   CanvasBindChatInput,
+  CanvasCommentChangeInput,
   CanvasCreateInput,
+  CanvasDuplicateInput,
   CanvasEditLayersInput,
   CanvasEditResult,
+  CanvasFontCatalog,
   CanvasId,
+  CanvasImportImageInput,
   CanvasListInput,
   CanvasListResult,
+  CanvasPageChangeInput,
+  CanvasPageLayoutInput,
+  CanvasPutFrameInput,
   CanvasResource,
   CanvasResourceUpdateInput,
+  CanvasRestoreFramesInput,
   CanvasRestoreTurnInput,
   CanvasTurnActivityInput,
   CanvasTurnActivityResult,
@@ -16,6 +25,7 @@ import {
   DesignFrameId,
   DesignLayerId,
   OrchestratorMcpFailure,
+  ThreadId,
 } from "@dak/contracts";
 import * as Schema from "effect/Schema";
 import { Tool, Toolkit } from "effect/ai";
@@ -41,7 +51,6 @@ const GuideTool = Tool.make("dak_canvas_guide", {
   ...shared,
   description:
     "Read the DAK design-canvas guide before creating or editing a design. It explains the document model, frames, layers, and how changes reach the reader.",
-  parameters: Schema.Struct({}),
   success: Schema.String,
 }).annotate(Tool.Readonly, true);
 
@@ -104,6 +113,102 @@ const RestoreTurnTool = Tool.make("dak_canvas_restore_turn", {
   success: CanvasWork,
 }).annotate(Tool.Destructive, true);
 
+const InspectTool = Tool.make("dak_canvas_inspect", {
+  ...shared,
+  description: "Inspect a design canvas, including all pages, frames and layers.",
+  parameters: CanvasWorkInput,
+  success: CanvasWork,
+}).annotate(Tool.Readonly, true);
+
+const CreateFolderTool = Tool.make("dak_canvas_create_folder", {
+  ...shared,
+  description: "Create a folder in the canvas library, optionally inside another folder.",
+  parameters: CanvasCreateInput,
+  success: CanvasResource,
+}).annotate(Tool.Destructive, true);
+
+const DuplicateTool = Tool.make("dak_canvas_duplicate", {
+  ...shared,
+  description: "Duplicate a design canvas under a fresh stable id and title.",
+  parameters: CanvasDuplicateInput,
+  success: CanvasWork,
+}).annotate(Tool.Destructive, true);
+
+const PagesTool = Tool.make("dak_canvas_pages", {
+  ...shared,
+  description: "Create, rename, move and delete canvas pages, dividers, icons and page colors.",
+  parameters: CanvasPageChangeInput,
+  success: CanvasWork,
+}).annotate(Tool.Destructive, true);
+
+const LayoutTool = Tool.make("dak_canvas_layout", {
+  ...shared,
+  description:
+    "Move, resize, rename, hide, lock or reorder frames and set a page's viewport and export settings.",
+  parameters: CanvasPageLayoutInput,
+  success: CanvasWork,
+}).annotate(Tool.Destructive, true);
+
+const PutFrameTool = Tool.make("dak_canvas_put_frame", {
+  ...shared,
+  description:
+    "Create a frame or replace a frame's whole layer tree. Use edit_layers for targeted changes.",
+  parameters: CanvasPutFrameInput,
+  success: CanvasEditResult,
+}).annotate(Tool.Destructive, true);
+
+const RestoreFramesTool = Tool.make("dak_canvas_restore_frames", {
+  ...shared,
+  description: "Restore exact earlier versions of frames, for an explicit undo.",
+  parameters: CanvasRestoreFramesInput,
+  success: CanvasWork,
+}).annotate(Tool.Destructive, true);
+
+const CommentsTool = Tool.make("dak_canvas_comments", {
+  ...shared,
+  description:
+    "Create, reply to, resolve, move, edit and delete comments on a canvas page. Comments are posted as the calling agent.",
+  parameters: CanvasCommentChangeInput,
+  success: CanvasWork,
+}).annotate(Tool.Destructive, true);
+
+const ImportAssetTool = Tool.make("dak_canvas_import_asset", {
+  ...shared,
+  description: "Import a base64 image into a canvas so frames and layers can reference it.",
+  parameters: CanvasImportImageInput,
+  success: CanvasWork,
+}).annotate(Tool.Destructive, true);
+
+const FontCatalogTool = Tool.make("dak_canvas_font_catalog", {
+  ...shared,
+  description: "List the font families available to canvas text layers.",
+  success: CanvasFontCatalog,
+}).annotate(Tool.Readonly, true);
+
+const AddFontTool = Tool.make("dak_canvas_add_font", {
+  ...shared,
+  description: "Download a font family into a canvas so text layers can use it.",
+  parameters: CanvasAddFontInput,
+  success: CanvasWork,
+}).annotate(Tool.Destructive, true);
+
+const ReadSelectionTool = Tool.make("dak_canvas_read_selection", {
+  ...shared,
+  description: "Read the frame and layer selection currently shared by a chat with its canvas.",
+  parameters: Schema.Struct({ threadId: ThreadId }),
+  success: Schema.Struct({
+    workId: Schema.NullOr(CanvasId),
+    pageId: Schema.NullOr(CanvasId),
+    items: Schema.Array(
+      Schema.Struct({
+        frameId: DesignFrameId,
+        layerId: Schema.NullOr(DesignLayerId),
+        tag: Schema.NullOr(Schema.String),
+      }),
+    ),
+  }),
+}).annotate(Tool.Readonly, true);
+
 /**
  * Screenshots are registered as an image tool. A live editor answers render
  * requests over the canvas event stream; the handler below reports clearly when
@@ -144,6 +249,18 @@ export const CanvasToolkit = Toolkit.make(
   BindChatTool,
   TurnActivityTool,
   RestoreTurnTool,
+  InspectTool,
+  CreateFolderTool,
+  DuplicateTool,
+  PagesTool,
+  LayoutTool,
+  PutFrameTool,
+  RestoreFramesTool,
+  CommentsTool,
+  ImportAssetTool,
+  FontCatalogTool,
+  AddFontTool,
+  ReadSelectionTool,
 );
 
 export const CanvasScreenshotToolkit = Toolkit.make(CanvasScreenshotTool);

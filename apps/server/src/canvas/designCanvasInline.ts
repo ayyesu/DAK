@@ -221,7 +221,7 @@ export function sanitizeDeclarationValue(
   for (const match of value.matchAll(URL_PATTERN))
     if (!ALLOWED_URL.test(match[2]!.trim()))
       return {
-        reason: `${property} loads an external resource; import it with dak_import_canvas_asset`,
+        reason: `${property} loads an external resource; import it from the canvas panel`,
       };
   // rem would follow DAK's own root font size once frames render in the host document.
   // Quoted strings (content, font names) are left as written.
@@ -400,7 +400,9 @@ export function inlineDesignStyles(input: {
           else if (result) visit(at.nodes ?? []);
         } else if (name === "supports" || name === "layer") visit(at.nodes ?? []);
         else if (name === "font-face")
-          report("Dropped @font-face: use dak_add_canvas_font or dak_import_canvas_asset");
+          report(
+            "Dropped @font-face: add fonts from the canvas inspector or import an image from the canvas panel",
+          );
         else if (name === "import")
           report("Dropped @import: frames cannot load external stylesheets");
         else if (name === "keyframes" || name.endsWith("keyframes"))

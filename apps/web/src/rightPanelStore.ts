@@ -94,8 +94,8 @@ export type RightPanelSurface =
   /** The thread's linked pull requests, one singleton tab beside any number of `pull-request` tabs. */
   | { id: "pull-requests"; kind: "pull-requests" }
   /**
-   * A Canvas design, shown as the frames the server rasterized. The engine never reaches a client,
-   * so this surface displays images rather than an editable document.
+   * A Canvas design opened in the full editor. The document is authoritative on the server;
+   * the client renders and edits it through the canvas RPCs.
    *
    * Keyed by document and environment rather than a bare id: a design lives in a project on one
    * server, and the same document id read from two environments is two views, not one that changes

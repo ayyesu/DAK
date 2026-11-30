@@ -1094,4 +1094,13 @@ export function deriveCanInterruptRunningThread(
   );
 }
 
+/** Whether the latest turn shown in a sidebar summary is still running. */
+export function hasLiveLatestTurn(
+  latestTurn: { status?: string | null } | null | undefined,
+  session?: { status?: string | null } | null,
+): boolean {
+  const status = latestTurn?.status ?? session?.status ?? null;
+  return status !== null && status !== "settled" && status !== "completed" && status !== "failed";
+}
+
 export type { TurnDiffSummary };

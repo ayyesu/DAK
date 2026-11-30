@@ -13,6 +13,20 @@ type InputProps = Omit<InputPrimitive.Props & React.RefAttributes<HTMLInputEleme
   nativeInput?: boolean;
 };
 
+export function inputControlClassName(
+  size: "sm" | "compact" | "default" | "lg" | "xs" = "default",
+  { filled = false }: { filled?: boolean | undefined } = {},
+): string {
+  return cn(
+    "h-8.5 w-full min-w-0 rounded-[inherit] px-[calc(--spacing(3)-1px)] leading-8.5 outline-none placeholder:text-placeholder sm:h-7.5 sm:leading-7.5",
+    size === "xs" && "h-6 px-1.5 text-xs leading-6 sm:h-6",
+    size === "sm" && "h-7.5 px-[calc(--spacing(2.5)-1px)] leading-7.5 sm:h-6.5 sm:leading-6.5",
+    size === "compact" && "h-7 px-[calc(--spacing(2.5)-1px)] text-xs leading-7",
+    size === "lg" && "h-9.5 leading-9.5 sm:h-8.5 sm:leading-8.5",
+    filled && "bg-muted/60",
+  );
+}
+
 function Input({
   className,
   size = "default",

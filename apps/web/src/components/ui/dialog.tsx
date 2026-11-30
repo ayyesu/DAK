@@ -13,6 +13,8 @@ import {
 } from "~/components/ui/dialog-styles";
 import { ScrollArea } from "~/components/ui/scroll-area";
 
+export const dialogFieldLabelClassName = "text-xs font-medium text-muted-foreground";
+
 const Dialog = DialogPrimitive.Root;
 
 const DialogPortal = DialogPrimitive.Portal;

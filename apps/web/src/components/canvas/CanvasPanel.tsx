@@ -1,18 +1,25 @@
-// @ts-nocheck -- temporary mount while the full editor is ported.
-import * as React from "react";
+import type { ScopedThreadRef } from "@dak/contracts";
+
+import { setCanvasNativeApiEnvironment } from "~/nativeApi";
+import type { CanvasSurface } from "~/rightPanelStore";
+
+import CanvasDockPane from "./CanvasDockPane";
+
+export interface CanvasPanelProps {
+  mode: "embedded" | "full";
+  threadRef: ScopedThreadRef;
+  surface: CanvasSurface;
+  visible: boolean;
+}
 
 /**
- * Mount point for the design editor. The server-side canvas is live; this
- * component is replaced by the full editor in the next slice of the port.
+ * Mounts the design editor in the thread's right panel. `mode` and `visible` are accepted
+ * so the panel can grow into a full-page surface without changing its callers.
  */
-export function CanvasPanel(props: any) {
-  const title = props?.surface?.title ?? "Design";
+export function CanvasPanel({ threadRef, surface, visible }: CanvasPanelProps) {
+  if (!visible) return null;
+  setCanvasNativeApiEnvironment(threadRef.environmentId);
   return (
-    <div className="flex h-full w-full flex-col items-center justify-center gap-2 px-6 text-center">
-      <span className="text-sm font-medium text-foreground">{title}</span>
-      <span className="text-xs text-muted-foreground">
-        Design editing is being ported. The document is available to the agent.
-      </span>
-    </div>
+    <CanvasDockPane hostThreadId={threadRef.threadId} workId={surface.documentId} pageId={null} />
   );
 }

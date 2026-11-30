@@ -2,6 +2,7 @@ import { WS_METHODS } from "@dak/contracts";
 import {
   createEnvironmentRpcCommand,
   createEnvironmentRpcQueryAtomFamily,
+  createEnvironmentRpcSubscriptionAtomFamily,
 } from "@dak/client-runtime/state/runtime";
 
 import { connectionAtomRuntime } from "../connection/runtime";
@@ -11,6 +12,11 @@ import { connectionAtomRuntime } from "../connection/runtime";
  * These are thin transport wrappers; the design document lives on the server.
  */
 export const canvasEnvironment = {
+  events: createEnvironmentRpcSubscriptionAtomFamily(connectionAtomRuntime, {
+    label: "environment-data:canvas:events",
+    tag: WS_METHODS.subscribeCanvasEvents,
+    idleTtlMs: 5 * 60_000,
+  }),
   activity: createEnvironmentRpcQueryAtomFamily(connectionAtomRuntime, {
     label: "environment-data:canvas:activity",
     tag: WS_METHODS.canvasTurnActivity,

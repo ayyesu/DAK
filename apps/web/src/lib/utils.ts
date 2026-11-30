@@ -15,6 +15,11 @@ export function cn(...inputs: CxOptions) {
 
 export { isMacPlatform };
 
+/** Alias used by the canvas editor for the navigator platform check. */
+export function isMacNavigatorPlatform(): boolean {
+  return isMacPlatform(navigator.platform);
+}
+
 export function isWindowsPlatform(platform: string): boolean {
   return /^win(dows)?/i.test(platform);
 }

@@ -1,6 +1,7 @@
 "use client";
 
 import { Popover as PopoverPrimitive } from "@base-ui/react/popover";
+import type * as React from "react";
 
 import { cn } from "~/lib/utils";
 
@@ -133,6 +134,16 @@ function PopoverTitle({ className, ...props }: PopoverPrimitive.Title.Props) {
   );
 }
 
+function PopoverDescription({ className, ...props }: React.ComponentProps<"p">) {
+  return (
+    <p
+      data-slot="popover-description"
+      className={cn("text-sm text-muted-foreground", className)}
+      {...props}
+    />
+  );
+}
+
 export {
   PopoverCreateHandle,
   Popover,
@@ -140,5 +151,6 @@ export {
   PopoverPopup,
   PopoverPopup as PopoverContent,
   PopoverTitle,
+  PopoverDescription,
   PopoverClose,
 };

@@ -201,7 +201,7 @@ function importNotes() {
       kinds.links.size &&
         `Dropped link targets (links never navigate on the canvas): ${listOf(kinds.links)}`,
       kinds.sources.size &&
-        `Dropped external sources (only an img src loads, and only dak-asset:ID or data:image; import files with dak_import_canvas_asset): ${listOf(kinds.sources)}`,
+        `Dropped external sources (only an img src loads, and only dak-asset:ID or data:image; import files from the canvas panel): ${listOf(kinds.sources)}`,
       kinds.handlers.size &&
         `Dropped event handlers (scripts never run on the canvas): ${listOf(kinds.handlers)}`,
       kinds.identity.size &&
