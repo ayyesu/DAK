@@ -1,6 +1,6 @@
 // @ts-nocheck -- server-side design-canvas port; Effect-native adaptation tracked separately.
-import { realpath } from "node:fs/promises";
-import path from "node:path";
+import * as NodeFSP from "node:fs/promises";
+import * as NodePath from "node:path";
 import type { CanvasAssetUpload, CanvasImportImageInput } from "@dak/contracts";
 import { pngDimensions } from "../pngHeader.ts";
 import { jpegDimensions } from "../jpegHeader.ts";
@@ -12,7 +12,7 @@ export async function importCanvasAsset(
   sourcePath: string,
   id: string,
 ): Promise<CanvasAssetUpload> {
-  const root = await realpath(workspaceRoot);
+  const root = await NodeFSP.realpath(workspaceRoot);
   const bytes = await readAuthorizedFileBytes(sourcePath, workspaceRoot, [root], 2_097_152);
   if (!bytes)
     throw new Error(
@@ -37,7 +37,7 @@ export async function importCanvasAsset(
   }
   return {
     id,
-    name: path.basename(sourcePath).slice(0, 120) || id,
+    name: NodePath.basename(sourcePath).slice(0, 120) || id,
     mimeType,
     sizeBytes: bytes.length,
     data: bytes.toString("base64"),

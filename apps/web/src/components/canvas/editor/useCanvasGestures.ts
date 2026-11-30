@@ -95,7 +95,7 @@ const NEAR_SCAN_LIMIT = 1500;
 
 type Moving = { origin: Point; wrapper: HTMLElement | null };
 type Modifiers = { shift: boolean; alt: boolean };
-type Last = { point: Point; client: Point; modifiers: Modifiers };
+type Last = { point: Point; clientPoint: Point; modifiers: Modifiers };
 type Gesture =
   | { type: "pan"; pointer: number; x: number; y: number; view: DesignViewport }
   | {
@@ -931,7 +931,7 @@ export function useCanvasGestures(input: {
   const movePress = (current: Extract<Gesture, { type: "press" }>, last: Last) => {
     current.last = last;
     if (current.flow) {
-      throttled.current!.drop.schedule(current.flow, last.client.x, last.client.y);
+      throttled.current!.drop.schedule(current.flow, last.clientPoint.x, last.clientPoint.y);
       return;
     }
     const delta = worldDelta(current.world, last.point, last.modifiers.shift);
@@ -945,7 +945,7 @@ export function useCanvasGestures(input: {
     canvasLiveGeometry.set(live);
     const only = current.moving.size === 1 ? [...current.moving.values()][0]!.item : null;
     if (only?.kind === "layer" && !last.modifiers.alt)
-      throttled.current!.parent.schedule(only, last.client.x, last.client.y, last.point);
+      throttled.current!.parent.schedule(only, last.clientPoint.x, last.clientPoint.y, last.point);
     else if (current.reparent) {
       throttled.current!.parent.cancel();
       current.reparent = null;
@@ -1014,7 +1014,7 @@ export function useCanvasGestures(input: {
     const point = localPoint(event);
     const last: Last = {
       point,
-      client: { x: event.clientX, y: event.clientY },
+      clientPoint: { x: event.clientX, y: event.clientY },
       modifiers: { shift: event.shiftKey, alt: event.altKey },
     };
     if (current.type === "pan") {
@@ -1144,7 +1144,7 @@ export function useCanvasGestures(input: {
     const point = localPoint(event);
     const last: Last = {
       point,
-      client: { x: event.clientX, y: event.clientY },
+      clientPoint: { x: event.clientX, y: event.clientY },
       modifiers: { shift: event.shiftKey, alt: event.altKey },
     };
     if (current.type === "pan") return camera.commit();
@@ -1199,8 +1199,8 @@ export function useCanvasGestures(input: {
           editor,
           root.current!,
           current.flow,
-          current.last?.client.x ?? 0,
-          current.last?.client.y ?? 0,
+          current.last?.clientPoint.x ?? 0,
+          current.last?.clientPoint.y ?? 0,
         );
         const frame = editor.frame(current.flow.frameId);
         if (!drop || !frame) return;
@@ -1273,8 +1273,8 @@ export function useCanvasGestures(input: {
         editor,
         root.current!,
         current.flow,
-        last.client.x,
-        last.client.y,
+        last.clientPoint.x,
+        last.clientPoint.y,
       );
       if (!drop || isSameFlowPlace(editor, current.flow, drop)) return;
       await editor.run({
@@ -1324,7 +1324,13 @@ export function useCanvasGestures(input: {
     // One free layer dropped over another container moves into it, where it was dropped.
     const reparent =
       layers.length === 1
-        ? resolveParentDrop(editor, root.current!, layers[0]!.item, last.client.x, last.client.y)
+        ? resolveParentDrop(
+            editor,
+            root.current!,
+            layers[0]!.item,
+            last.clientPoint.x,
+            last.clientPoint.y,
+          )
         : null;
     const reparented = reparent ? reparentEdit(layers[0]!.item, reparent) : null;
     overlay.current?.settle();

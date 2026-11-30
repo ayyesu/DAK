@@ -69,12 +69,15 @@ function SelectTrigger({
 function SelectButton({
   className,
   size = "default",
+  variant = "default",
+  icon,
   children,
   render,
   ...props
-}: useRender.ComponentProps<"button"> & Pick<VariantProps<typeof selectTriggerVariants>, "size">) {
+}: useRender.ComponentProps<"button"> &
+  VariantProps<typeof selectTriggerVariants> & { icon?: React.ReactNode }) {
   const defaultProps = {
-    className: cn(selectTriggerVariants({ size }), className),
+    className: cn(selectTriggerVariants({ size, variant }), className),
     "data-slot": "select-trigger",
     type: render ? undefined : ("button" as const),
   };
@@ -85,7 +88,7 @@ function SelectButton({
       children: (
         <>
           <span className="min-w-0 flex-1 truncate text-left">{children}</span>
-          <ChevronDownIcon aria-hidden className="-me-1 size-3 shrink-0 opacity-50" />
+          {icon ?? <ChevronDownIcon aria-hidden className="-me-1 size-3 shrink-0 opacity-50" />}
         </>
       ),
     },

@@ -1,7 +1,7 @@
 // @ts-nocheck -- server-side design-canvas port; Effect-native adaptation tracked separately.
-import { createHash } from "node:crypto";
-import { readFile } from "node:fs/promises";
-import path from "node:path";
+import * as NodeCrypto from "node:crypto";
+import * as NodeFSP from "node:fs/promises";
+import * as NodePath from "node:path";
 import { Effect, Schema } from "effect";
 import {
   CanvasId,
@@ -108,13 +108,16 @@ const toActivity = (entry: HistoryEntry): CanvasTurnActivity => ({
  * mutation queue, so a file has one writer at a time. Oldest snapshots are evicted first.
  */
 export function makeCanvasTurnHistory(stateDir: string) {
-  const directory = path.join(stateDir, "design-canvases", "history");
+  const directory = NodePath.join(stateDir, "design-canvases", "history");
   const fileFor = (threadId: string) =>
-    path.join(directory, `${createHash("sha256").update(threadId).digest("hex")}.json`);
+    NodePath.join(
+      directory,
+      `${NodeCrypto.createHash("sha256").update(threadId).digest("hex")}.json`,
+    );
   const read = async (threadId: ThreadId): Promise<HistoryFile> => {
     try {
       const file = Schema.decodeUnknownSync(HistoryFile)(
-        JSON.parse(await readFile(fileFor(threadId), "utf8")),
+        JSON.parse(await NodeFSP.readFile(fileFor(threadId), "utf8")),
       );
       if (file.threadId !== threadId) throw new Error("Canvas history identity mismatch.");
       return file;

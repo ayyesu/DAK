@@ -558,7 +558,6 @@ function CommentThreadCard({
   useEffect(() => {
     if (unread && !editor.readOnly) void actions.markRead(thread);
     // Once per opening, and again only when something new arrives.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [thread.id, unread]);
   const close = () =>
     void confirmDiscard(

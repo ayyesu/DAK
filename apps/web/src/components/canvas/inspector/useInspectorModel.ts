@@ -363,11 +363,9 @@ export function useInspectorModel(): InspectorModel {
   const targets = useMemo(
     () => readEditableTargets(editor, selection),
     // `domVersion` and `page` are the change signals for the live DOM and the stored styles.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
     [selection, domVersion, page],
   );
   // `readOnly` is read through `editor`, which changes with it.
-  // eslint-disable-next-line react-hooks/exhaustive-deps
   return useMemo(() => makeInspectorModel(editor, targets), [editor, readOnly, targets]);
 }
 
@@ -454,7 +452,6 @@ export function useTextEditingModel(model: InspectorModel): InspectorModel {
       },
     };
     // `version` is the change signal for the range and the block's live styles.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [model, session, version]);
 }
 

@@ -215,7 +215,6 @@ export function CanvasHeaderStatus({
         <span
           role="status"
           data-canvas-header-status="disconnected"
-          title={t("workspace:designSyncFailed")}
           className="min-w-0 truncate ps-1 text-ui-xs text-muted-foreground"
         >
           {t("workspace:designSyncFailed")}

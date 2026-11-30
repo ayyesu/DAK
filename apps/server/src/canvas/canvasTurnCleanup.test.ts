@@ -24,22 +24,24 @@ it("recognizes only terminal run updates as the end of a canvas turn", () => {
   expect(canvasTurnEndedThread(runEvent("message.updated", "completed"))).toBeNull();
 });
 
-it("clears live canvas activity once and tolerates a repeated turn end", async () => {
-  const baseDir = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "dak-canvas-cleanup-"));
-  const stateDir = NodePath.join(baseDir, "userdata");
-  try {
-    makeCanvasLibraryStore(stateDir).recordAgentActivity({
-      workId: "work-cleanup",
-      pageId: "page-main",
-      frameIds: ["frame-1"],
-      threadId,
-      expiresAt: "2099-01-01T00:00:00.000Z",
-      kind: "edit",
-    });
+it.effect("clears live canvas activity once and tolerates a repeated turn end", () =>
+  Effect.gen(function* () {
+    const baseDir = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "dak-canvas-cleanup-"));
+    const stateDir = NodePath.join(baseDir, "userdata");
+    try {
+      makeCanvasLibraryStore(stateDir).recordAgentActivity({
+        workId: "work-cleanup",
+        pageId: "page-main",
+        frameIds: ["frame-1"],
+        threadId,
+        expiresAt: "2099-01-01T00:00:00.000Z",
+        kind: "edit",
+      });
 
-    expect(await Effect.runPromise(endCanvasAgentTurn(stateDir, threadId))).toBe(1);
-    expect(await Effect.runPromise(endCanvasAgentTurn(stateDir, threadId))).toBe(0);
-  } finally {
-    NodeFS.rmSync(baseDir, { recursive: true, force: true });
-  }
-});
+      expect(yield* endCanvasAgentTurn(stateDir, threadId)).toBe(1);
+      expect(yield* endCanvasAgentTurn(stateDir, threadId)).toBe(0);
+    } finally {
+      NodeFS.rmSync(baseDir, { recursive: true, force: true });
+    }
+  }),
+);

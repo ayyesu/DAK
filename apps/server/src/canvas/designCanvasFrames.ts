@@ -1,5 +1,5 @@
 // @ts-nocheck -- server-side design-canvas port; Effect-native adaptation tracked separately.
-import { createHash } from "node:crypto";
+import * as NodeCrypto from "node:crypto";
 import {
   DESIGN_CANVAS_MAX_FRAMES,
   DESIGN_CANVAS_MAX_SOURCE_BYTES,
@@ -99,7 +99,9 @@ export function putDesignFrame(
 ): { frame: DesignFrame; dropped: string[] } {
   const previous = frames.find((frame) => frame.id === input.id);
   const { expectedRevision, ...source } = input;
-  const fingerprint = createHash("sha256").update(stableJsonStringify(source)).digest("hex");
+  const fingerprint = NodeCrypto.createHash("sha256")
+    .update(stableJsonStringify(source))
+    .digest("hex");
   if (
     previous &&
     previous.revision === expectedRevision + 1 &&
@@ -148,7 +150,9 @@ export function editDesignFrame(
   duplicates: DesignLayerDuplicate[];
   applied: DesignLayerAppliedEdit[] | null;
 } {
-  const fingerprint = createHash("sha256").update(stableJsonStringify(input)).digest("hex");
+  const fingerprint = NodeCrypto.createHash("sha256")
+    .update(stableJsonStringify(input))
+    .digest("hex");
   if (frame.lastLayerEdit?.mutationId === input.mutationId) {
     if (frame.lastLayerEdit.fingerprint !== fingerprint)
       throw new Error("Mutation ID was already used for a different edit.");

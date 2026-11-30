@@ -5,9 +5,9 @@
 //          work-owned assets, so frames render offline and identically everywhere.
 // Layer: Server runtime utility (plain module with a promise API).
 
-import { createHash } from "node:crypto";
-import { readFile } from "node:fs/promises";
-import path from "node:path";
+import * as NodeCrypto from "node:crypto";
+import * as NodeFSP from "node:fs/promises";
+import * as NodePath from "node:path";
 import type { CanvasAssetUpload, CanvasFontCatalog, CanvasFontFamily } from "@dak/contracts";
 import {
   OutboundHttpError,
@@ -88,7 +88,7 @@ interface FontFace {
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
-const sha256 = (value: string) => createHash("sha256").update(value).digest("hex");
+const sha256 = (value: string) => NodeCrypto.createHash("sha256").update(value).digest("hex");
 const clampWeight = (weight: number) => Math.min(900, Math.max(100, weight));
 
 /** Weights a metadata `fonts` map lists for one style ("400", "400i"); CSS only takes 100..900. */
@@ -284,8 +284,8 @@ const saveQuietly = (filePath: string, contents: string | Uint8Array) =>
 
 export function makeCanvasFontService(input: { stateDir: string; http?: CanvasFontHttp }) {
   const http = input.http ?? outboundHttp;
-  const directory = path.join(input.stateDir, "design-canvases", "fonts");
-  const catalogPath = path.join(directory, "catalog.json");
+  const directory = NodePath.join(input.stateDir, "design-canvases", "fonts");
+  const catalogPath = NodePath.join(directory, "catalog.json");
 
   // undefined until the disk cache has been read once.
   let memory: { fetchedAt: number; entries: readonly CatalogEntry[] } | null | undefined;
@@ -299,7 +299,7 @@ export function makeCanvasFontService(input: { stateDir: string; http?: CanvasFo
   const readCatalogFile = async () => {
     try {
       const file = Schema.decodeUnknownSync(CatalogFile)(
-        JSON.parse(await readFile(catalogPath, "utf8")),
+        JSON.parse(await NodeFSP.readFile(catalogPath, "utf8")),
       );
       return { fetchedAt: file.fetchedAt, entries: file.families };
     } catch {
@@ -375,7 +375,7 @@ export function makeCanvasFontService(input: { stateDir: string; http?: CanvasFo
   /** A stylesheet that worked before still names cached files, so re-adding works offline. */
   const stylesheet = async (entry: CatalogEntry): Promise<string> => {
     const url = cssUrl(entry);
-    const filePath = path.join(directory, "css", `${sha256(url)}.css`);
+    const filePath = NodePath.join(directory, "css", `${sha256(url)}.css`);
     try {
       const css = decodeOutboundText(
         await get(CSS_POLICY, url, entry.family, {
@@ -386,15 +386,15 @@ export function makeCanvasFontService(input: { stateDir: string; http?: CanvasFo
       await saveQuietly(filePath, css);
       return css;
     } catch (error) {
-      const cached = await readFile(filePath, "utf8").catch(() => null);
+      const cached = await NodeFSP.readFile(filePath, "utf8").catch(() => null);
       if (cached !== null) return cached;
       throw error;
     }
   };
 
   const fontFile = async (url: string, family: string, signal: AbortSignal): Promise<Buffer> => {
-    const filePath = path.join(directory, "files", `${sha256(url)}.woff2`);
-    const cached = await readFile(filePath).catch(() => null);
+    const filePath = NodePath.join(directory, "files", `${sha256(url)}.woff2`);
+    const cached = await NodeFSP.readFile(filePath).catch(() => null);
     if (cached && isWoff2(cached)) return cached;
     const response = await get(FILE_POLICY, url, family, { accept: "font/woff2" }, signal);
     const bytes = Buffer.from(

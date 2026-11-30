@@ -22,6 +22,7 @@ import {
 } from "react";
 import { useTranslation } from "~/i18n";
 import { cn } from "~/lib/utils";
+import { Tooltip, TooltipPopup, TooltipTrigger } from "../../ui/tooltip";
 import {
   canvasActivityKey,
   FRAME_ACTIVITY_KEY,
@@ -224,15 +225,21 @@ export function CanvasAgentPageIndicator({
   const { t } = useTranslation();
   const label = t(INDICATOR_LABEL_KEYS[scope]);
   return (
-    <span
-      role="img"
-      aria-label={label}
-      title={label}
-      data-canvas-page-activity={scope}
-      className={cn("flex w-3.5 shrink-0", className)}
-    >
-      <CanvasAgentRain muted visible={visible} className="w-full" />
-    </span>
+    <Tooltip>
+      <TooltipTrigger
+        render={
+          <span
+            role="img"
+            aria-label={label}
+            data-canvas-page-activity={scope}
+            className={cn("flex w-3.5 shrink-0", className)}
+          />
+        }
+      >
+        <CanvasAgentRain muted visible={visible} className="w-full" />
+      </TooltipTrigger>
+      <TooltipPopup side="top">{label}</TooltipPopup>
+    </Tooltip>
   );
 }
 

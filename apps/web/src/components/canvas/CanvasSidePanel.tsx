@@ -139,7 +139,6 @@ export function CanvasSidePanel({
   useLayoutEffect(() => {
     if (hidden) return;
     applyWidth(width, true);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [width, hidden]);
 
   const settle = (next: number) => {

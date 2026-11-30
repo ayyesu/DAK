@@ -1,6 +1,7 @@
 // @effect-diagnostics nodeBuiltinImport:off -- Private path modes need Node lstat/chmod semantics.
-import fs from "node:fs";
-import path from "node:path";
+import * as NodeFS from "node:fs";
+import * as NodePath from "node:path";
+import { HostProcessPlatform } from "@dak/shared/hostProcess";
 
 import { supportsPosixPermissions } from "./filesystemPlatform.ts";
 export {
@@ -37,28 +38,29 @@ function withPathContext<T>(operation: string, targetPath: string, action: () =>
 
 export function ensurePrivateDirectorySync(
   directoryPath: string,
-  platform: NodeJS.Platform = process.platform,
+  platform: NodeJS.Platform = HostProcessPlatform.defaultValue(),
 ): void {
   withPathContext("create", directoryPath, () => {
-    fs.mkdirSync(directoryPath, { recursive: true, mode: PRIVATE_DIRECTORY_MODE });
+    NodeFS.mkdirSync(directoryPath, { recursive: true, mode: PRIVATE_DIRECTORY_MODE });
   });
   if (!supportsPosixPermissions(platform)) return;
 
   // O_NOFOLLOW prevents an existing state/log directory symlink from turning
   // startup permission repair into chmod of an unrelated external tree.
-  const directoryFlags = fs.constants.O_RDONLY | fs.constants.O_DIRECTORY | fs.constants.O_NOFOLLOW;
+  const directoryFlags =
+    NodeFS.constants.O_RDONLY | NodeFS.constants.O_DIRECTORY | NodeFS.constants.O_NOFOLLOW;
   const descriptor = withPathContext("open without following symlinks", directoryPath, () =>
-    fs.openSync(directoryPath, directoryFlags),
+    NodeFS.openSync(directoryPath, directoryFlags),
   );
   try {
     withPathContext("set mode on", directoryPath, () => {
-      if (!fs.fstatSync(descriptor).isDirectory()) {
+      if (!NodeFS.fstatSync(descriptor).isDirectory()) {
         throw new Error("Path is not a directory");
       }
-      fs.fchmodSync(descriptor, PRIVATE_DIRECTORY_MODE);
+      NodeFS.fchmodSync(descriptor, PRIVATE_DIRECTORY_MODE);
     });
   } finally {
-    fs.closeSync(descriptor);
+    NodeFS.closeSync(descriptor);
   }
 }
 
@@ -72,17 +74,17 @@ export function repairPrivateFileSync(
   if (!supportsPosixPermissions(options.platform)) return;
   const targetMode = options.executable ? PRIVATE_EXECUTABLE_FILE_MODE : PRIVATE_FILE_MODE;
   const descriptor = withPathContext("open without following symlinks", filePath, () =>
-    fs.openSync(filePath, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW),
+    NodeFS.openSync(filePath, NodeFS.constants.O_RDONLY | NodeFS.constants.O_NOFOLLOW),
   );
   try {
     withPathContext("set mode on", filePath, () => {
-      if (!fs.fstatSync(descriptor).isFile()) {
+      if (!NodeFS.fstatSync(descriptor).isFile()) {
         throw new Error("Path is not a regular file");
       }
-      fs.fchmodSync(descriptor, targetMode);
+      NodeFS.fchmodSync(descriptor, targetMode);
     });
   } finally {
-    fs.closeSync(descriptor);
+    NodeFS.closeSync(descriptor);
   }
 }
 
@@ -95,27 +97,34 @@ export function ensurePrivateFileSync(
 ): void {
   if (!supportsPosixPermissions(options.platform)) {
     withPathContext("create", filePath, () => {
-      const descriptor = fs.openSync(filePath, fs.constants.O_WRONLY | fs.constants.O_CREAT, 0o600);
-      fs.closeSync(descriptor);
+      const descriptor = NodeFS.openSync(
+        filePath,
+        NodeFS.constants.O_WRONLY | NodeFS.constants.O_CREAT,
+        0o600,
+      );
+      NodeFS.closeSync(descriptor);
     });
     return;
   }
 
   const targetMode = options.executable ? PRIVATE_EXECUTABLE_FILE_MODE : PRIVATE_FILE_MODE;
   const flags =
-    fs.constants.O_WRONLY | fs.constants.O_CREAT | fs.constants.O_APPEND | fs.constants.O_NOFOLLOW;
+    NodeFS.constants.O_WRONLY |
+    NodeFS.constants.O_CREAT |
+    NodeFS.constants.O_APPEND |
+    NodeFS.constants.O_NOFOLLOW;
   const descriptor = withPathContext("open without following symlinks", filePath, () =>
-    fs.openSync(filePath, flags, targetMode),
+    NodeFS.openSync(filePath, flags, targetMode),
   );
   try {
     withPathContext("set mode on", filePath, () => {
-      if (!fs.fstatSync(descriptor).isFile()) {
+      if (!NodeFS.fstatSync(descriptor).isFile()) {
         throw new Error("Path is not a regular file");
       }
-      fs.fchmodSync(descriptor, targetMode);
+      NodeFS.fchmodSync(descriptor, targetMode);
     });
   } finally {
-    fs.closeSync(descriptor);
+    NodeFS.closeSync(descriptor);
   }
 }
 
@@ -128,9 +137,12 @@ export async function repairPrivateFile(
 ): Promise<void> {
   if (!supportsPosixPermissions(options.platform)) return;
   const targetMode = options.executable ? PRIVATE_EXECUTABLE_FILE_MODE : PRIVATE_FILE_MODE;
-  let handle: fs.promises.FileHandle;
+  let handle: NodeFS.promises.FileHandle;
   try {
-    handle = await fs.promises.open(filePath, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW);
+    handle = await NodeFS.promises.open(
+      filePath,
+      NodeFS.constants.O_RDONLY | NodeFS.constants.O_NOFOLLOW,
+    );
   } catch (cause) {
     throw new PrivatePathPermissionError("open without following symlinks", filePath, cause);
   }
@@ -154,12 +166,12 @@ export async function repairPrivateFile(
  */
 export function repairPrivateTreeSync(
   rootPath: string,
-  platform: NodeJS.Platform = process.platform,
+  platform: NodeJS.Platform = HostProcessPlatform.defaultValue(),
 ): void {
   if (!supportsPosixPermissions(platform)) return;
 
   const visit = (entryPath: string, isRoot = false): void => {
-    const stat = withPathContext("inspect", entryPath, () => fs.lstatSync(entryPath));
+    const stat = withPathContext("inspect", entryPath, () => NodeFS.lstatSync(entryPath));
     if (stat.isSymbolicLink()) {
       if (isRoot) {
         throw new PrivatePathPermissionError(
@@ -172,11 +184,11 @@ export function repairPrivateTreeSync(
     }
     if (stat.isDirectory()) {
       withPathContext("set mode on", entryPath, () =>
-        fs.chmodSync(entryPath, PRIVATE_DIRECTORY_MODE),
+        NodeFS.chmodSync(entryPath, PRIVATE_DIRECTORY_MODE),
       );
-      const entries = withPathContext("read", entryPath, () => fs.readdirSync(entryPath));
+      const entries = withPathContext("read", entryPath, () => NodeFS.readdirSync(entryPath));
       for (const entry of entries) {
-        visit(path.join(entryPath, entry));
+        visit(NodePath.join(entryPath, entry));
       }
       return;
     }

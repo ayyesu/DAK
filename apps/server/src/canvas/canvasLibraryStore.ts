@@ -1,7 +1,7 @@
 // @ts-nocheck -- server-side design-canvas port; Effect-native adaptation tracked separately.
-import { createHash, randomUUID } from "node:crypto";
-import { readFile, readdir, realpath, stat } from "node:fs/promises";
-import path from "node:path";
+import * as NodeCrypto from "node:crypto";
+import * as NodeFSP from "node:fs/promises";
+import * as NodePath from "node:path";
 import { Effect, Schema } from "effect";
 import {
   CANVAS_DEFAULT_VIEWPORT,
@@ -100,7 +100,7 @@ const emptyPage = (id: string, title: string): CanvasPage => ({
   frames: [],
   comments: [],
 });
-const sha256 = (bytes: Buffer) => createHash("sha256").update(bytes).digest("hex");
+const sha256 = (bytes: Buffer) => NodeCrypto.createHash("sha256").update(bytes).digest("hex");
 
 /** Restore only the turn's reordered or missing frames, retaining later frames and their order. */
 function restoreTurnFrameOrder(
@@ -248,13 +248,13 @@ function frameFlag(frame: DesignFrame, name: "hidden" | "locked", value: boolean
 }
 
 export function makeCanvasLibraryStore(stateDir: string) {
-  const directory = path.join(stateDir, "design-canvases", "library");
+  const directory = NodePath.join(stateDir, "design-canvases", "library");
   // Content-addressed and shared by every work, so duplicates and repeated fonts cost nothing.
-  const assetDirectory = path.join(stateDir, "design-canvases", "assets");
+  const assetDirectory = NodePath.join(stateDir, "design-canvases", "assets");
   const history = makeCanvasTurnHistory(stateDir);
   const fileKey = (id: string) =>
-    createHash("sha256").update(Schema.decodeUnknownSync(CanvasId)(id)).digest("hex");
-  const fileFor = (id: string) => path.join(directory, `${fileKey(id)}.json`);
+    NodeCrypto.createHash("sha256").update(Schema.decodeUnknownSync(CanvasId)(id)).digest("hex");
+  const fileFor = (id: string) => NodePath.join(directory, `${fileKey(id)}.json`);
   const publish = (event: CanvasStreamEvent) => {
     for (const listener of changeListeners.get(directory) ?? []) {
       try {
@@ -267,10 +267,10 @@ export function makeCanvasLibraryStore(stateDir: string) {
   /** Reads one asset's bytes from its file, only when they still match their name. */
   const readAssetFile = async (hash: string): Promise<Buffer | null> => {
     if (!ASSET_FILE.test(hash)) return null;
-    const root = await realpath(assetDirectory).catch(() => null);
+    const root = await NodeFSP.realpath(assetDirectory).catch(() => null);
     if (!root) return null;
     const bytes = await readAuthorizedFileBytes(
-      path.join(root, hash),
+      NodePath.join(root, hash),
       root,
       [root],
       CANVAS_MAX_ASSET_BYTES,
@@ -279,17 +279,17 @@ export function makeCanvasLibraryStore(stateDir: string) {
   };
   const storeAssetFile = async (hash: string, bytes: Buffer) => {
     if (!ASSET_FILE.test(hash) || sha256(bytes) !== hash) throw new Error("Canvas asset mismatch.");
-    const filePath = path.join(assetDirectory, hash);
+    const filePath = NodePath.join(assetDirectory, hash);
     if (await Effect.runPromise(createFileStringExclusively({ filePath, contents: bytes }))) return;
     // Another work already stored these bytes; repair the file only if it was damaged.
     if (await readAssetFile(hash)) return;
     await Effect.runPromise(writeFileStringAtomically({ filePath, contents: bytes }));
   };
   const readResource = async (file: string, hashAssets = true): Promise<Loaded> => {
-    const info = await stat(file);
+    const info = await NodeFSP.stat(file);
     if (!info.isFile() || info.size > MAX_WORK_BYTES)
       throw new Error("Canvas exceeds its 8 MiB storage limit.");
-    const json: unknown = JSON.parse(await readFile(file, "utf8"));
+    const json: unknown = JSON.parse(await NodeFSP.readFile(file, "utf8"));
     const legacy =
       typeof json === "object" &&
       json !== null &&
@@ -321,14 +321,14 @@ export function makeCanvasLibraryStore(stateDir: string) {
     if (!pending) {
       pending = (async () => {
         const index: Index = { entries: new Map(), unavailableIds: [] };
-        const names = await readdir(directory).catch((error: NodeJS.ErrnoException) => {
+        const names = await NodeFSP.readdir(directory).catch((error: NodeJS.ErrnoException) => {
           if (error.code === "ENOENT") return [];
           throw error;
         });
         for (const name of names) {
           if (!/^[a-f0-9]{64}\.json$/.test(name)) continue;
           try {
-            const { resource } = await readResource(path.join(directory, name), false);
+            const { resource } = await readResource(NodePath.join(directory, name), false);
             if (`${fileKey(resource.id)}.json` !== name)
               throw new Error("Canvas identity mismatch.");
             index.entries.set(resource.id, summarize(resource));
@@ -715,7 +715,7 @@ export function makeCanvasLibraryStore(stateDir: string) {
         const { work: original, assets } = await load(input.workId);
         const timestamp = now();
         // The copy's pages get new IDs; its dividers and cover follow them.
-        const pageIds = new Map(original.pages.map((page) => [page.id, randomUUID()]));
+        const pageIds = new Map(original.pages.map((page) => [page.id, NodeCrypto.randomUUID()]));
         const { dividers, cover, ...rest } = original;
         const copiedCover = cover && pageIds.get(cover.pageId);
         const copy: CanvasWork = {
@@ -738,7 +738,7 @@ export function makeCanvasLibraryStore(stateDir: string) {
           ...(dividers?.length
             ? {
                 dividers: dividers.map((divider) => ({
-                  id: randomUUID(),
+                  id: NodeCrypto.randomUUID(),
                   beforePageId:
                     divider.beforePageId === null
                       ? null

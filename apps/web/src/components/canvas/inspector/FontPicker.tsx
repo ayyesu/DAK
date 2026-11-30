@@ -35,7 +35,7 @@ import {
   ComboboxPopup,
   ComboboxTrigger,
 } from "../../ui/combobox";
-import { selectTriggerVariants } from "../../ui/select";
+import { SelectButton } from "../../ui/select";
 import { Spinner } from "../../ui/spinner";
 import { toastManager } from "../../ui/toast";
 import { runCanvasWrite } from "../canvasWorkCache";
@@ -242,9 +242,21 @@ export function FontPicker({
       >
         <ComboboxTrigger
           aria-label={t("workspace:canvasInspectorFontFamily")}
-          // The app's select trigger, as every inspector select.
-          className={cn(selectTriggerVariants({ size: "xs", variant: "filled" }), "min-w-0")}
           data-disabled={disabled || busy ? "" : undefined}
+          render={
+            <SelectButton
+              size="xs"
+              variant="filled"
+              className="min-w-0"
+              icon={
+                busy ? (
+                  <Spinner className="size-3.5 shrink-0 text-muted-foreground" />
+                ) : (
+                  <ChevronDownIcon className="size-3 shrink-0 opacity-50" />
+                )
+              }
+            />
+          }
         >
           <span
             className="min-w-0 flex-1 truncate"
@@ -252,11 +264,6 @@ export function FontPicker({
           >
             {adding ?? (isMixed(value) ? "–" : (current ?? ""))}
           </span>
-          {busy ? (
-            <Spinner className="size-3.5 shrink-0 text-muted-foreground" />
-          ) : (
-            <ChevronDownIcon className="size-3 shrink-0 opacity-50" />
-          )}
         </ComboboxTrigger>
         <ComboboxPopup align="start" className="w-64 p-0">
           <PickerPanelShell

@@ -2,7 +2,7 @@
 // Purpose: Defines runtime-neutral outbound URL, address, redirect, and JSON safety policy.
 // Layer: Shared security policy used by server and desktop transports
 
-import * as Net from "node:net";
+import * as NodeNet from "node:net";
 
 export type OutboundPolicyErrorCode =
   | "invalid-url"
@@ -21,13 +21,13 @@ export class OutboundPolicyError extends Error {
   }
 }
 
-const blockedAddresses = new Net.BlockList();
-const ipv4MappedAddresses = new Net.BlockList();
+const blockedAddresses = new NodeNet.BlockList();
+const ipv4MappedAddresses = new NodeNet.BlockList();
 ipv4MappedAddresses.addSubnet("0.0.0.0", 0, "ipv4");
 
 // RFC 2544 benchmarking. Fake-ip DNS modes (Clash/Mihomo, Surge) answer lookups
 // with addresses from this range; the issuing proxy intercepts the connection.
-const benchmarkAddresses = new Net.BlockList();
+const benchmarkAddresses = new NodeNet.BlockList();
 benchmarkAddresses.addSubnet("198.18.0.0", 15, "ipv4");
 
 for (const [network, prefix] of [
@@ -64,7 +64,7 @@ for (const [network, prefix] of [
 }
 
 export function isPublicIpAddress(address: string): boolean {
-  const family = Net.isIP(address);
+  const family = NodeNet.isIP(address);
   if (family === 4) {
     return !blockedAddresses.check(address, "ipv4");
   }
@@ -88,7 +88,7 @@ export function assertExactLoopbackIpAddress(address: string, allowIpv4Subnet = 
   if (
     address !== "127.0.0.1" &&
     address.toLowerCase() !== "::1" &&
-    !(allowIpv4Subnet && Net.isIP(address) === 4 && address.startsWith("127."))
+    !(allowIpv4Subnet && NodeNet.isIP(address) === 4 && address.startsWith("127."))
   ) {
     throw new OutboundPolicyError(
       "private-address",
@@ -104,7 +104,7 @@ export function assertExactLoopbackIpAddress(address: string, allowIpv4Subnet = 
  * addresses is the fake-ip proxy that issued them.
  */
 export function isBenchmarkIpAddress(address: string): boolean {
-  return Net.isIP(address) === 4 && benchmarkAddresses.check(address, "ipv4");
+  return NodeNet.isIP(address) === 4 && benchmarkAddresses.check(address, "ipv4");
 }
 
 function isExactLoopbackHostname(hostname: string, allowIpv4Subnet = false): boolean {
@@ -112,7 +112,7 @@ function isExactLoopbackHostname(hostname: string, allowIpv4Subnet = false): boo
     hostname === "localhost" ||
     hostname === "127.0.0.1" ||
     hostname === "[::1]" ||
-    (allowIpv4Subnet && Net.isIP(hostname) === 4 && hostname.startsWith("127."))
+    (allowIpv4Subnet && NodeNet.isIP(hostname) === 4 && hostname.startsWith("127."))
   );
 }
 

@@ -21,6 +21,7 @@ import {
   MenuTrigger,
 } from "../../ui/menu";
 import { Popover, PopoverPopup, PopoverTitle, PopoverTrigger } from "../../ui/popover";
+import { Tooltip, TooltipPopup, TooltipTrigger } from "../../ui/tooltip";
 import { ColorField } from "./ColorField";
 import { parseWideColor } from "./inspectorColor";
 import {
@@ -415,12 +416,16 @@ function FillPopoverRow({
             className="size-4 shrink-0 rounded-sm bg-center shadow-[inset_0_0_0_1px_rgb(0_0_0/0.12)]"
             style={swatchStyle(fill, rendered)}
           />
-          <span
-            className="min-w-0 flex-1 truncate"
-            title={fill.kind === "other" ? fill.value : undefined}
-          >
-            {label}
-          </span>
+          {fill.kind === "other" ? (
+            <Tooltip>
+              <TooltipTrigger render={<span className="min-w-0 flex-1 truncate" />}>
+                {label}
+              </TooltipTrigger>
+              <TooltipPopup side="top">{fill.value}</TooltipPopup>
+            </Tooltip>
+          ) : (
+            <span className="min-w-0 flex-1 truncate">{label}</span>
+          )}
           <span className="shrink-0 text-ui-xs text-muted-foreground tabular-nums">
             {fillDetail(fill)}
           </span>

@@ -3,26 +3,29 @@
 // Purpose: Centralizes filesystem operations whose durability or identity semantics differ by OS.
 // Layer: Shared platform runtime
 
-import { constants as fsConstants, type Stats } from "node:fs";
-import * as fs from "node:fs/promises";
-import * as path from "node:path";
+import * as NodeFS from "node:fs";
+import * as NodeFSP from "node:fs/promises";
+import * as NodePath from "node:path";
+import { HostProcessPlatform } from "@dak/shared/hostProcess";
 
 const UNSUPPORTED_DIRECTORY_SYNC_CODES = new Set(["EINVAL", "ENOTSUP", "EBADF"]);
 
-export function supportsPosixPermissions(platform: NodeJS.Platform = process.platform): boolean {
+export function supportsPosixPermissions(
+  platform: NodeJS.Platform = HostProcessPlatform.defaultValue(),
+): boolean {
   return platform !== "win32";
 }
 
 /** Flushes directory-entry changes where the platform exposes durable directory fsync. */
 export async function syncDirectoryEntry(
   directoryPath: string,
-  platform: NodeJS.Platform = process.platform,
+  platform: NodeJS.Platform = HostProcessPlatform.defaultValue(),
 ): Promise<void> {
   if (!supportsPosixPermissions(platform)) return;
 
-  const handle = await fs.open(
+  const handle = await NodeFSP.open(
     directoryPath,
-    fsConstants.O_RDONLY | fsConstants.O_DIRECTORY | fsConstants.O_NOFOLLOW,
+    NodeFS.constants.O_RDONLY | NodeFS.constants.O_DIRECTORY | NodeFS.constants.O_NOFOLLOW,
   );
   try {
     await handle.sync().catch((cause) => {
@@ -40,12 +43,12 @@ export async function syncDirectoryEntry(
  */
 export async function syncRegularFile(
   filePath: string,
-  platform: NodeJS.Platform = process.platform,
+  platform: NodeJS.Platform = HostProcessPlatform.defaultValue(),
 ): Promise<void> {
   const flags = supportsPosixPermissions(platform)
-    ? fsConstants.O_RDWR | fsConstants.O_NOFOLLOW
-    : fsConstants.O_RDWR;
-  const handle = await fs.open(filePath, flags);
+    ? NodeFS.constants.O_RDWR | NodeFS.constants.O_NOFOLLOW
+    : NodeFS.constants.O_RDWR;
+  const handle = await NodeFSP.open(filePath, flags);
   try {
     await handle.sync();
   } finally {
@@ -55,9 +58,9 @@ export async function syncRegularFile(
 
 /** POSIX inode identity is stable; Windows callers rely on guarded path checks. */
 export function sameFileIdentity(
-  left: Pick<Stats, "dev" | "ino">,
-  right: Pick<Stats, "dev" | "ino">,
-  platform: NodeJS.Platform = process.platform,
+  left: Pick<NodeFS.Stats, "dev" | "ino">,
+  right: Pick<NodeFS.Stats, "dev" | "ino">,
+  platform: NodeJS.Platform = HostProcessPlatform.defaultValue(),
 ): boolean {
   return !supportsPosixPermissions(platform) || (left.dev === right.dev && left.ino === right.ino);
 }
@@ -69,7 +72,7 @@ export function sameFileIdentity(
  */
 export function isMacAppBundlePath(
   directoryPath: string,
-  platform: NodeJS.Platform = process.platform,
+  platform: NodeJS.Platform = HostProcessPlatform.defaultValue(),
 ): boolean {
-  return platform === "darwin" && path.extname(directoryPath).toLowerCase() === ".app";
+  return platform === "darwin" && NodePath.extname(directoryPath).toLowerCase() === ".app";
 }

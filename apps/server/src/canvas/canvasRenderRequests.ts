@@ -1,5 +1,5 @@
 // @ts-nocheck -- server-side design-canvas port; Effect-native adaptation tracked separately.
-import { randomUUID } from "node:crypto";
+import * as NodeCrypto from "node:crypto";
 import type {
   CanvasMeasuredLayer,
   CanvasStreamEvent,
@@ -52,7 +52,7 @@ function requestFromWindow<A>(
       new Error(`${label}s need an open DAK window. Ask the user to open DAK, then retry.`),
     );
   if (signal?.aborted) return Promise.reject(new Error(`${label} cancelled.`));
-  const requestId = `render_${randomUUID()}`;
+  const requestId = `render_${NodeCrypto.randomUUID()}`;
   return new Promise<A>((resolve, reject) => {
     const settle = () => {
       const entry = pending.get(requestId);

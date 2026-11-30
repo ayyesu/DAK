@@ -13,6 +13,7 @@ import {
   type LucideIcon,
 } from "~/lib/icons";
 import { IconButton } from "../../ui/icon-button";
+import { Tooltip, TooltipPopup, TooltipTrigger } from "../../ui/tooltip";
 import { ColorField } from "./ColorField";
 import {
   InspectorExpand,
@@ -564,12 +565,14 @@ export function OtherStylesSection({ model }: { model: InspectorModel }) {
               key={property}
               className="group flex h-6 min-w-0 items-center gap-1 rounded-sm ps-1.5 transition-colors hover:bg-[var(--color-background-button-secondary-hover)]"
             >
-              <span
-                className="min-w-0 flex-1 truncate font-chat-code text-ui-xs"
-                title={`${property}: ${[...values].join(" | ")}`}
-              >
-                <span className="text-muted-foreground">{property}:</span> {value}
-              </span>
+              <Tooltip>
+                <TooltipTrigger
+                  render={<span className="min-w-0 flex-1 truncate font-chat-code text-ui-xs" />}
+                >
+                  <span className="text-muted-foreground">{property}:</span> {value}
+                </TooltipTrigger>
+                <TooltipPopup side="top">{`${property}: ${[...values].join(" | ")}`}</TooltipPopup>
+              </Tooltip>
               {model.readOnly ? null : (
                 <IconButton
                   label={t("workspace:canvasInspectorRemoveStyle", { name: property })}

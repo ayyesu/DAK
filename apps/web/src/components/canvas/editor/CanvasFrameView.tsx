@@ -107,7 +107,6 @@ export const CanvasFrameView = memo(function CanvasFrameView({
       restore: current.frame.restore,
     });
     // Layers and style are the content; position and size are applied by the wrapper.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [frame.layers, frame.style, frame.id, context, editingLayerId, onRegister]);
   // The label is drawn at screen size: scaled back by the zoom, offsets converted to world units.
   // The viewport's live `--canvas-zoom` keeps it right while a pan or zoom has not settled yet,

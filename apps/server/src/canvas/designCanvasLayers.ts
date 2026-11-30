@@ -1,5 +1,5 @@
 // @ts-nocheck -- server-side design-canvas port; Effect-native adaptation tracked separately.
-import { randomUUID } from "node:crypto";
+import * as NodeCrypto from "node:crypto";
 import {
   defaultTreeAdapter,
   html as htmlNamespaces,
@@ -294,7 +294,7 @@ type ChildKind = "blank" | "inline" | "block" | "none";
  */
 export function importDesignLayers(
   source: string,
-  makeId = () => `layer_${randomUUID()}`,
+  makeId = () => `layer_${NodeCrypto.randomUUID()}`,
   parentTag?: string,
   styleSheets: string[] = [],
   rejected: RejectedSvgPart = refuseSvgPart,
@@ -693,7 +693,7 @@ export function patchStyles(
 }
 
 const position = (beforeId: string | undefined) => (beforeId === undefined ? {} : { beforeId });
-const newLayerId = () => `layer_${randomUUID()}`;
+const newLayerId = () => `layer_${NodeCrypto.randomUUID()}`;
 
 type MutableElement = {
   id: string;

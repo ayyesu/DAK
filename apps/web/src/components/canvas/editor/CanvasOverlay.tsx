@@ -265,7 +265,6 @@ export const CanvasOverlay = memo(function CanvasOverlay({
     return () => cancelAnimationFrame(id);
     // `page` and `domVersion` signal new layers and re-rendered DOM; the editor's functions
     // are stable.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [
     altHeld,
     agentFrames,
@@ -292,7 +291,6 @@ export const CanvasOverlay = memo(function CanvasOverlay({
       ? { width: sizingModeOf(target, "width"), height: sizingModeOf(target, "height") }
       : null;
     // `domVersion` is the signal for a changed layout.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [single?.key, domVersion]);
   const sizingNames = useMemo(
     () => ({

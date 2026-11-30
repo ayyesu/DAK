@@ -1,6 +1,7 @@
 import { Clock3 as ClockIcon, Pencil as PencilIcon } from "lucide-react";
 import type { ThreadStatusPill } from "./Sidebar.logic";
 import { cn } from "~/lib/utils";
+import { Tooltip, TooltipPopup, TooltipTrigger } from "./ui/tooltip";
 
 export function SidebarUnreadCompletionGlyph({ className }: { className?: string }) {
   return (
@@ -15,14 +16,23 @@ export function SidebarUnreadCompletionGlyph({ className }: { className?: string
 /** Quiet marker for a thread whose composer holds an unsent message. */
 export function SidebarDraftGlyph({ className }: { className?: string }) {
   return (
-    <span
-      role="img"
-      aria-label="Unsent draft"
-      title="Unsent draft"
-      className={cn("inline-flex shrink-0 text-orange-500/85 dark:text-orange-300/85", className)}
-    >
-      <PencilIcon className="size-3" aria-hidden />
-    </span>
+    <Tooltip>
+      <TooltipTrigger
+        render={
+          <span
+            role="img"
+            aria-label="Unsent draft"
+            className={cn(
+              "inline-flex shrink-0 text-orange-500/85 dark:text-orange-300/85",
+              className,
+            )}
+          />
+        }
+      >
+        <PencilIcon className="size-3" aria-hidden />
+      </TooltipTrigger>
+      <TooltipPopup side="top">Unsent draft</TooltipPopup>
+    </Tooltip>
   );
 }
 

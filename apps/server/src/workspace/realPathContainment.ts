@@ -1,13 +1,13 @@
 // @effect-diagnostics nodeBuiltinImport:off -- Containment is lexical path math.
-import * as path from "node:path";
+import * as NodePath from "node:path";
 
 /** True when `candidatePath` is `realRoot` or one of its descendants. */
 export function isContainedPath(realRoot: string, candidatePath: string): boolean {
-  const relativePath = path.relative(realRoot, candidatePath);
+  const relativePath = NodePath.relative(realRoot, candidatePath);
   return (
     relativePath === "" ||
     (relativePath !== ".." &&
-      !relativePath.startsWith(`..${path.sep}`) &&
-      !path.isAbsolute(relativePath))
+      !relativePath.startsWith(`..${NodePath.sep}`) &&
+      !NodePath.isAbsolute(relativePath))
   );
 }

@@ -3,12 +3,12 @@
 // Purpose: Owns bounded, origin-pinned, DNS-safe outbound HTTP for server integrations.
 // Layer: Shared Node/Electron network security boundary
 
-import { randomUUID } from "node:crypto";
-import type { LookupAddress } from "node:dns";
-import * as Dns from "node:dns/promises";
-import * as Http from "node:http";
-import * as Https from "node:https";
-import * as Net from "node:net";
+import * as NodeCrypto from "node:crypto";
+import type * as NodeDns from "node:dns";
+import * as NodeDnsPromises from "node:dns/promises";
+import * as NodeHttp from "node:http";
+import * as NodeHttps from "node:https";
+import * as NodeNet from "node:net";
 
 import {
   assertExactLoopbackIpAddress,
@@ -117,7 +117,7 @@ export function encodeOutboundMultipart(
   if (!Number.isSafeInteger(options.maxBytes) || options.maxBytes <= 0) {
     throw new OutboundHttpError("request", "Multipart byte limit must be a positive integer.");
   }
-  const boundary = `Dak-${randomUUID()}`;
+  const boundary = `Dak-${NodeCrypto.randomUUID()}`;
   const chunks: Uint8Array[] = [];
   const encoder = new TextEncoder();
   let size = 0;
@@ -257,7 +257,7 @@ function bodyBytes(body: string | Uint8Array | undefined): Uint8Array | undefine
   return typeof body === "string" ? new TextEncoder().encode(body) : body;
 }
 
-function responseHeaders(headers: Http.IncomingHttpHeaders): Headers {
+function responseHeaders(headers: NodeHttp.IncomingHttpHeaders): Headers {
   const result = new Headers();
   for (const [name, value] of Object.entries(headers)) {
     if (Array.isArray(value)) {
@@ -308,7 +308,7 @@ async function resolvePinnedAddresses(
       assertPublicIpAddress(address);
     }
   };
-  const literalFamily = Net.isIP(hostname);
+  const literalFamily = NodeNet.isIP(hostname);
   if (literalFamily === 4 || literalFamily === 6) {
     assertAddressAllowed(hostname);
     return [{ address: hostname, family: literalFamily }];
@@ -317,7 +317,7 @@ async function resolvePinnedAddresses(
   let addresses: ReadonlyArray<{ readonly address: string; readonly family: 4 | 6 }>;
   try {
     addresses = (await Promise.race([
-      Dns.lookup(hostname, { all: true, verbatim: true }),
+      NodeDnsPromises.lookup(hostname, { all: true, verbatim: true }),
       new Promise<never>((_resolve, reject) => {
         signal.addEventListener("abort", () => reject(abortedError(signal.reason)), {
           once: true,
@@ -350,7 +350,7 @@ export function invokePinnedDnsLookup(
   // a readonly structural twin) so `http.request({ lookup })` typechecks.
   callback: (
     err: NodeJS.ErrnoException | null,
-    address: string | LookupAddress[],
+    address: string | NodeDns.LookupAddress[],
     family?: number,
   ) => void,
 ): void {
@@ -400,7 +400,7 @@ async function requestHop(input: {
       if (result instanceof Error) reject(result);
       else resolve(result);
     };
-    const transport = input.url.protocol === "https:" ? Https : Http;
+    const transport = input.url.protocol === "https:" ? NodeHttps : NodeHttp;
     const request = transport.request(
       input.url,
       {

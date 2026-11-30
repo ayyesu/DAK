@@ -154,7 +154,7 @@ const compareKeys = (a: string, b: string) => {
  */
 function styleObject(styles: ReadonlyMap<string, string>): string {
   const keys = new Map([...styles.keys()].map((property) => [property, reactKey(property)]));
-  const sorted = [...keys.keys()].toSorted((a, b) => compareKeys(keys.get(a)!, keys.get(b)!));
+  const sorted = [...keys.keys()].sort((a, b) => compareKeys(keys.get(a)!, keys.get(b)!));
   const ordered: string[] = [];
   const placed = new Set<string>();
   const place = (property: string) => {

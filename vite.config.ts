@@ -400,6 +400,27 @@ export default defineConfig({
           "dak/no-mobile-uniwind-theme-escape-hatches": ["error", { allowUniwindTheme: true }],
         },
       },
+      {
+        // The ported design editor brought its own island-style class vocabulary. It is not in
+        // DAK's Tailwind theme yet, so those files keep the ported classes until that migration.
+        files: [
+          "apps/web/src/components/canvas/**",
+          "apps/web/src/components/chat/chatHeaderControls.tsx",
+          "apps/web/src/components/chat/ComposerPickerMenuPopup.tsx",
+          "apps/web/src/components/chat/DockPaneHeader.tsx",
+          "apps/web/src/components/chat/PickerPanelShell.tsx",
+          "apps/web/src/components/RouteInsetSurface.tsx",
+          "apps/web/src/components/SegmentedPicker.tsx",
+          "apps/web/src/components/SidebarStatusTrailingGlyph.tsx",
+        ],
+        rules: {
+          "shadcn/no-arbitrary-values": "off",
+          "shadcn/no-raw-colors": "off",
+          "shadcn/no-restyle": "off",
+          "shadcn/no-unknown-classes": "off",
+          "shadcn/require-static-classes": "off",
+        },
+      },
     ],
     options: {
       reportUnusedDisableDirectives: "error",

@@ -243,7 +243,6 @@ export function CanvasLayersPanel({ className }: { className?: string }) {
     if (panelRequest.kind === "collapse") collapseAll();
     else if (panelRequest.kind === "rename" && panelRequest.key) setRenaming(panelRequest.key);
     // `collapseAll` reads the page's frames, which are a dependency.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [editor.page.frames, panelRequest]);
 
   /** Closes every frame and layer row (⌥L, and the panel's own menu). */

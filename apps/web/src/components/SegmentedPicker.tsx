@@ -75,6 +75,7 @@ export function SegmentedPicker<T extends string>({
       ) : null}
       {options.map((option) => {
         const active = option.value === value;
+        const tooltip = iconOnly ? (option.tooltip ?? option.title ?? option.label) : option.title;
         const button = (
           <button
             key={option.value}
@@ -83,7 +84,6 @@ export function SegmentedPicker<T extends string>({
             aria-checked={active}
             aria-label={iconOnly ? option.label : undefined}
             disabled={disabled || option.disabled}
-            title={iconOnly ? undefined : option.title}
             className={cn(
               "relative z-10 flex min-w-0 items-center justify-center gap-1.5 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:opacity-50",
               capsule
@@ -99,11 +99,11 @@ export function SegmentedPicker<T extends string>({
             {iconOnly ? null : <span className="truncate">{option.label}</span>}
           </button>
         );
-        if (!iconOnly) return button;
+        if (!tooltip) return button;
         return (
           <Tooltip key={option.value}>
             <TooltipTrigger render={button} />
-            <TooltipPopup>{option.tooltip ?? option.title ?? option.label}</TooltipPopup>
+            <TooltipPopup>{tooltip}</TooltipPopup>
           </Tooltip>
         );
       })}

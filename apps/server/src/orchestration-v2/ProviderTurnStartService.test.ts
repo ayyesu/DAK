@@ -897,72 +897,88 @@ for (const previousMessages of [[], ["/compact", " /COMPACT "]]) {
   );
 }
 
-it("prefixes the provider prompt with linked canvas context outside the user message", async () => {
-  const baseDir = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "dak-provider-canvas-"));
-  const stateDir = NodePath.join(baseDir, "userdata");
-  try {
-    const store = makeCanvasLibraryStore(stateDir);
-    await store.create({ id: "work-turn-context", title: "Untitled canvas" });
-    await store.bindChat({
-      workId: "work-turn-context",
-      pageId: "page-main",
-      threadId: ThreadId.make("thread-native-account-command"),
-    });
+effectIt.effect(
+  "prefixes the provider prompt with linked canvas context outside the user message",
+  () =>
+    Effect.gen(function* () {
+      const baseDir = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "dak-provider-canvas-"));
+      const stateDir = NodePath.join(baseDir, "userdata");
+      try {
+        const store = makeCanvasLibraryStore(stateDir);
+        yield* Effect.promise(() =>
+          store.create({ id: "work-turn-context", title: "Untitled canvas" }),
+        );
+        yield* Effect.promise(() =>
+          store.bindChat({
+            workId: "work-turn-context",
+            pageId: "page-main",
+            threadId: ThreadId.make("thread-native-account-command"),
+          }),
+        );
+        let prompt = "";
+        const harness = makeLocalCommandHarness({
+          text: "Make this frame blue",
+          stateDir,
+          openSession: true,
+          capturePrompt: (text) => {
+            prompt = text;
+          },
+        });
+
+        yield* harness.start;
+
+        expect(prompt).toContain("<dak_canvas_context>");
+        expect(prompt).toContain("dak_canvas_guide");
+        expect(prompt.indexOf("<dak_canvas_context>")).toBeLessThan(
+          prompt.indexOf("User message:"),
+        );
+        expect(prompt).toContain("User message:\nMake this frame blue");
+      } finally {
+        NodeFS.rmSync(baseDir, { recursive: true, force: true });
+      }
+    }),
+);
+
+effectIt.effect("keeps the authored prompt unchanged when no canvas is linked", () =>
+  Effect.gen(function* () {
     let prompt = "";
     const harness = makeLocalCommandHarness({
-      text: "Make this frame blue",
-      stateDir,
-      openSession: true,
-      capturePrompt: (text) => {
-        prompt = text;
-      },
-    });
-
-    await Effect.runPromise(harness.start);
-
-    expect(prompt).toContain("<dak_canvas_context>");
-    expect(prompt).toContain("dak_canvas_guide");
-    expect(prompt.indexOf("<dak_canvas_context>")).toBeLessThan(prompt.indexOf("User message:"));
-    expect(prompt).toContain("User message:\nMake this frame blue");
-  } finally {
-    NodeFS.rmSync(baseDir, { recursive: true, force: true });
-  }
-});
-
-it("keeps the authored prompt unchanged when no canvas is linked", async () => {
-  let prompt = "";
-  const harness = makeLocalCommandHarness({
-    text: "Continue",
-    openSession: true,
-    capturePrompt: (text) => {
-      prompt = text;
-    },
-  });
-
-  await Effect.runPromise(harness.start);
-
-  expect(prompt).toBe("Continue");
-});
-
-it("never fails a provider turn when canvas context lookup throws", async () => {
-  const baseDir = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "dak-provider-canvas-error-"));
-  const stateDir = NodePath.join(baseDir, "not-a-directory");
-  NodeFS.writeFileSync(stateDir, "canvas state must be a directory");
-  let prompt = "";
-  try {
-    const harness = makeLocalCommandHarness({
       text: "Continue",
-      stateDir,
       openSession: true,
       capturePrompt: (text) => {
         prompt = text;
       },
     });
 
-    await Effect.runPromise(harness.start);
+    yield* harness.start;
 
     expect(prompt).toBe("Continue");
-  } finally {
-    NodeFS.rmSync(baseDir, { recursive: true, force: true });
-  }
-});
+  }),
+);
+
+effectIt.effect("never fails a provider turn when canvas context lookup throws", () =>
+  Effect.gen(function* () {
+    const baseDir = NodeFS.mkdtempSync(
+      NodePath.join(NodeOS.tmpdir(), "dak-provider-canvas-error-"),
+    );
+    const stateDir = NodePath.join(baseDir, "not-a-directory");
+    NodeFS.writeFileSync(stateDir, "canvas state must be a directory");
+    let prompt = "";
+    try {
+      const harness = makeLocalCommandHarness({
+        text: "Continue",
+        stateDir,
+        openSession: true,
+        capturePrompt: (text) => {
+          prompt = text;
+        },
+      });
+
+      yield* harness.start;
+
+      expect(prompt).toBe("Continue");
+    } finally {
+      NodeFS.rmSync(baseDir, { recursive: true, force: true });
+    }
+  }),
+);

@@ -215,7 +215,6 @@ export function CanvasViewport({
   useEffect(() => {
     if (tool === "comment") showHiddenCanvasComments(t);
     // Only a change of tool counts; ⇧C while the tool is on still hides them.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [tool]);
 
   /** The camera's centre, in world pixels: where pastes and inserted images land. */
@@ -653,7 +652,6 @@ export function CanvasViewport({
   const blockedLabels = useMemo(
     () => framesWithBlockedLabels(frames, editor.viewport.zoom, CANVAS_FRAME_LABEL_HEIGHT),
     // The key stands for the frames' boxes, which are all the result depends on.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
     [labelBlockKey, editor.viewport.zoom],
   );
   const selectedFrames = new Set(
@@ -688,7 +686,6 @@ export function CanvasViewport({
   );
   const agentKey = agentFrameIds.join(",");
   // A stable set, so the memoised overlay re-renders only when the active frames change.
-  // eslint-disable-next-line react-hooks/exhaustive-deps
   const agentFrameSet = useMemo(() => new Set(agentFrameIds), [agentKey]);
   const worldRect = (frameId: string, layerId: string) => {
     const element = editor.elementFor({ kind: "layer", frameId, layerId });

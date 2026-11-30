@@ -17,6 +17,7 @@ import {
 import { IconButton } from "../../ui/icon-button";
 import { Menu, MenuRadioGroup, MenuRadioItem, MenuTrigger } from "../../ui/menu";
 import { Popover, PopoverPopup, PopoverTitle, PopoverTrigger } from "../../ui/popover";
+import { Tooltip, TooltipPopup, TooltipTrigger } from "../../ui/tooltip";
 import { ColorField } from "./ColorField";
 import {
   FieldLetter,
@@ -291,7 +292,7 @@ export function InnerShadowSection({ model }: { model: InspectorModel }) {
         <div className="flex flex-col gap-1.5">
           {shared.map((shadow, index) => (
             <ShadowRow
-              // oxlint-disable-next-line no-array-index-key
+              // oxlint-disable-next-line no-array-index-key -- Shadow rows have no stable id.
               key={index}
               model={model}
               shadow={shadow}
@@ -574,12 +575,26 @@ function FilterRow({
   if (entry.kind !== "filter")
     return (
       <div className="flex min-w-0 items-center gap-0.5">
-        <span
-          className={`${INSPECTOR_FIELD_CLASS_NAME} flex-1 truncate font-chat-code text-ui-xs text-muted-foreground`}
-          title={entry.kind === "other" ? entry.value : undefined}
-        >
-          {entry.kind === "other" ? entry.value : t("workspace:canvasInspectorDropShadow")}
-        </span>
+        {entry.kind === "other" ? (
+          <Tooltip>
+            <TooltipTrigger
+              render={
+                <span
+                  className={`${INSPECTOR_FIELD_CLASS_NAME} flex-1 truncate font-chat-code text-ui-xs text-muted-foreground`}
+                />
+              }
+            >
+              {entry.value}
+            </TooltipTrigger>
+            <TooltipPopup side="top">{entry.value}</TooltipPopup>
+          </Tooltip>
+        ) : (
+          <span
+            className={`${INSPECTOR_FIELD_CLASS_NAME} flex-1 truncate font-chat-code text-ui-xs text-muted-foreground`}
+          >
+            {t("workspace:canvasInspectorDropShadow")}
+          </span>
+        )}
         {remove}
       </div>
     );
