@@ -42,6 +42,10 @@ const MAX_WIDTH = 560;
 const KEYBOARD_STEP = 16;
 const widthKey = (tab: CanvasSideTab) => `dak:canvas-left-width:${tab}`;
 
+/** The panel sits at the inline start, so in a right-to-left layout it is the right-hand one. */
+const isRtl = (element: HTMLElement | null) =>
+  element !== null && getComputedStyle(element).direction === "rtl";
+
 const clampWidth = (width: number, limit = MAX_WIDTH) =>
   Math.round(Math.min(Math.max(MIN_WIDTH, limit), Math.max(MIN_WIDTH, width)));
 
@@ -115,6 +119,7 @@ export function CanvasSidePanel({
   const { camera } = useCanvasEditor();
   const tabsId = useId();
   const aside = useRef<HTMLElement>(null);
+  const separator = useRef<HTMLDivElement>(null);
   const [widths, setWidths] = useState<Record<CanvasSideTab, number>>(() => ({
     chat: readWidth("chat"),
     layers: readWidth("layers"),
@@ -134,7 +139,10 @@ export function CanvasSidePanel({
     const delta = next - shown.current;
     shown.current = next;
     if (aside.current) aside.current.style.width = `${next}px`;
-    if (delta !== 0) {
+    // The separator reports the width while it is dragged, not only once it settles.
+    separator.current?.setAttribute("aria-valuenow", String(next));
+    // Right to left the canvas starts at the screen's left edge, which the panel never moves.
+    if (delta !== 0 && !isRtl(aside.current)) {
       const view = camera.get();
       camera.preview({ ...view, x: view.x - delta });
     }
@@ -158,6 +166,8 @@ export function CanvasSidePanel({
     event.preventDefault();
     const startX = event.clientX;
     const startWidth = shown.current;
+    // Dragging towards the canvas widens the panel: right in LTR, left in RTL.
+    const direction = isRtl(element) ? -1 : 1;
     const overlay = createPanelResizeOverlay();
     let detach: (() => void) | null = null;
     const finish = () => {
@@ -169,7 +179,8 @@ export function CanvasSidePanel({
     document.body.style.userSelect = "none";
     // While dragging only the DOM and the live camera move: nothing re-renders.
     detach = attachPanelPointerOverlaySession(overlay, {
-      onMove: (move) => applyWidth(clampWidth(startWidth + move.clientX - startX, limit), false),
+      onMove: (move) =>
+        applyWidth(clampWidth(startWidth + direction * (move.clientX - startX), limit), false),
       onRelease: finish,
       onAbort: finish,
     });
@@ -234,22 +245,26 @@ export function CanvasSidePanel({
         ) : null,
       )}
       <div
+        ref={separator}
         role="separator"
         aria-orientation="vertical"
+        aria-controls={`${tabsId}-${tab}-panel`}
         aria-label={t("workspace:canvasResizeSidePanel")}
         aria-valuenow={width}
         aria-valuemin={MIN_WIDTH}
         aria-valuemax={limit}
         tabIndex={0}
-        className="absolute inset-y-0 -end-1 z-20 w-2 cursor-col-resize outline-none before:absolute before:inset-y-0 before:start-1/2 before:w-px before:-translate-x-1/2 before:bg-transparent hover:before:bg-ring focus-visible:before:w-0.5 focus-visible:before:bg-ring"
+        className="absolute inset-y-0 -end-1 z-20 w-2 cursor-col-resize touch-none outline-none pointer-coarse:-end-2.5 pointer-coarse:w-5 before:absolute before:inset-y-0 before:start-1/2 before:w-px before:-translate-x-1/2 before:bg-transparent hover:before:bg-ring focus-visible:before:w-0.5 focus-visible:before:bg-ring"
         onPointerDown={startResize}
         onDoubleClick={() => settle(Math.min(DEFAULT_WIDTHS[tab], limit))}
         onKeyDown={(event) => {
+          // Arrows move the edge itself, so they swap sides in a right-to-left layout.
+          const direction = isRtl(aside.current) ? -1 : 1;
           const step =
             event.key === "ArrowLeft"
-              ? -KEYBOARD_STEP
+              ? -KEYBOARD_STEP * direction
               : event.key === "ArrowRight"
-                ? KEYBOARD_STEP
+                ? KEYBOARD_STEP * direction
                 : 0;
           const next =
             event.key === "Home"

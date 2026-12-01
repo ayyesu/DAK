@@ -236,6 +236,12 @@ export default function CanvasLibraryView() {
   const [search, setSearch] = useState("");
   const [debouncedSearch, setDebouncedSearch] = useState("");
   const [offset, setOffset] = useState(0);
+  const scroller = useRef<HTMLDivElement>(null);
+  /** A new page starts at its top, not wherever the previous one was scrolled to. */
+  const goToPage = (next: number) => {
+    setOffset(next);
+    scroller.current?.scrollTo({ top: 0 });
+  };
   const [dialog, setDialog] = useState<DialogState | null>(null);
   const [renaming, setRenaming] = useState<Resource | null>(null);
   const [renameOpen, setRenameOpen] = useState(false);
@@ -593,7 +599,10 @@ export default function CanvasLibraryView() {
           </div>
         </RouteSurfaceHeader>
         {/* 256px cards 24px apart, on the route card's own surface. */}
-        <div className="flex min-h-0 flex-1 flex-col overflow-auto p-5 text-foreground sm:p-8">
+        <div
+          ref={scroller}
+          className="flex min-h-0 flex-1 flex-col overflow-auto p-5 text-foreground sm:p-8"
+        >
           <div className="mx-auto w-full max-w-6xl space-y-6">
             <div className="flex flex-wrap items-center gap-3">
               <SegmentedPicker<Section>
@@ -828,7 +837,7 @@ export default function CanvasLibraryView() {
                   variant="outline"
                   size="sm"
                   disabled={offset === 0}
-                  onClick={() => setOffset(Math.max(0, offset - PAGE_SIZE))}
+                  onClick={() => goToPage(Math.max(0, offset - PAGE_SIZE))}
                 >
                   {t("workspace:canvasPrevious")}
                 </Button>
@@ -839,7 +848,7 @@ export default function CanvasLibraryView() {
                   variant="outline"
                   size="sm"
                   disabled={offset + PAGE_SIZE >= query.data.total}
-                  onClick={() => setOffset(offset + PAGE_SIZE)}
+                  onClick={() => goToPage(offset + PAGE_SIZE)}
                 >
                   {t("workspace:canvasNext")}
                 </Button>

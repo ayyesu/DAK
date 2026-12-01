@@ -326,6 +326,47 @@ export function useCanvasWorkArchiving(workId: string, reload: () => Promise<unk
  * the whole title in the app's tooltip when it does not fit, and a double-click opening the
  * shared rename dialog while the work is editable.
  */
+/** The quick rename dialog, shared by the title (double-click) and the work menu. */
+export function CanvasWorkRenameDialog({
+  workId,
+  title,
+  open,
+  onOpenChange,
+  reload,
+}: {
+  workId: string;
+  title: string;
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  reload: () => Promise<unknown>;
+}) {
+  const { t } = useTranslation();
+  return (
+    <RenameDialog
+      open={open}
+      title={t("workspace:canvasRenameWork")}
+      initialValue={title}
+      maxLength={120}
+      onOpenChange={onOpenChange}
+      onSave={async (next) => {
+        if (next === title) return;
+        try {
+          await ensureNativeApi().canvas.update({ id: workId, title: next });
+          await reload();
+        } catch (cause) {
+          toastManager.add({
+            type: "error",
+            title: t("workspace:canvasOperationFailed"),
+            description: cause instanceof Error ? cause.message : undefined,
+          });
+          // The dialog stays open with the typed name.
+          throw cause;
+        }
+      }}
+    />
+  );
+}
+
 export function CanvasWorkTitle({
   workId,
   title,
@@ -342,7 +383,6 @@ export function CanvasWorkTitle({
   className?: string;
   reload: () => Promise<unknown>;
 }) {
-  const { t } = useTranslation();
   const element = useRef<HTMLElement | null>(null);
   const [tooltipOpen, setTooltipOpen] = useState(false);
   const [renaming, setRenaming] = useState(false);
@@ -371,27 +411,12 @@ export function CanvasWorkTitle({
           {title}
         </TooltipPopup>
       </Tooltip>
-      <RenameDialog
+      <CanvasWorkRenameDialog
+        workId={workId}
+        title={title}
         open={renaming}
-        title={t("workspace:canvasRenameWork")}
-        initialValue={title}
-        maxLength={120}
         onOpenChange={setRenaming}
-        onSave={async (next) => {
-          if (next === title) return;
-          try {
-            await ensureNativeApi().canvas.update({ id: workId, title: next });
-            await reload();
-          } catch (cause) {
-            toastManager.add({
-              type: "error",
-              title: t("workspace:canvasOperationFailed"),
-              description: cause instanceof Error ? cause.message : undefined,
-            });
-            // The dialog stays open with the typed name.
-            throw cause;
-          }
-        }}
+        reload={reload}
       />
     </>
   );

@@ -30,6 +30,7 @@ import {
 } from "@dak/shared/designCanvasLayers";
 import { Option, Schema } from "effect";
 import { blobToBase64, rewriteDesignFontFamily } from "~/lib/designCanvas";
+import { t } from "~/i18n";
 import { randomUUID } from "~/lib/utils";
 import type { CanvasCommands } from "./canvasCommands";
 import type { CanvasEditorApi } from "./CanvasEditorContext";
@@ -609,7 +610,7 @@ export async function prepareCanvasImage(
   file: File,
   workId: string,
 ): Promise<{ input: CanvasImportImageInput; width: number; height: number }> {
-  if (!IMAGE_TYPES.has(file.type)) throw new Error("Use a PNG, JPEG, WebP or GIF image.");
+  if (!IMAGE_TYPES.has(file.type)) throw new Error(t("workspace:canvasImageUnsupported"));
   const bitmap = await createImageBitmap(file);
   let { width, height } = bitmap;
   let blob: Blob = file;
@@ -622,7 +623,8 @@ export async function prepareCanvasImage(
         canvas.getContext("2d")!.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
         blob = await new Promise<Blob>((resolve, reject) =>
           canvas.toBlob(
-            (result) => (result ? resolve(result) : reject(new Error("Image encoding failed."))),
+            (result) =>
+              result ? resolve(result) : reject(new Error(t("workspace:canvasImageEncodeFailed"))),
             "image/webp",
             0.86,
           ),
@@ -637,7 +639,7 @@ export async function prepareCanvasImage(
   } finally {
     bitmap.close();
   }
-  if (blob.size > MAX_IMAGE_BYTES) throw new Error("This image is too large for the canvas.");
+  if (blob.size > MAX_IMAGE_BYTES) throw new Error(t("workspace:canvasImageTooLarge"));
   return {
     input: {
       workId,

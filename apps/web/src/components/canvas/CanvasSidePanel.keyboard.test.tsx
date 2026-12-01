@@ -109,6 +109,33 @@ describe("canvas side panel keyboard resizing", () => {
     expect(mocks.camera.commit).toHaveBeenCalled();
   });
 
+  it("swaps the arrow keys and leaves the camera alone in a right-to-left layout", async () => {
+    const real = window.getComputedStyle.bind(window);
+    vi.spyOn(window, "getComputedStyle").mockImplementation((element, pseudo) =>
+      element instanceof HTMLElement && element.tagName === "ASIDE"
+        ? ({ direction: "rtl" } as CSSStyleDeclaration)
+        : real(element, pseudo),
+    );
+    await renderPanel();
+    expect(currentWidth()).toBe(240);
+
+    // The panel is on the right, so its edge grows towards the left.
+    await press("ArrowLeft");
+    expect(currentWidth()).toBe(256);
+    await press("ArrowRight");
+    expect(currentWidth()).toBe(240);
+    // The canvas starts at the screen's left edge, which the panel never moves.
+    expect(mocks.camera.preview).not.toHaveBeenCalled();
+  });
+
+  it("names the panel the separator resizes", async () => {
+    await renderPanel();
+    const separator = container.querySelector('[role="separator"]') as HTMLElement;
+    // The chat panel stays mounted behind the open tab; the separator names the open one.
+    const panel = container.querySelector('[role="tabpanel"][id$="-layers-panel"]') as HTMLElement;
+    expect(separator.getAttribute("aria-controls")).toBe(panel.id);
+  });
+
   it("caps the panel to maxWidth", async () => {
     await renderPanel(300);
     const separator = container.querySelector('[role="separator"]') as HTMLElement;

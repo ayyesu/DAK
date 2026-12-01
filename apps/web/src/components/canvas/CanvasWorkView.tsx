@@ -38,6 +38,7 @@ import {
   askInChat,
   CanvasHeaderStatus,
   CanvasStatus,
+  CanvasWorkRenameDialog,
   CanvasWorkTitle,
   openCanvasPane,
   useCanvasWork,
@@ -96,6 +97,7 @@ export default function CanvasWorkView({
   const { connection, query } = useCanvasWork(workId);
   const work = query.data;
   const [organizing, setOrganizing] = useState(false);
+  const [renamingWork, setRenamingWork] = useState(false);
   const [inspectorPreference, setInspectorPreference] = useState(readInspectorPreference);
   const [activeChat, setActiveChat] = useState<ThreadId | null>(null);
   const [tab, setTab] = useState<CanvasSideTab>(() => {
@@ -150,9 +152,6 @@ export default function CanvasWorkView({
   // `.` hides the panels; ⌥1 and ⌘R on a layer bring the Layers tab up.
   const uiHidden = useCanvasEditorStore((state) => state.uiHidden);
   const panelRequest = useCanvasEditorStore((state) => state.panelRequest);
-  useEffect(() => {
-    if (panelRequest?.kind === "layers" || panelRequest?.kind === "rename") setTab("layers");
-  }, [panelRequest]);
   const onActiveThreadChange = useCallback(
     (threadId: ThreadId | null) => setActiveChat(threadId),
     [],
@@ -168,15 +167,30 @@ export default function CanvasWorkView({
   // Until measured the full layout is assumed, so a wide window never flashes the narrow one.
   const splitLayout = bodyWidth !== null && bodyWidth < SPLIT_LAYOUT_MIN_WIDTH;
   const inspectorOpen = inspectorPreference ?? !splitLayout;
-  const toggleInspector = () => {
-    const next = !inspectorOpen;
+  const setInspector = useCallback((next: boolean) => {
     setInspectorPreference(next);
     try {
       executionStorage.setItem(INSPECTOR_KEY, next ? "open" : "closed");
     } catch {
       /* A remembered panel state is a convenience only. */
     }
-  };
+  }, []);
+  const toggleInspector = () => setInspector(!inspectorOpen);
+  // In a narrow window the open inspector hides the side panel: asking for one of its tabs
+  // (⌥1, ⌘R on a layer, Ask agent) closes the inspector so the tab is actually on screen.
+  const revealSidePanel = useCallback(
+    (next: CanvasSideTab) => {
+      setTab(next);
+      if (splitLayout && inspectorOpen) setInspector(false);
+    },
+    [splitLayout, inspectorOpen, setInspector],
+  );
+  const handledPanelRequest = useRef(panelRequest?.nonce ?? 0);
+  useEffect(() => {
+    if (!panelRequest || panelRequest.nonce === handledPanelRequest.current) return;
+    handledPanelRequest.current = panelRequest.nonce;
+    if (panelRequest.kind === "layers" || panelRequest.kind === "rename") revealSidePanel("layers");
+  }, [panelRequest, revealSidePanel]);
   const inspectorLabel = t(
     inspectorOpen ? "workspace:canvasHideInspector" : "workspace:canvasShowInspector",
   );
@@ -266,6 +280,9 @@ export default function CanvasWorkView({
           <TooltipPopup side="bottom">{actionsLabel}</TooltipPopup>
         </Tooltip>
         <ComposerPickerMenuPopup align="end">
+          <MenuItem disabled={readOnly} onClick={() => setRenamingWork(true)}>
+            {t("workspace:rename")}
+          </MenuItem>
           <MenuItem onClick={() => setOrganizing(true)}>{t("workspace:canvasOrganize")}</MenuItem>
           <MenuSub>
             <MenuSubTrigger>{t("workspace:canvasExportMenu")}</MenuSubTrigger>
@@ -380,7 +397,7 @@ export default function CanvasWorkView({
               onAskAgent={
                 activeChat
                   ? (prompt) => {
-                      setTab("chat");
+                      revealSidePanel("chat");
                       askInChat(activeChat, prompt);
                     }
                   : null
@@ -456,6 +473,15 @@ export default function CanvasWorkView({
                 />
               </div>
             </CanvasEditorProvider>
+          )}
+          {work && (
+            <CanvasWorkRenameDialog
+              workId={work.id}
+              title={work.title}
+              open={renamingWork}
+              onOpenChange={setRenamingWork}
+              reload={() => query.refetch()}
+            />
           )}
           {organizing && work && (
             <CanvasResourceDialog

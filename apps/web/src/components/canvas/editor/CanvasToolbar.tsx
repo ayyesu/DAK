@@ -82,6 +82,11 @@ const FLOATING_TOOLBAR_CLASS_NAME = cn(
   COMPOSER_PICKER_RADIUS_CLASS_NAME,
   DISCLOSURE_FADE_MOTION_CLASS,
   "pointer-events-auto flex max-w-full shrink-0 items-center gap-0.5 overflow-x-auto p-1 [scrollbar-width:none]",
+  // The scrollbar is hidden, so an edge fades in on whichever side still has controls: the
+  // surface-coloured covers scroll with the content and hide the shadows at the ends.
+  "[background-image:linear-gradient(to_right,var(--color-popover)_30%,transparent),linear-gradient(to_left,var(--color-popover)_30%,transparent),radial-gradient(farthest-side_at_0_50%,rgb(0_0_0/0.22),transparent),radial-gradient(farthest-side_at_100%_50%,rgb(0_0_0/0.22),transparent)]",
+  "[background-attachment:local,local,scroll,scroll] [background-position:left,right,left,right]",
+  "[background-repeat:no-repeat] [background-size:24px_100%,24px_100%,10px_100%,10px_100%]",
   "[[data-canvas-dragging]_&]:pointer-events-none [[data-canvas-dragging]_&]:opacity-0",
 );
 
