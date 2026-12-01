@@ -6,7 +6,7 @@
 //          agent's edits never re-render the canvas; reduced motion turns them off. Outside the
 //          canvas, the same rain in grayscale marks pages, frames, works and the dock tab.
 // Layer: Canvas editor UI
-// Exports: CanvasAgentOutlines, CanvasAgentRain, CanvasAgentReveals, CanvasAgentPageIndicator,
+// Exports: CanvasAgentOutlines, CanvasAgentRain, CanvasAgentReveals, removedLayerRect, CanvasAgentPageIndicator,
 //          CanvasAgentIndicator, CanvasAgentIconSlot, useFadePresence, rememberRemovedLayers,
 //          AGENT_FADE_MS, REVEAL_DURATIONS
 
@@ -330,6 +330,12 @@ export function rememberRemovedLayers(
       },
     });
   }
+}
+
+/** Where a layer was (frame pixels) before an update removed it, if that was seen recently. */
+export function removedLayerRect(frameId: string, layerId: string): WorldRect | null {
+  const entry = removed.get(removedKey(frameId, layerId));
+  return entry && Date.now() - entry.at <= REMOVED_TTL_MS ? entry.rect : null;
 }
 
 const REVEAL_TINT: Readonly<Record<CanvasAgentActivityKind, string>> = {

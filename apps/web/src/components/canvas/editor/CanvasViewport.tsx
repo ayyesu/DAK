@@ -18,6 +18,7 @@ import {
 } from "../canvasStores";
 import { useCanvasAssetUrls } from "../canvasAssets";
 import { CanvasAgentReveals } from "./CanvasAgentActivity";
+import { CanvasAgentCursors } from "./CanvasAgentCursors";
 import { CanvasCommentLayer } from "./CanvasComments";
 import { useCanvasEditor } from "./CanvasEditorContext";
 import { CANVAS_FRAME_LABEL_HEIGHT, CanvasFrameView } from "./CanvasFrameView";
@@ -105,6 +106,8 @@ export function CanvasViewport({
   const world = useRef<HTMLDivElement>(null);
   const live = useRef<HTMLDivElement>(null);
   const reveals = useRef<HTMLDivElement>(null);
+  const cursors = useRef<HTMLDivElement>(null);
+  const agentCursorsHidden = useCanvasEditorStore((state) => state.agentCursorsHidden);
   const gestureLayer = useRef<CanvasGestureLayer | null>(null);
   const overlay = useRef<CanvasOverlayHandle | null>(null);
   const [spaceHeld, setSpaceHeld] = useState(false);
@@ -776,6 +779,18 @@ export function CanvasViewport({
         altHeld={altHeld}
         agentFrames={agentFrameSet}
       />
+      {/* Agents' live pointers: over the selection handles, under the tools, hidden with the UI. */}
+      {uiHidden || agentCursorsHidden ? null : (
+        <>
+          <div
+            ref={cursors}
+            data-canvas-agent-cursors=""
+            className="pointer-events-none absolute inset-0 overflow-hidden"
+            aria-hidden
+          />
+          <CanvasAgentCursors editor={editor} container={cursors} viewport={root} />
+        </>
+      )}
       <div
         ref={live}
         data-canvas-gesture-layer=""

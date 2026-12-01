@@ -316,6 +316,8 @@ export function CanvasZoomMenu({
   const [open, setOpen] = useState(false);
   const commentsHidden = useCanvasEditorStore((state) => state.commentsHidden);
   const toggleComments = useCanvasEditorStore((state) => state.toggleComments);
+  const agentCursorsHidden = useCanvasEditorStore((state) => state.agentCursorsHidden);
+  const toggleAgentCursors = useCanvasEditorStore((state) => state.toggleAgentCursors);
   const zoomCommands: ZoomCommand[] = [
     {
       label: t("common:viewerToolbar_zoomIn"),
@@ -393,6 +395,13 @@ export function CanvasZoomMenu({
         <MenuCheckboxItem checked={!commentsHidden} onCheckedChange={() => toggleComments()}>
           {t("workspace:canvasZoomShowComments")}
           <MenuShortcut>{canvasShortcutLabelFor({ id: "toggle-comments" })}</MenuShortcut>
+        </MenuCheckboxItem>
+        {/* Agents' live pointers while they work on this page. */}
+        <MenuCheckboxItem
+          checked={!agentCursorsHidden}
+          onCheckedChange={() => toggleAgentCursors()}
+        >
+          {t("workspace:canvasZoomShowAgentCursors")}
         </MenuCheckboxItem>
       </ComposerPickerMenuPopup>
     </Menu>

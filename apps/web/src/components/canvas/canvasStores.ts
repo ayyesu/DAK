@@ -1,5 +1,6 @@
 import type { CanvasStreamEvent, ThreadId } from "@dak/contracts";
 import { useEffect, useState } from "react";
+import { executionStorage } from "~/lib/hosts/executionStorage";
 import { create } from "zustand";
 
 /** One selected object on a page: a whole frame, or a layer inside it. */
@@ -55,6 +56,9 @@ type CanvasEditorState = {
   /** ⇧C: comment pins hidden on the canvas. */
   commentsHidden: boolean;
   toggleComments: () => void;
+  /** Agents' live pointers hidden on the canvas; remembered between sessions. */
+  agentCursorsHidden: boolean;
+  toggleAgentCursors: () => void;
   /**
    * A request the layers panel acts on: show it (⌥1), collapse every row (⌥L), or rename a
    * row inline (⌘R). The nonce makes the same request twice count twice.
@@ -72,6 +76,16 @@ export const selectionSignature = (selection: PageSelection | undefined) =>
   selection
     ? `${selection.workId}/${selection.pageId}/${selection.items.map(selectionKey).join(",")}`
     : "";
+
+const AGENT_CURSORS_KEY = "dak:canvas-agent-cursors";
+
+function readAgentCursorsHidden(): boolean {
+  try {
+    return executionStorage.getItem(AGENT_CURSORS_KEY) === "hidden";
+  } catch {
+    return false;
+  }
+}
 
 export const useCanvasEditorStore = create<CanvasEditorState>((set) => ({
   selection: {},
@@ -99,6 +113,17 @@ export const useCanvasEditorStore = create<CanvasEditorState>((set) => ({
   toggleUi: () => set((state) => ({ uiHidden: !state.uiHidden })),
   commentsHidden: false,
   toggleComments: () => set((state) => ({ commentsHidden: !state.commentsHidden })),
+  agentCursorsHidden: readAgentCursorsHidden(),
+  toggleAgentCursors: () =>
+    set((state) => {
+      const agentCursorsHidden = !state.agentCursorsHidden;
+      try {
+        executionStorage.setItem(AGENT_CURSORS_KEY, agentCursorsHidden ? "hidden" : "shown");
+      } catch {
+        /* A remembered choice is a convenience only. */
+      }
+      return { agentCursorsHidden };
+    }),
   panelRequest: null,
   requestPanel: (request) =>
     set((state) => ({

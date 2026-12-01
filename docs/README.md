@@ -39,6 +39,7 @@ source alone does not explain. Most code changes do not need an internal documen
 - [Architecture overview](./internals/overview.md)
 - [Glossary](./internals/glossary.md)
 - [Connection runtime](./internals/connection-runtime.md)
+- [Canvas agent cursor](./internals/canvas-agent-cursor.md)
 - [Context delivery](./internals/context-delivery.md)
 - [Providers](./internals/providers.md)
 - [Pull request file revisions](./internals/pull-request-file-revisions.md)

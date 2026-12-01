@@ -1821,6 +1821,37 @@ html[data-theme-id="dak-chat"] {
   --surface-grain-size: 128px 128px;
 }
 
+/* The design canvas's agent: the colour of its outline, rain and live pointer, and the motion the
+   outline and the rain were written against. Violet, apart from the blue of the user's own
+   selection, so what an agent is doing never reads as what they selected. */
+:root {
+  --canvas-agent: oklch(0.58 0.2 295);
+}
+
+.dark {
+  --canvas-agent: oklch(0.74 0.16 295);
+}
+
+@keyframes canvas-agent-pulse {
+  0%,
+  100% {
+    opacity: 0.55;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+
+@keyframes canvas-agent-rain {
+  0%,
+  100% {
+    opacity: 0.15;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+
 /* Canvas depth. Read by the body's gradient stack below, and overridden per
    appearance so dark themes carry more glow without washing out. */
 :root {
