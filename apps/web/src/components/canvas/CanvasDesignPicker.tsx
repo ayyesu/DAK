@@ -1,11 +1,14 @@
 import type { ProjectId, ScopedThreadRef } from "@dak/contracts";
 import { useMemo } from "react";
 
+import { useTranslation } from "~/i18n";
 import { useRightPanelStore } from "~/rightPanelStore";
 import { canvasEnvironment } from "~/state/canvas";
 import { useEnvironmentQuery } from "~/state/query";
 import { Dialog, DialogHeader, DialogPanel, DialogPopup, DialogTitle } from "../ui/dialog";
+import { Button } from "../ui/button";
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "../ui/empty";
+import { Skeleton } from "../ui/skeleton";
 
 export interface CanvasDesignPickerProps {
   open: boolean;
@@ -34,43 +37,65 @@ export function CanvasDesignPicker({
     ),
   );
   const works = query.data?.works ?? [];
+  const { t } = useTranslation();
+  // Nothing has arrived yet: say so, rather than claiming there are no designs.
+  const loading = query.data === null && query.error === null;
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogPopup className="max-w-lg">
         <DialogHeader>
-          <DialogTitle>Open a design in {projectName}</DialogTitle>
+          <DialogTitle>{t("workspace:canvasPickerTitle", { projectName })}</DialogTitle>
         </DialogHeader>
         <DialogPanel>
-          {works.length === 0 ? (
+          {loading ? (
+            <div
+              role="status"
+              aria-label={t("workspace:designLoading")}
+              className="flex flex-col gap-1"
+            >
+              {["1", "2", "3"].map((key) => (
+                <Skeleton key={key} className="h-8 w-full rounded-md" />
+              ))}
+            </div>
+          ) : query.error !== null ? (
+            <div
+              role="alert"
+              className="flex flex-col items-center gap-3 py-6 text-center text-ui-sm text-destructive"
+            >
+              <p>{t("workspace:designLoadFailed")}</p>
+              <Button variant="outline" size="sm" onClick={query.refresh}>
+                {t("workspace:designRetry")}
+              </Button>
+            </div>
+          ) : works.length === 0 ? (
             <Empty>
               <EmptyHeader>
-                <EmptyTitle>No designs yet</EmptyTitle>
-                <EmptyDescription>
-                  Ask the agent to create one, then open it from here.
-                </EmptyDescription>
+                <EmptyTitle>{t("workspace:canvasPickerEmpty")}</EmptyTitle>
+                <EmptyDescription>{t("workspace:canvasPickerEmptyHint")}</EmptyDescription>
               </EmptyHeader>
             </Empty>
           ) : (
-            <div className="flex flex-col gap-1">
+            <ul className="flex max-h-[min(24rem,60vh)] flex-col gap-1 overflow-y-auto">
               {works.map((work) => (
-                <button
-                  key={work.id}
-                  type="button"
-                  className="rounded-md px-2 py-1.5 text-left text-sm hover:bg-accent"
-                  onClick={() => {
-                    useRightPanelStore.getState().openCanvas(threadRef, {
-                      documentId: work.id,
-                      projectId,
-                      title: work.title,
-                    });
-                    onOpenChange(false);
-                  }}
-                >
-                  {work.title}
-                </button>
+                <li key={work.id}>
+                  <button
+                    type="button"
+                    className="w-full truncate rounded-md px-2 py-1.5 text-start text-ui-sm outline-none hover:bg-accent focus-visible:ring-1 focus-visible:ring-ring"
+                    onClick={() => {
+                      useRightPanelStore.getState().openCanvas(threadRef, {
+                        documentId: work.id,
+                        projectId,
+                        title: work.title,
+                      });
+                      onOpenChange(false);
+                    }}
+                  >
+                    {work.title}
+                  </button>
+                </li>
               ))}
-            </div>
+            </ul>
           )}
         </DialogPanel>
       </DialogPopup>

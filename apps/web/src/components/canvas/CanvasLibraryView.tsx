@@ -72,6 +72,37 @@ type Section = "recent" | "files" | "archive";
 type View = "grid" | "list";
 type Resource = CanvasWorkSummary | CanvasFolder;
 
+/** The last page that still has works, so deleting/moving the last item never leaves an empty page. */
+export function clampLibraryOffset(offset: number, total: number, pageSize = PAGE_SIZE): number {
+  if (offset <= 0 || total <= 0) return 0;
+  if (offset < total) return offset;
+  return Math.max(0, Math.floor((total - 1) / pageSize) * pageSize);
+}
+
+/** Where the library was left, so Back from a work returns to its folder, not to Recent. */
+const NAV_KEY = "dak:canvas-library-nav";
+
+function readNav(): { section: Section; folderId: string | null } {
+  try {
+    const stored = JSON.parse(executionStorage.getItem(NAV_KEY) ?? "null") as {
+      section?: unknown;
+      folderId?: unknown;
+    } | null;
+    if (
+      stored?.section === "recent" ||
+      stored?.section === "files" ||
+      stored?.section === "archive"
+    )
+      return {
+        section: stored.section,
+        folderId: typeof stored.folderId === "string" ? stored.folderId : null,
+      };
+  } catch {
+    /* A remembered place is a convenience only. */
+  }
+  return { section: "recent", folderId: null };
+}
+
 function readView(): View {
   try {
     return executionStorage.getItem(VIEW_KEY) === "list" ? "list" : "grid";
@@ -198,9 +229,10 @@ export default function CanvasLibraryView() {
   const client = useQueryClient();
   const connection = useCanvasLibrary();
   const projects = useStore((state) => state.projects).filter((project) => project.kind !== "chat");
-  const [section, setSection] = useState<Section>("recent");
+  const [initialNav] = useState(readNav);
+  const [section, setSection] = useState<Section>(initialNav.section);
   const [view, setView] = useState<View>(readView);
-  const [folderId, setFolderId] = useState<string | null>(null);
+  const [folderId, setFolderId] = useState<string | null>(initialNav.folderId);
   const [search, setSearch] = useState("");
   const [debouncedSearch, setDebouncedSearch] = useState("");
   const [offset, setOffset] = useState(0);
@@ -223,6 +255,13 @@ export default function CanvasLibraryView() {
     }, 180);
     return () => clearTimeout(timer);
   }, [search]);
+  useEffect(() => {
+    try {
+      executionStorage.setItem(NAV_KEY, JSON.stringify({ section, folderId }));
+    } catch {
+      /* A remembered place is a convenience only. */
+    }
+  }, [section, folderId]);
   useEffect(() => {
     try {
       executionStorage.setItem(VIEW_KEY, view);
@@ -252,6 +291,14 @@ export default function CanvasLibraryView() {
   const firstLoad = connection.supported && query.data === undefined && !query.isError;
   const folders = query.data?.folders ?? [];
   const works = query.data?.works ?? [];
+  // Archiving or moving the last work of a later page leaves the offset past the end: step back
+  // to the last page that has works rather than showing an empty library with no way back.
+  const total = query.data?.total;
+  useEffect(() => {
+    if (total === undefined) return;
+    const next = clampLibraryOffset(offset, total);
+    if (next !== offset) setOffset(next);
+  }, [total, offset]);
   const folderById = new Map(folders.map((folder) => [folder.id, folder]));
   const trail: CanvasFolder[] = [];
   for (let at = folderId ? folderById.get(folderId) : undefined; at;) {
@@ -529,7 +576,9 @@ export default function CanvasLibraryView() {
         <RouteSurfaceHeader>
           <div className="no-drag flex min-w-0 flex-1 items-center gap-2">
             <CanvasIcon className="size-5 shrink-0" />
-            <h1 className="text-ui-lg font-medium">{t("workspace:canvasTitle")}</h1>
+            <h1 className="min-w-0 truncate text-ui-lg font-medium">
+              {t("workspace:canvasTitle")}
+            </h1>
             <WorkspaceSurfaceComputerPicker path="/canvas" />
             <div className="ms-auto flex items-center gap-2">
               <Button
@@ -762,7 +811,7 @@ export default function CanvasLibraryView() {
                           {resource.kind === "work" && <WorkAgentIndicator workId={resource.id} />}
                         </span>
                         {resource.kind === "work" && (
-                          <span className="block text-ui-xs text-muted-foreground">
+                          <span className="block truncate text-ui-xs text-muted-foreground">
                             {subtitle(resource)}
                           </span>
                         )}

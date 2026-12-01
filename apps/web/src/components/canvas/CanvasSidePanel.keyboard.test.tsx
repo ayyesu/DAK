@@ -22,7 +22,7 @@ vi.mock("~/store", () => ({ useStore: () => null }));
 let root: Root;
 let container: HTMLDivElement;
 
-async function renderPanel() {
+async function renderPanel(maxWidth?: number) {
   await act(() =>
     root.render(
       <CanvasSidePanel
@@ -30,6 +30,7 @@ async function renderPanel() {
         onTab={() => undefined}
         commentCount={0}
         hidden={false}
+        {...(maxWidth === undefined ? {} : { maxWidth })}
         panels={{ chat: null, layers: null, comments: null }}
       />,
     ),
@@ -106,5 +107,17 @@ describe("canvas side panel keyboard resizing", () => {
     expect((container.querySelector("aside") as HTMLElement).style.width).toBe("560px");
     expect(localStorage.getItem("dak:canvas-left-width:layers")).toBe("560");
     expect(mocks.camera.commit).toHaveBeenCalled();
+  });
+
+  it("caps the panel to maxWidth", async () => {
+    await renderPanel(300);
+    const separator = container.querySelector('[role="separator"]') as HTMLElement;
+
+    expect(currentWidth()).toBe(240);
+    expect(separator.getAttribute("aria-valuemax")).toBe("300");
+
+    expect((await press("End")).defaultPrevented).toBe(true);
+    expect(currentWidth()).toBe(300);
+    expect(separator.getAttribute("aria-valuemax")).toBe("300");
   });
 });

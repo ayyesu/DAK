@@ -5,10 +5,21 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from "react"
 import { useTranslation } from "~/i18n";
 import { downloadBlob } from "~/lib/browserDownload";
 import { executionStorage } from "~/lib/hosts/executionStorage";
-import { BackIcon, CollapseToPaneIcon, MoreHorizontalIcon } from "~/lib/icons";
+import { useContainerSize } from "~/hooks/useContainerSize";
+import {
+  BackIcon,
+  CollapseToPaneIcon,
+  LayoutAlignRightIcon,
+  LayoutRightIcon,
+  MoreHorizontalIcon,
+} from "~/lib/icons";
 import { cn, randomUUID } from "~/lib/utils";
 import { ensureNativeApi } from "~/nativeApi";
-import { ChatHeaderButton, ChatHeaderIconButton } from "../chat/chatHeaderControls";
+import {
+  CHAT_SURFACE_CONTROL_ACTIVE_CLASS_NAME,
+  ChatHeaderButton,
+  ChatHeaderIconButton,
+} from "../chat/chatHeaderControls";
 import {
   CHAT_MAIN_CONTENT_SURFACE_CLASS_NAME,
   CHAT_MAIN_VIEWPORT_SHELL_CLASS_NAME,
@@ -33,6 +44,7 @@ import {
   useCanvasWorkArchiving,
 } from "./canvasPane";
 import { CanvasChatPanel } from "./CanvasChatPanel";
+import { CanvasCentreKeeper } from "./CanvasDockPane";
 import { CanvasPageMenu } from "./CanvasPageMenu";
 import { CanvasPagesSection } from "./CanvasPagesSection";
 import { CanvasResourceDialog } from "./CanvasResourceDialog";
@@ -48,6 +60,21 @@ import { useCanvasEditorStore } from "./canvasStores";
 import { runCanvasJob } from "./editor/canvasToasts";
 
 const LEFT_TAB_KEY = "dak:canvas-left-tab";
+const INSPECTOR_KEY = "dak:canvas-inspector";
+/** Below this editor width the side panel and the inspector take turns instead of sharing it. */
+const SPLIT_LAYOUT_MIN_WIDTH = 880;
+/** The side panel never takes more than this share of the editor. */
+const SIDE_PANEL_MAX_SHARE = 0.4;
+
+/** This viewer's choice for the inspector; `null` follows the width (open when it all fits). */
+function readInspectorPreference(): boolean | null {
+  try {
+    const stored = executionStorage.getItem(INSPECTOR_KEY);
+    return stored === "open" ? true : stored === "closed" ? false : null;
+  } catch {
+    return null;
+  }
+}
 
 /**
  * Full-size canvas: the app's top bar (back, title and page on the left; the zoom menu, Back to
@@ -69,6 +96,7 @@ export default function CanvasWorkView({
   const { connection, query } = useCanvasWork(workId);
   const work = query.data;
   const [organizing, setOrganizing] = useState(false);
+  const [inspectorPreference, setInspectorPreference] = useState(readInspectorPreference);
   const [activeChat, setActiveChat] = useState<ThreadId | null>(null);
   const [tab, setTab] = useState<CanvasSideTab>(() => {
     try {
@@ -130,7 +158,28 @@ export default function CanvasWorkView({
     [],
   );
   // The top bar's zoom menu drives the canvas in the editor body below it.
-  const body = useRef<HTMLDivElement>(null);
+  const body = useRef<HTMLDivElement | null>(null);
+  const [bodyElement, setBodyElement] = useState<HTMLDivElement | null>(null);
+  const bodyRef = useCallback((node: HTMLDivElement | null) => {
+    body.current = node;
+    setBodyElement(node);
+  }, []);
+  const bodyWidth = useContainerSize(bodyElement)?.width ?? null;
+  // Until measured the full layout is assumed, so a wide window never flashes the narrow one.
+  const splitLayout = bodyWidth !== null && bodyWidth < SPLIT_LAYOUT_MIN_WIDTH;
+  const inspectorOpen = inspectorPreference ?? !splitLayout;
+  const toggleInspector = () => {
+    const next = !inspectorOpen;
+    setInspectorPreference(next);
+    try {
+      executionStorage.setItem(INSPECTOR_KEY, next ? "open" : "closed");
+    } catch {
+      /* A remembered panel state is a convenience only. */
+    }
+  };
+  const inspectorLabel = t(
+    inspectorOpen ? "workspace:canvasHideInspector" : "workspace:canvasShowInspector",
+  );
   const viewportElement = useCallback(
     () => body.current?.querySelector<HTMLElement>("[data-canvas-viewport]") ?? null,
     [],
@@ -199,7 +248,8 @@ export default function CanvasWorkView({
           }}
         >
           <CollapseToPaneIcon />
-          {t("workspace:canvasCollapseToChat")}
+          {/* The icon alone in a narrow window, so the title keeps its room. */}
+          <span className="max-md:sr-only">{t("workspace:canvasCollapseToChat")}</span>
         </ChatHeaderButton>
       )}
       <Menu>
@@ -341,6 +391,22 @@ export default function CanvasWorkView({
               {header(
                 <>
                   <CanvasZoomMenu variant="topbar" viewportElement={viewportElement} />
+                  <ChatHeaderIconButton
+                    type="button"
+                    tone="surface"
+                    label={inspectorLabel}
+                    tooltip={inspectorLabel}
+                    aria-pressed={inspectorOpen}
+                    data-canvas-inspector-toggle=""
+                    className={cn(inspectorOpen && CHAT_SURFACE_CONTROL_ACTIVE_CLASS_NAME)}
+                    onClick={toggleInspector}
+                  >
+                    {inspectorOpen ? (
+                      <LayoutRightIcon className="size-4" />
+                    ) : (
+                      <LayoutAlignRightIcon className="size-4" />
+                    )}
+                  </ChatHeaderIconButton>
                   {actions}
                 </>,
               )}
@@ -348,7 +414,7 @@ export default function CanvasWorkView({
                   the card's own surface, and its corners follow the card's (the rail layout's
                   block radii), so the canvas never paints a square corner over the rounded edge. */}
               <div
-                ref={body}
+                ref={bodyRef}
                 className="flex min-h-0 flex-1 overflow-hidden rounded-[var(--app-rail-block-radii,0)] text-foreground"
               >
                 <CanvasSidePanel
@@ -356,7 +422,9 @@ export default function CanvasWorkView({
                   onTab={setTab}
                   chatThreadId={activeChat}
                   commentCount={commentCount}
-                  hidden={uiHidden}
+                  // In a narrow window the open inspector takes the panel's room.
+                  hidden={uiHidden || (splitLayout && inspectorOpen)}
+                  maxWidth={bodyWidth === null ? 560 : Math.floor(bodyWidth * SIDE_PANEL_MAX_SHARE)}
                   panels={{
                     chat: (
                       <CanvasChatPanel
@@ -381,7 +449,11 @@ export default function CanvasWorkView({
                     comments: <CanvasCommentsPanel className="flex-1" />,
                   }}
                 />
-                <CanvasEditorSurface inspector zoomInHeader />
+                <CanvasEditorSurface inspector={inspectorOpen} zoomInHeader />
+                <CanvasCentreKeeper
+                  inspectorShown={inspectorOpen && !uiHidden}
+                  viewportElement={viewportElement}
+                />
               </div>
             </CanvasEditorProvider>
           )}

@@ -23,6 +23,30 @@ export const CANVAS_CAMERA_ANIMATION_MS = 200;
 const PINCH_ZOOM_RATE = 0.01;
 const WHEEL_ZOOM_RATE = 0.002;
 
+export interface PinchPoint {
+  readonly x: number;
+  readonly y: number;
+  readonly distance: number;
+}
+
+/** Applies one two-finger pinch step: pan by the midpoint delta, then zoom around the midpoint. */
+export function applyPinchCamera(
+  view: DesignViewport,
+  last: PinchPoint,
+  next: PinchPoint,
+  origin: { readonly left: number; readonly top: number },
+): DesignViewport {
+  let moved: DesignViewport = { ...view, x: view.x + next.x - last.x, y: view.y + next.y - last.y };
+  if (last.distance > 0 && next.distance > 0)
+    moved = zoomDesignCanvas(
+      moved,
+      next.x - origin.left,
+      next.y - origin.top,
+      next.distance / last.distance,
+    );
+  return moved;
+}
+
 const animations = new WeakMap<object, () => void>();
 
 /**
@@ -237,6 +261,71 @@ export function useCanvasViewportCamera({
       camera.commit();
     };
   }, [camera, pausedWheel, root]);
+
+  // Two fingers pan and pinch-zoom (the viewport takes no native touch gestures). The second
+  // finger cancels the first one's tool gesture and owns the camera until one lifts.
+  useEffect(() => {
+    const element = root.current;
+    if (!element) return;
+    const fingers = new Map<number, { x: number; y: number }>();
+    let last: { x: number; y: number; distance: number } | null = null;
+    const measure = () => {
+      const [a, b] = [...fingers.values()];
+      return {
+        x: (a!.x + b!.x) / 2,
+        y: (a!.y + b!.y) / 2,
+        distance: Math.hypot(a!.x - b!.x, a!.y - b!.y),
+      };
+    };
+    const down = (event: PointerEvent) => {
+      if (event.pointerType !== "touch") return;
+      fingers.set(event.pointerId, { x: event.clientX, y: event.clientY });
+      if (fingers.size < 2) return;
+      if (fingers.size === 2) {
+        for (const id of fingers.keys())
+          if (id !== event.pointerId)
+            element.dispatchEvent(
+              new PointerEvent("pointercancel", {
+                pointerId: id,
+                pointerType: "touch",
+                bubbles: true,
+              }),
+            );
+        last = measure();
+      }
+      event.stopPropagation();
+    };
+    const move = (event: PointerEvent) => {
+      const finger = fingers.get(event.pointerId);
+      if (!finger) return;
+      finger.x = event.clientX;
+      finger.y = event.clientY;
+      if (fingers.size < 2 || !last) return;
+      event.stopPropagation();
+      const next = measure();
+      const rect = element.getBoundingClientRect();
+      camera.preview(applyPinchCamera(camera.get(), last, next, rect));
+      last = next;
+    };
+    const up = (event: PointerEvent) => {
+      // The cancel sent above is ours: the finger it names is still down.
+      if (!event.isTrusted || !fingers.delete(event.pointerId)) return;
+      if (last && fingers.size < 2) {
+        last = null;
+        camera.commit();
+      }
+    };
+    element.addEventListener("pointerdown", down);
+    element.addEventListener("pointermove", move);
+    element.addEventListener("pointerup", up);
+    element.addEventListener("pointercancel", up);
+    return () => {
+      element.removeEventListener("pointerdown", down);
+      element.removeEventListener("pointermove", move);
+      element.removeEventListener("pointerup", up);
+      element.removeEventListener("pointercancel", up);
+    };
+  }, [camera, root]);
 
   // A page this client has not placed yet: its frames are fitted on the first visit;
   // an empty page centres the origin at 100% and fits once its first frames arrive. It runs

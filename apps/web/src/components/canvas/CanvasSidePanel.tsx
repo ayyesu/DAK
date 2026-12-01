@@ -42,7 +42,8 @@ const MAX_WIDTH = 560;
 const KEYBOARD_STEP = 16;
 const widthKey = (tab: CanvasSideTab) => `dak:canvas-left-width:${tab}`;
 
-const clampWidth = (width: number) => Math.round(Math.min(MAX_WIDTH, Math.max(MIN_WIDTH, width)));
+const clampWidth = (width: number, limit = MAX_WIDTH) =>
+  Math.round(Math.min(Math.max(MIN_WIDTH, limit), Math.max(MIN_WIDTH, width)));
 
 function readWidth(tab: CanvasSideTab): number {
   try {
@@ -94,6 +95,7 @@ export function CanvasSidePanel({
   chatThreadId = null,
   commentCount,
   hidden,
+  maxWidth = MAX_WIDTH,
   panels,
 }: {
   tab: CanvasSideTab;
@@ -104,6 +106,8 @@ export function CanvasSidePanel({
   commentCount: number;
   /** `.` hides the editor chrome: the panel steps aside with it. */
   hidden: boolean;
+  /** The most the panel may take: a share of the editor, so a narrow window keeps its canvas. */
+  maxWidth?: number;
   /** Each tab's panel; only the chat stays mounted while its tab is closed. */
   panels: Readonly<Record<CanvasSideTab, ReactNode>>;
 }) {
@@ -116,7 +120,9 @@ export function CanvasSidePanel({
     layers: readWidth("layers"),
     comments: readWidth("comments"),
   }));
-  const width = widths[tab];
+  const limit = Math.min(MAX_WIDTH, Math.max(MIN_WIDTH, maxWidth));
+  // The remembered width stays as chosen; a narrow window only shows less of it.
+  const width = Math.min(widths[tab], limit);
   /** The width the panel shows right now, a drag in progress included. */
   const shown = useRef(width);
 
@@ -163,7 +169,7 @@ export function CanvasSidePanel({
     document.body.style.userSelect = "none";
     // While dragging only the DOM and the live camera move: nothing re-renders.
     detach = attachPanelPointerOverlaySession(overlay, {
-      onMove: (move) => applyWidth(clampWidth(startWidth + move.clientX - startX), false),
+      onMove: (move) => applyWidth(clampWidth(startWidth + move.clientX - startX, limit), false),
       onRelease: finish,
       onAbort: finish,
     });
@@ -233,11 +239,11 @@ export function CanvasSidePanel({
         aria-label={t("workspace:canvasResizeSidePanel")}
         aria-valuenow={width}
         aria-valuemin={MIN_WIDTH}
-        aria-valuemax={MAX_WIDTH}
+        aria-valuemax={limit}
         tabIndex={0}
         className="absolute inset-y-0 -end-1 z-20 w-2 cursor-col-resize outline-none before:absolute before:inset-y-0 before:start-1/2 before:w-px before:-translate-x-1/2 before:bg-transparent hover:before:bg-ring focus-visible:before:w-0.5 focus-visible:before:bg-ring"
         onPointerDown={startResize}
-        onDoubleClick={() => settle(DEFAULT_WIDTHS[tab])}
+        onDoubleClick={() => settle(Math.min(DEFAULT_WIDTHS[tab], limit))}
         onKeyDown={(event) => {
           const step =
             event.key === "ArrowLeft"
@@ -249,9 +255,9 @@ export function CanvasSidePanel({
             event.key === "Home"
               ? MIN_WIDTH
               : event.key === "End"
-                ? MAX_WIDTH
+                ? limit
                 : step !== 0
-                  ? clampWidth(shown.current + step)
+                  ? clampWidth(shown.current + step, limit)
                   : null;
           if (next === null) return;
           event.preventDefault();

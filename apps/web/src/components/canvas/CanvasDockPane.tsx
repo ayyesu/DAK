@@ -56,7 +56,7 @@ function saveDockInspectorOpen(open: boolean) {
  * canvas's right edge: the camera moves half of it, so what was in the middle of the canvas
  * stays in the middle instead of going under the inspector. Pane resizes leave the camera alone.
  */
-function CanvasCentreKeeper({
+export function CanvasCentreKeeper({
   inspectorShown,
   viewportElement,
 }: {
