@@ -2871,7 +2871,7 @@ export const OrchestrationV2Command = Schema.Union([
     manualContinuationOfRunId: Schema.optional(RunId),
     usageLimitRecoveryRequestId: Schema.optional(CommandId),
     /** Resolve untargeted delivery against the server's serialized thread state. */
-    deliveryIntent: Schema.optional(Schema.Literals(["auto", "steer", "restart"])),
+    deliveryIntent: Schema.optional(Schema.Literals(["auto", "steer", "restart", "context"])),
     delegatedCompletion: Schema.optional(
       Schema.Struct({
         parentRunId: RunId,

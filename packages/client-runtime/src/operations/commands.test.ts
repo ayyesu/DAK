@@ -78,6 +78,7 @@ const makeSupervisor = Effect.fn("TestEnvironmentCommands.makeSupervisor")(funct
   readonly projection?: OrchestrationV2ThreadProjection;
   readonly projectionRequests?: ThreadId[];
   readonly advertiseServerResolvedCommandContext?: boolean;
+  readonly advertiseContextDelivery?: boolean;
 }) {
   const client = {
     [ORCHESTRATION_V2_WS_METHODS.dispatchCommand]: (command: OrchestrationV2Command) =>
@@ -128,6 +129,7 @@ const makeSupervisor = Effect.fn("TestEnvironmentCommands.makeSupervisor")(funct
           ...(input.advertiseServerResolvedCommandContext === false
             ? {}
             : { serverResolvedCommandContext: true }),
+          ...(input.advertiseContextDelivery === true ? { contextDelivery: true } : {}),
         },
       },
     } as never),
@@ -437,6 +439,47 @@ describe("V2 environment commands", () => {
     }).pipe(Effect.provide(layerTestCrypto)),
   );
 
+  it.effect("sends context as its own intent only to servers that understand it", () =>
+    Effect.gen(function* () {
+      const send = (advertiseContextDelivery: boolean) =>
+        Effect.gen(function* () {
+          const commands: OrchestrationV2Command[] = [];
+          const supervisor = yield* makeSupervisor({
+            commands,
+            projects: [],
+            advertiseContextDelivery,
+          });
+          yield* startThreadTurn({
+            commandId: CommandId.make(`command-context-${advertiseContextDelivery}`),
+            threadId: v2ThreadId,
+            message: {
+              messageId: MessageId.make(`message-context-${advertiseContextDelivery}`),
+              role: "user",
+              text: "context",
+              attachments: [],
+            },
+            runtimeMode: "full-access",
+            interactionMode: "default",
+            dispatchMode: "context",
+          }).pipe(Effect.provideService(EnvironmentSupervisor.EnvironmentSupervisor, supervisor));
+          return commands.at(-1);
+        });
+
+      expect(yield* send(true)).toMatchObject({
+        type: "message.dispatch",
+        deliveryIntent: "context",
+        dispatchMode: { type: "start_immediately" },
+      });
+      // An older server would reject the intent: the message waits behind the run instead.
+      const older = yield* send(false);
+      expect(older).toMatchObject({
+        type: "message.dispatch",
+        dispatchMode: { type: "queue_after_active" },
+      });
+      expect(older).not.toHaveProperty("deliveryIntent");
+    }).pipe(Effect.provide(layerTestCrypto)),
+  );
+
   it.effect("retains projection-shaped delivery for servers without command context support", () =>
     Effect.gen(function* () {
       const activeRunId = RunId.make("legacy-active-run");
@@ -477,6 +520,8 @@ describe("V2 environment commands", () => {
         ["queue", { type: "queue_after_active" }],
         ["steer", { type: "steer_active", targetRunId: activeRunId }],
         ["restart", { type: "restart_active", targetRunId: activeRunId }],
+        // The run's provider is unknown here, so it cannot steer live: context waits behind it.
+        ["context", { type: "queue_after_active" }],
       ] as const) {
         yield* startThreadTurn({
           commandId: CommandId.make(`legacy-command-${mode}`),
@@ -498,7 +543,13 @@ describe("V2 environment commands", () => {
         });
         expect(commands.at(-1)).not.toHaveProperty("deliveryIntent");
       }
-      expect(projectionRequests).toEqual([v2ThreadId, v2ThreadId, v2ThreadId, v2ThreadId]);
+      expect(projectionRequests).toEqual([
+        v2ThreadId,
+        v2ThreadId,
+        v2ThreadId,
+        v2ThreadId,
+        v2ThreadId,
+      ]);
     }).pipe(Effect.provide(layerTestCrypto)),
   );
 

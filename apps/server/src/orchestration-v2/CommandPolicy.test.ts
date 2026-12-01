@@ -117,6 +117,61 @@ it.each(["preparing", "starting"] as const)(
   },
 );
 
+it("delivers context live when the provider can steer and otherwise behind the run", () => {
+  assert.deepEqual(
+    CommandPolicy.resolveMessageDispatchIntent(
+      dispatchProjection(baseCapabilities),
+      { type: "start_immediately" },
+      "context",
+    ),
+    { type: "steer_active", targetRunId: activeRunId },
+  );
+  // Neither steering nor queueing is refused, and a restart (which would interrupt the run) is
+  // never chosen, even when it is the only steering the provider offers.
+  for (const supportsQueuedMessages of [true, false]) {
+    assert.deepEqual(
+      CommandPolicy.resolveMessageDispatchIntent(
+        dispatchProjection(
+          capabilities((current) => ({
+            ...current,
+            turns: {
+              ...current.turns,
+              supportsActiveSteering: false,
+              supportsQueuedMessages,
+              supportsSteeringByInterruptRestart: true,
+            },
+          })),
+        ),
+        { type: "start_immediately" },
+        "context",
+      ),
+      { type: "queue_after_active" },
+    );
+  }
+});
+
+it("starts context immediately when nothing is running and queues it during the handoff", () => {
+  assert.deepEqual(
+    CommandPolicy.resolveMessageDispatchIntent(
+      dispatchProjection(),
+      { type: "start_immediately" },
+      "context",
+    ),
+    { type: "start_immediately" },
+  );
+  const projection = dispatchProjection(baseCapabilities);
+  for (const status of ["preparing", "starting"] as const) {
+    assert.deepEqual(
+      CommandPolicy.resolveMessageDispatchIntent(
+        { ...projection, runs: projection.runs.map((run) => ({ ...run, status })) },
+        { type: "start_immediately" },
+        "context",
+      ),
+      { type: "queue_after_active" },
+    );
+  }
+});
+
 it("targets the latest active run for explicit steer and restart intent", () => {
   const projection = dispatchProjection(baseCapabilities);
   assert.deepEqual(

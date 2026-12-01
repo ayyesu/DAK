@@ -9500,7 +9500,13 @@ export default function ChatView(props: ChatViewProps) {
       resumeCompactionTokens !== null &&
       !keepFullHistory &&
       messageTextForSend.toLowerCase() !== "/compact";
-    const turnDispatchMode = compactBeforeSend ? "queue" : dispatchMode;
+    // Steer is best effort: a provider that cannot take a message mid-turn gets it right behind
+    // the turn, instead of the message being refused ("Stop it first, then send the message").
+    const turnDispatchMode = compactBeforeSend
+      ? "queue"
+      : dispatchMode === "steer"
+        ? "context"
+        : dispatchMode;
     const shouldQueueBehindActiveRun =
       compactBeforeSend || (phase === "running" && dispatchMode === "queue");
     const outgoingMessageText = formatOutgoingPrompt({

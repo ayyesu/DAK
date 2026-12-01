@@ -67,6 +67,13 @@ Press `Option+Up` on macOS or `Alt+Up` on Windows and Linux with the cursor at t
 start of the composer to edit the most recently queued message. Change
 `thread.editQueuedMessage` to use another shortcut.
 
+Steer is best effort. If the running agent cannot take a message mid-turn, your
+message waits right behind the turn instead of being refused.
+
+While an agent works you can also add context without opening the composer: a
+canvas shows an input over the design, and a goal card shows one for the goal.
+Messages sent there reach the same thread as anything you type in the composer.
+
 Mobile has the same choice under **Settings → Follow-ups**. While a turn is
 running the send button shows which action it will take. Long-press it to use the
 other action for a single message, or hold `Cmd` while sending from a hardware

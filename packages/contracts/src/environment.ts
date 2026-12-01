@@ -172,6 +172,10 @@ export const ExecutionEnvironmentCapabilities = Schema.Struct({
       identified rollback readiness. Clients retain projection-based command
       shaping and validation when this is absent. */
   serverResolvedCommandContext: Schema.optionalKey(Schema.Boolean),
+  /** Server understands `deliveryIntent: "context"`: a message that joins the active run when the
+      provider can take it live and otherwise waits behind it, never interrupting or being
+      refused. Absent on older servers, where clients queue such a message instead. */
+  contextDelivery: Schema.optionalKey(Schema.Boolean),
   threadPullRequests: Schema.optionalKey(Schema.Boolean),
   /** Server understands thread.pull-request.watch and wakes agents on pull request changes. */
   threadPullRequestWatch: Schema.optionalKey(Schema.Boolean),

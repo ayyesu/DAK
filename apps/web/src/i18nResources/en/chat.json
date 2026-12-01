@@ -1102,5 +1102,11 @@
   "usageLimit_alwaysResume": "Always resume after limits",
   "usageLimit_alwaysResumeDescription": "Default for every chat on this computer",
   "usageLimit_pausedAt": "Paused at the {{provider}} usage limit · {{time}}",
-  "usageLimit_pausedAtNoProvider": "Paused at the usage limit · {{time}}"
+  "usageLimit_pausedAtNoProvider": "Paused at the usage limit · {{time}}",
+  "steerAgentPlaceholder": "Add context for the agent…",
+  "steerAgentGoalPlaceholder": "Add guidance for the goal…",
+  "steerAgentSend": "Send to the agent",
+  "steerAgentLive": "Sent while the agent works. It joins the current turn when it can, and otherwise waits right behind it.",
+  "steerAgentQueued": "The agent is getting ready. Your message goes in right after it starts.",
+  "steerAgentFailed": "Could not send your message"
 }

@@ -116,11 +116,44 @@ type MessageDispatchMode = Extract<
   { readonly type: "message.dispatch" }
 >["dispatchMode"];
 
+type ActiveRun = OrchestrationV2ThreadProjection["runs"][number];
+
+function activeRunTurnCapabilities(
+  projection: OrchestrationV2ThreadProjection,
+  activeRun: ActiveRun,
+) {
+  const providerThread = projection.providerThreads.find(
+    (candidate) => candidate.id === activeRun.providerThreadId,
+  );
+  const providerSession =
+    providerThread?.providerSessionId == null
+      ? undefined
+      : projection.providerSessions.find(
+          (candidate) => candidate.id === providerThread.providerSessionId,
+        );
+  return providerSession?.capabilities.turns;
+}
+
+/**
+ * Context for a running agent: the message joins the active run when the provider takes it live,
+ * and otherwise waits behind it. It never restarts the run (that interrupts the work in progress)
+ * and never insists on steering (a provider that cannot would refuse the message), so sending it
+ * cannot disturb the turn or fail for want of a capability the user cannot see.
+ */
+function resolveContextDelivery(
+  projection: OrchestrationV2ThreadProjection,
+  activeRun: ActiveRun,
+): MessageDispatchMode {
+  return activeRunTurnCapabilities(projection, activeRun)?.supportsActiveSteering === true
+    ? { type: "steer_active", targetRunId: activeRun.id }
+    : { type: "queue_after_active" };
+}
+
 /** Resolve client intent from the state serialized by the thread dispatch lock. */
 export function resolveMessageDispatchIntent(
   projection: OrchestrationV2ThreadProjection,
   requestedMode: MessageDispatchMode,
-  deliveryIntent?: "auto" | "steer" | "restart",
+  deliveryIntent?: "auto" | "steer" | "restart" | "context",
 ): MessageDispatchMode {
   if (deliveryIntent === undefined) return requestedMode;
 
@@ -141,17 +174,9 @@ export function resolveMessageDispatchIntent(
   if (activeRun.status === "preparing" || activeRun.status === "starting") {
     return { type: "queue_after_active" };
   }
+  if (deliveryIntent === "context") return resolveContextDelivery(projection, activeRun);
 
-  const providerThread = projection.providerThreads.find(
-    (candidate) => candidate.id === activeRun.providerThreadId,
-  );
-  const providerSession =
-    providerThread?.providerSessionId == null
-      ? undefined
-      : projection.providerSessions.find(
-          (candidate) => candidate.id === providerThread.providerSessionId,
-        );
-  const capabilities = providerSession?.capabilities.turns;
+  const capabilities = activeRunTurnCapabilities(projection, activeRun);
   if (capabilities?.supportsActiveSteering === true) {
     return { type: "steer_active", targetRunId: activeRun.id };
   }

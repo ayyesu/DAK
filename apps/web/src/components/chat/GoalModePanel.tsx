@@ -3,17 +3,20 @@ import {
   squashAtomCommandFailure,
   type AtomCommandResult,
 } from "@dak/client-runtime/state/runtime";
-import type {
-  EnvironmentId,
-  GoalProof,
-  GoalSummary,
-  ProjectId,
-  RunId,
-  ThreadId,
+import {
+  AuthOrchestrationOperateScope,
+  type EnvironmentId,
+  type GoalProof,
+  type GoalSummary,
+  type ProjectId,
+  type RunId,
+  type ThreadId,
 } from "@dak/contracts";
 import { scopeThreadRef } from "@dak/client-runtime/environment";
 import { useAtomValue } from "@effect/atom-react";
 import { useNavigate } from "@tanstack/react-router";
+import { useTranslation } from "~/i18n";
+import { useEnvironmentScope } from "~/state/session";
 import {
   ChevronDownIcon,
   EyeIcon,
@@ -59,6 +62,7 @@ import { GoalCriterionIcon, GoalTaskIcon, TONE_BAR, TONE_PILL } from "./goalVisu
 import { GoalChangedFiles } from "./GoalChangedFiles";
 import { goalChangedFiles } from "./GoalChanges.logic";
 import { GoalWorkView } from "./GoalWorkView";
+import { SteerAgentInput } from "./SteerAgentInput";
 import {
   canCancelGoal,
   canEditGoal,
@@ -191,6 +195,9 @@ function GoalCard(props: {
   readonly onStartAnother: () => void;
 }) {
   const { environmentId, goal, canOperate, busy } = props;
+  const { t } = useTranslation();
+  // The goal's turns run in its thread, so guidance is a message to that thread's agent.
+  const canSteerGoal = useEnvironmentScope(environmentId, AuthOrchestrationOperateScope);
   const updateGoal = useAtomCommand(serverEnvironment.updateGoal, { label: "update goal" });
   const pauseGoal = useAtomCommand(serverEnvironment.pauseGoal, { label: "pause goal" });
   const resumeGoal = useAtomCommand(serverEnvironment.resumeGoal, { label: "resume goal" });
@@ -794,6 +801,15 @@ function GoalCard(props: {
           </div>
         </div>
       )}
+
+      {canSteerGoal && isGoalDriven(goal.status) && goal.threadId !== null ? (
+        <div className="shrink-0 border-t border-border/60 px-2 py-1.5">
+          <SteerAgentInput
+            threadRef={scopeThreadRef(environmentId, goal.threadId as ThreadId)}
+            placeholder={t("chat:steerAgentGoalPlaceholder")}
+          />
+        </div>
+      ) : null}
 
       <div className="sticky bottom-0 z-10 flex shrink-0 items-center justify-between gap-2 border-t border-border/60 bg-card/90 px-2 py-1.5 backdrop-blur-xl">
         <div className="flex items-center gap-0.5">

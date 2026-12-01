@@ -1,7 +1,8 @@
 import type { ThreadId } from "@dak/contracts";
 import { useQuery } from "~/lib/reactQueryShim";
 import { useCanvasNavigate as useNavigate } from "~/lib/canvasNavigate";
-import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { canvasThreadRef } from "~/lib/canvasThreadRef";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "~/i18n";
 import { downloadBlob } from "~/lib/browserDownload";
 import { executionStorage } from "~/lib/hosts/executionStorage";
@@ -29,6 +30,7 @@ import {
   ComposerPickerMenuSubPopup,
 } from "../chat/ComposerPickerMenuPopup";
 import { RouteInsetSurface } from "../RouteInsetSurface";
+import { SteerAgentInput } from "../chat/SteerAgentInput";
 import { RouteSurface, RouteSurfaceHeader } from "../RouteSurface";
 import { IconButton } from "../ui/icon-button";
 import { Menu, MenuItem, MenuSub, MenuSubTrigger, MenuTrigger } from "../ui/menu";
@@ -100,6 +102,12 @@ export default function CanvasWorkView({
   const [renamingWork, setRenamingWork] = useState(false);
   const [inspectorPreference, setInspectorPreference] = useState(readInspectorPreference);
   const [activeChat, setActiveChat] = useState<ThreadId | null>(null);
+  // While the agent works in the canvas's chat, the canvas takes context for it directly: the chat
+  // may be out of view (a narrow window with the inspector open) and the person is looking here.
+  const steerThreadRef = useMemo(
+    () => (activeChat === null ? null : canvasThreadRef(activeChat)),
+    [activeChat],
+  );
   const [tab, setTab] = useState<CanvasSideTab>(() => {
     try {
       const stored = executionStorage.getItem(LEFT_TAB_KEY);
@@ -466,7 +474,17 @@ export default function CanvasWorkView({
                     comments: <CanvasCommentsPanel className="flex-1" />,
                   }}
                 />
-                <CanvasEditorSurface inspector={inspectorOpen} zoomInHeader />
+                <CanvasEditorSurface
+                  inspector={inspectorOpen}
+                  zoomInHeader
+                  overlay={
+                    <SteerAgentInput
+                      threadRef={steerThreadRef}
+                      placeholder={t("chat:steerAgentPlaceholder")}
+                      className="rounded-xl border border-border bg-popover p-1.5 shadow-lg/5"
+                    />
+                  }
+                />
                 <CanvasCentreKeeper
                   inspectorShown={inspectorOpen && !uiHidden}
                   viewportElement={viewportElement}

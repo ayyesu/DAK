@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { cn } from "~/lib/utils";
 import { useCanvasEditorStore } from "../canvasStores";
 import { CanvasInspector } from "../inspector/CanvasInspector";
@@ -14,11 +15,14 @@ import { CanvasViewport } from "./CanvasViewport";
 export function CanvasEditorSurface({
   inspector,
   zoomInHeader = false,
+  overlay,
   className,
 }: {
   inspector: boolean | "slim";
   /** The header above shows the zoom control, so the toolbar does not. */
   zoomInHeader?: boolean;
+  /** Floats over the top of the canvas (the agent input while an agent works); hidden with the rest of the UI. */
+  overlay?: ReactNode;
   className?: string;
 }) {
   // `.` / ⌘\: the canvas alone.
@@ -28,6 +32,11 @@ export function CanvasEditorSurface({
     <div className={cn("flex min-h-0 min-w-0 flex-1 text-foreground", className)}>
       <div className="relative min-h-0 min-w-0 flex-1">
         <CanvasViewport zoomOutside={zoomInHeader} toolbar />
+        {overlay && !uiHidden && (
+          <div className="pointer-events-none absolute inset-x-0 top-3 z-30 flex justify-center px-3">
+            <div className="pointer-events-auto w-full max-w-md">{overlay}</div>
+          </div>
+        )}
       </div>
       {showInspector && (
         <aside
