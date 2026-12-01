@@ -251,7 +251,7 @@ function askAgent(
       ? `"${layerLabel(index, anchor.layerId)}" in "${frame?.title ?? "frame"}"`
       : `"${frame?.title ?? "frame"}"`;
   editor.onAskAgent?.(
-    `Canvas comment on ${target}: ${text}\n\n(workId=${editor.work.id}, pageId=${editor.page.id}, frameId=${anchor.frameId}${anchor.layerId ? `, layerId=${anchor.layerId}` : ""}, commentThreadId=${threadId}. Make the change, then reply in the comment thread and resolve it.)`,
+    `Design comment on ${target}: ${text}\n\n(workId=${editor.work.id}, pageId=${editor.page.id}, frameId=${anchor.frameId}${anchor.layerId ? `, layerId=${anchor.layerId}` : ""}, commentThreadId=${threadId}. Make the change, then reply in the comment thread and resolve it.)`,
   );
 }
 

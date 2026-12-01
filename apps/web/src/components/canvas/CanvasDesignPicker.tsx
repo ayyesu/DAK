@@ -1,11 +1,22 @@
-import type { ProjectId, ScopedThreadRef } from "@dak/contracts";
-import { useMemo } from "react";
+import type { CanvasId, ProjectId, ScopedThreadRef } from "@dak/contracts";
+import { useNavigate } from "@tanstack/react-router";
+import { useMemo, useState } from "react";
 
 import { useTranslation } from "~/i18n";
+import { ensureNativeApi, setCanvasNativeApiEnvironment } from "~/nativeApi";
+import { randomUUID } from "~/lib/utils";
 import { useRightPanelStore } from "~/rightPanelStore";
 import { canvasEnvironment } from "~/state/canvas";
 import { useEnvironmentQuery } from "~/state/query";
-import { Dialog, DialogHeader, DialogPanel, DialogPopup, DialogTitle } from "../ui/dialog";
+import { toastManager } from "../ui/toast";
+import {
+  Dialog,
+  DialogFooter,
+  DialogHeader,
+  DialogPanel,
+  DialogPopup,
+  DialogTitle,
+} from "../ui/dialog";
 import { Button } from "../ui/button";
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "../ui/empty";
 import { Skeleton } from "../ui/skeleton";
@@ -18,7 +29,10 @@ export interface CanvasDesignPickerProps {
   projectName: string;
 }
 
-/** Chooses a design in the active project and opens it beside the thread. */
+/**
+ * The thread's way into Design: pick a design in the active project, start a new one, or go to
+ * the full library. Whatever is chosen opens beside the thread.
+ */
 export function CanvasDesignPicker({
   open,
   onOpenChange,
@@ -38,6 +52,35 @@ export function CanvasDesignPicker({
   );
   const works = query.data?.works ?? [];
   const { t } = useTranslation();
+  const navigate = useNavigate();
+  const [creating, setCreating] = useState(false);
+  const createDesign = async () => {
+    if (creating) return;
+    setCreating(true);
+    try {
+      setCanvasNativeApiEnvironment(threadRef.environmentId);
+      const work = await ensureNativeApi().canvas.create({
+        id: randomUUID() as CanvasId,
+        title: t("workspace:designUntitled"),
+        folderId: null,
+        projectId,
+      });
+      useRightPanelStore.getState().openCanvas(threadRef, {
+        documentId: work.id,
+        projectId,
+        title: work.title,
+      });
+      onOpenChange(false);
+    } catch (cause) {
+      toastManager.add({
+        type: "error",
+        title: t("workspace:designCreateFailed"),
+        description: cause instanceof Error ? cause.message : undefined,
+      });
+    } finally {
+      setCreating(false);
+    }
+  };
   // Nothing has arrived yet: say so, rather than claiming there are no designs.
   const loading = query.data === null && query.error === null;
 
@@ -98,6 +141,20 @@ export function CanvasDesignPicker({
             </ul>
           )}
         </DialogPanel>
+        <DialogFooter>
+          <Button
+            variant="ghost"
+            onClick={() => {
+              onOpenChange(false);
+              void navigate({ to: "/design" });
+            }}
+          >
+            {t("workspace:designBrowseAll")}
+          </Button>
+          <Button disabled={creating} onClick={() => void createDesign()}>
+            {t("workspace:designNew")}
+          </Button>
+        </DialogFooter>
       </DialogPopup>
     </Dialog>
   );

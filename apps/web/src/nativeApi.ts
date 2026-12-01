@@ -50,7 +50,7 @@ export function setCanvasNativeApiEnvironment(environmentId: EnvironmentId): voi
 }
 
 function requireEnvironment(): EnvironmentId {
-  if (!currentEnvironmentId) throw new Error("Canvas environment is not available.");
+  if (!currentEnvironmentId) throw new Error("Design environment is not available.");
   return currentEnvironmentId;
 }
 

@@ -126,7 +126,7 @@ export default function CanvasDockPane({
       className={DOCK_HEADER_ICON_BUTTON_CLASS}
       onClick={() =>
         void navigate({
-          to: "/canvas/$workId",
+          to: "/design/$workId",
           params: { workId },
           search: { page: page?.id ?? pageId ?? undefined, chat: hostThreadId },
         })
@@ -158,7 +158,7 @@ export default function CanvasDockPane({
           threadId={hostThreadId}
           onAskAgent={(prompt) => askInChat(hostThreadId, prompt)}
           onSelectPage={(next) => openCanvasPane(hostThreadId, work.id, next)}
-          onOpenLibrary={() => void navigate({ to: "/canvas" })}
+          onOpenLibrary={() => void navigate({ to: "/design" })}
         >
           {/* The dock family's pane header (as Source control and the simulator): 44 px under
               the dock's tabs, the title on the left, the pane's actions and close on the right. */}

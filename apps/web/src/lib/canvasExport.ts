@@ -77,7 +77,7 @@ async function decodeSvg(svg: SVGSVGElement): Promise<HTMLImageElement> {
     return image;
   } catch (cause) {
     image.removeAttribute("src");
-    throw new Error("Canvas export could not render an image.", { cause });
+    throw new Error("Design export could not render an image.", { cause });
   }
 }
 
@@ -99,7 +99,7 @@ async function encodePng(canvas: HTMLCanvasElement): Promise<Blob> {
   return new Promise<Blob>((resolve, reject) => {
     canvas.toBlob((blob) => {
       if (blob) resolve(blob);
-      else reject(new Error("Canvas export could not encode the PNG image."));
+      else reject(new Error("Design export could not encode the PNG image."));
     }, "image/png");
   });
 }
@@ -119,7 +119,7 @@ export async function exportCanvasFramePng(
   canvas.width = Math.max(1, Math.round(frame.width * scale));
   canvas.height = Math.max(1, Math.round(frame.height * scale));
   const context = canvas.getContext("2d");
-  if (!context) throw new Error("Canvas export is unavailable in this browser.");
+  if (!context) throw new Error("Design export is unavailable in this browser.");
   const image = await renderFrameImage(frame, assets);
   try {
     context.fillStyle = "#ffffff";
@@ -150,7 +150,7 @@ async function pagePng(
   canvas.width = Math.max(1, Math.floor(bounds.width * scale));
   canvas.height = Math.max(1, Math.floor(bounds.height * scale));
   const context = canvas.getContext("2d");
-  if (!context) throw new Error("Canvas export is unavailable in this browser.");
+  if (!context) throw new Error("Design export is unavailable in this browser.");
   try {
     context.fillStyle = "#f5f5f4";
     context.fillRect(0, 0, canvas.width, canvas.height);
@@ -229,7 +229,7 @@ function createCanvas(width: number, height: number, colorSpace: PredefinedColor
   canvas.width = width;
   canvas.height = height;
   const context = canvas.getContext("2d", { colorSpace });
-  if (!context) throw new Error("Canvas export is unavailable in this browser.");
+  if (!context) throw new Error("Design export is unavailable in this browser.");
   return { canvas, context };
 }
 

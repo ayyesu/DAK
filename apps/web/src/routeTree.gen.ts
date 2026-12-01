@@ -13,11 +13,11 @@ import { Route as WelcomeRouteImport } from './routes/welcome'
 import { Route as UsageRouteImport } from './routes/usage'
 import { Route as SettingsRouteImport } from './routes/settings'
 import { Route as PairRouteImport } from './routes/pair'
+import { Route as DesignRouteImport } from './routes/design'
 import { Route as ConnectAgentRouteImport } from './routes/connect-agent'
 import { Route as ConnectRouteImport } from './routes/connect'
-import { Route as CanvasRouteImport } from './routes/canvas'
 import { Route as ChatRouteImport } from './routes/_chat'
-import { Route as CanvasIndexRouteImport } from './routes/canvas.index'
+import { Route as DesignIndexRouteImport } from './routes/design.index'
 import { Route as ChatIndexRouteImport } from './routes/_chat.index'
 import { Route as SettingsStorageRouteImport } from './routes/settings.storage'
 import { Route as SettingsSourceControlRouteImport } from './routes/settings.source-control'
@@ -34,7 +34,7 @@ import { Route as SettingsConnectionsRouteImport } from './routes/settings.conne
 import { Route as SettingsArchivedRouteImport } from './routes/settings.archived'
 import { Route as SettingsAppearanceRouteImport } from './routes/settings.appearance'
 import { Route as ProjectsProjectKeyRouteImport } from './routes/projects.$projectKey'
-import { Route as CanvasWorkIdRouteImport } from './routes/canvas.$workId'
+import { Route as DesignWorkIdRouteImport } from './routes/design.$workId'
 import { Route as ChatPullRequestsRouteImport } from './routes/_chat.pull-requests'
 import { Route as ChatDraftDraftIdRouteImport } from './routes/_chat.draft.$draftId'
 import { Route as ChatEnvironmentIdThreadIdRouteImport } from './routes/_chat.$environmentId.$threadId'
@@ -59,6 +59,11 @@ const PairRoute = PairRouteImport.update({
   path: '/pair',
   getParentRoute: () => rootRouteImport,
 } as any)
+const DesignRoute = DesignRouteImport.update({
+  id: '/design',
+  path: '/design',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ConnectAgentRoute = ConnectAgentRouteImport.update({
   id: '/connect-agent',
   path: '/connect-agent',
@@ -69,19 +74,14 @@ const ConnectRoute = ConnectRouteImport.update({
   path: '/connect',
   getParentRoute: () => rootRouteImport,
 } as any)
-const CanvasRoute = CanvasRouteImport.update({
-  id: '/canvas',
-  path: '/canvas',
-  getParentRoute: () => rootRouteImport,
-} as any)
 const ChatRoute = ChatRouteImport.update({
   id: '/_chat',
   getParentRoute: () => rootRouteImport,
 } as any)
-const CanvasIndexRoute = CanvasIndexRouteImport.update({
+const DesignIndexRoute = DesignIndexRouteImport.update({
   id: '/',
   path: '/',
-  getParentRoute: () => CanvasRoute,
+  getParentRoute: () => DesignRoute,
 } as any)
 const ChatIndexRoute = ChatIndexRouteImport.update({
   id: '/',
@@ -164,10 +164,10 @@ const ProjectsProjectKeyRoute = ProjectsProjectKeyRouteImport.update({
   path: '/projects/$projectKey',
   getParentRoute: () => rootRouteImport,
 } as any)
-const CanvasWorkIdRoute = CanvasWorkIdRouteImport.update({
+const DesignWorkIdRoute = DesignWorkIdRouteImport.update({
   id: '/$workId',
   path: '/$workId',
-  getParentRoute: () => CanvasRoute,
+  getParentRoute: () => DesignRoute,
 } as any)
 const ChatPullRequestsRoute = ChatPullRequestsRouteImport.update({
   id: '/pull-requests',
@@ -188,15 +188,15 @@ const ChatEnvironmentIdThreadIdRoute =
 
 export interface FileRoutesByFullPath {
   '/': typeof ChatIndexRoute
-  '/canvas': typeof CanvasRouteWithChildren
   '/connect': typeof ConnectRoute
   '/connect-agent': typeof ConnectAgentRoute
+  '/design': typeof DesignRouteWithChildren
   '/pair': typeof PairRoute
   '/settings': typeof SettingsRouteWithChildren
   '/usage': typeof UsageRoute
   '/welcome': typeof WelcomeRoute
   '/pull-requests': typeof ChatPullRequestsRoute
-  '/canvas/$workId': typeof CanvasWorkIdRoute
+  '/design/$workId': typeof DesignWorkIdRoute
   '/projects/$projectKey': typeof ProjectsProjectKeyRoute
   '/settings/appearance': typeof SettingsAppearanceRoute
   '/settings/archived': typeof SettingsArchivedRoute
@@ -212,7 +212,7 @@ export interface FileRoutesByFullPath {
   '/settings/snap-shot': typeof SettingsSnapShotRoute
   '/settings/source-control': typeof SettingsSourceControlRoute
   '/settings/storage': typeof SettingsStorageRoute
-  '/canvas/': typeof CanvasIndexRoute
+  '/design/': typeof DesignIndexRoute
   '/$environmentId/$threadId': typeof ChatEnvironmentIdThreadIdRoute
   '/draft/$draftId': typeof ChatDraftDraftIdRoute
 }
@@ -224,7 +224,7 @@ export interface FileRoutesByTo {
   '/usage': typeof UsageRoute
   '/welcome': typeof WelcomeRoute
   '/pull-requests': typeof ChatPullRequestsRoute
-  '/canvas/$workId': typeof CanvasWorkIdRoute
+  '/design/$workId': typeof DesignWorkIdRoute
   '/projects/$projectKey': typeof ProjectsProjectKeyRoute
   '/settings/appearance': typeof SettingsAppearanceRoute
   '/settings/archived': typeof SettingsArchivedRoute
@@ -241,22 +241,22 @@ export interface FileRoutesByTo {
   '/settings/source-control': typeof SettingsSourceControlRoute
   '/settings/storage': typeof SettingsStorageRoute
   '/': typeof ChatIndexRoute
-  '/canvas': typeof CanvasIndexRoute
+  '/design': typeof DesignIndexRoute
   '/$environmentId/$threadId': typeof ChatEnvironmentIdThreadIdRoute
   '/draft/$draftId': typeof ChatDraftDraftIdRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/_chat': typeof ChatRouteWithChildren
-  '/canvas': typeof CanvasRouteWithChildren
   '/connect': typeof ConnectRoute
   '/connect-agent': typeof ConnectAgentRoute
+  '/design': typeof DesignRouteWithChildren
   '/pair': typeof PairRoute
   '/settings': typeof SettingsRouteWithChildren
   '/usage': typeof UsageRoute
   '/welcome': typeof WelcomeRoute
   '/_chat/pull-requests': typeof ChatPullRequestsRoute
-  '/canvas/$workId': typeof CanvasWorkIdRoute
+  '/design/$workId': typeof DesignWorkIdRoute
   '/projects/$projectKey': typeof ProjectsProjectKeyRoute
   '/settings/appearance': typeof SettingsAppearanceRoute
   '/settings/archived': typeof SettingsArchivedRoute
@@ -273,7 +273,7 @@ export interface FileRoutesById {
   '/settings/source-control': typeof SettingsSourceControlRoute
   '/settings/storage': typeof SettingsStorageRoute
   '/_chat/': typeof ChatIndexRoute
-  '/canvas/': typeof CanvasIndexRoute
+  '/design/': typeof DesignIndexRoute
   '/_chat/$environmentId/$threadId': typeof ChatEnvironmentIdThreadIdRoute
   '/_chat/draft/$draftId': typeof ChatDraftDraftIdRoute
 }
@@ -281,15 +281,15 @@ export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
   fullPaths:
     | '/'
-    | '/canvas'
     | '/connect'
     | '/connect-agent'
+    | '/design'
     | '/pair'
     | '/settings'
     | '/usage'
     | '/welcome'
     | '/pull-requests'
-    | '/canvas/$workId'
+    | '/design/$workId'
     | '/projects/$projectKey'
     | '/settings/appearance'
     | '/settings/archived'
@@ -305,7 +305,7 @@ export interface FileRouteTypes {
     | '/settings/snap-shot'
     | '/settings/source-control'
     | '/settings/storage'
-    | '/canvas/'
+    | '/design/'
     | '/$environmentId/$threadId'
     | '/draft/$draftId'
   fileRoutesByTo: FileRoutesByTo
@@ -317,7 +317,7 @@ export interface FileRouteTypes {
     | '/usage'
     | '/welcome'
     | '/pull-requests'
-    | '/canvas/$workId'
+    | '/design/$workId'
     | '/projects/$projectKey'
     | '/settings/appearance'
     | '/settings/archived'
@@ -334,21 +334,21 @@ export interface FileRouteTypes {
     | '/settings/source-control'
     | '/settings/storage'
     | '/'
-    | '/canvas'
+    | '/design'
     | '/$environmentId/$threadId'
     | '/draft/$draftId'
   id:
     | '__root__'
     | '/_chat'
-    | '/canvas'
     | '/connect'
     | '/connect-agent'
+    | '/design'
     | '/pair'
     | '/settings'
     | '/usage'
     | '/welcome'
     | '/_chat/pull-requests'
-    | '/canvas/$workId'
+    | '/design/$workId'
     | '/projects/$projectKey'
     | '/settings/appearance'
     | '/settings/archived'
@@ -365,16 +365,16 @@ export interface FileRouteTypes {
     | '/settings/source-control'
     | '/settings/storage'
     | '/_chat/'
-    | '/canvas/'
+    | '/design/'
     | '/_chat/$environmentId/$threadId'
     | '/_chat/draft/$draftId'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
   ChatRoute: typeof ChatRouteWithChildren
-  CanvasRoute: typeof CanvasRouteWithChildren
   ConnectRoute: typeof ConnectRoute
   ConnectAgentRoute: typeof ConnectAgentRoute
+  DesignRoute: typeof DesignRouteWithChildren
   PairRoute: typeof PairRoute
   SettingsRoute: typeof SettingsRouteWithChildren
   UsageRoute: typeof UsageRoute
@@ -412,6 +412,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof PairRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/design': {
+      id: '/design'
+      path: '/design'
+      fullPath: '/design'
+      preLoaderRoute: typeof DesignRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/connect-agent': {
       id: '/connect-agent'
       path: '/connect-agent'
@@ -426,13 +433,6 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ConnectRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/canvas': {
-      id: '/canvas'
-      path: '/canvas'
-      fullPath: '/canvas'
-      preLoaderRoute: typeof CanvasRouteImport
-      parentRoute: typeof rootRouteImport
-    }
     '/_chat': {
       id: '/_chat'
       path: ''
@@ -440,12 +440,12 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ChatRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/canvas/': {
-      id: '/canvas/'
+    '/design/': {
+      id: '/design/'
       path: '/'
-      fullPath: '/canvas/'
-      preLoaderRoute: typeof CanvasIndexRouteImport
-      parentRoute: typeof CanvasRoute
+      fullPath: '/design/'
+      preLoaderRoute: typeof DesignIndexRouteImport
+      parentRoute: typeof DesignRoute
     }
     '/_chat/': {
       id: '/_chat/'
@@ -559,12 +559,12 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ProjectsProjectKeyRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/canvas/$workId': {
-      id: '/canvas/$workId'
+    '/design/$workId': {
+      id: '/design/$workId'
       path: '/$workId'
-      fullPath: '/canvas/$workId'
-      preLoaderRoute: typeof CanvasWorkIdRouteImport
-      parentRoute: typeof CanvasRoute
+      fullPath: '/design/$workId'
+      preLoaderRoute: typeof DesignWorkIdRouteImport
+      parentRoute: typeof DesignRoute
     }
     '/_chat/pull-requests': {
       id: '/_chat/pull-requests'
@@ -606,18 +606,18 @@ const ChatRouteChildren: ChatRouteChildren = {
 
 const ChatRouteWithChildren = ChatRoute._addFileChildren(ChatRouteChildren)
 
-interface CanvasRouteChildren {
-  CanvasWorkIdRoute: typeof CanvasWorkIdRoute
-  CanvasIndexRoute: typeof CanvasIndexRoute
+interface DesignRouteChildren {
+  DesignWorkIdRoute: typeof DesignWorkIdRoute
+  DesignIndexRoute: typeof DesignIndexRoute
 }
 
-const CanvasRouteChildren: CanvasRouteChildren = {
-  CanvasWorkIdRoute: CanvasWorkIdRoute,
-  CanvasIndexRoute: CanvasIndexRoute,
+const DesignRouteChildren: DesignRouteChildren = {
+  DesignWorkIdRoute: DesignWorkIdRoute,
+  DesignIndexRoute: DesignIndexRoute,
 }
 
-const CanvasRouteWithChildren =
-  CanvasRoute._addFileChildren(CanvasRouteChildren)
+const DesignRouteWithChildren =
+  DesignRoute._addFileChildren(DesignRouteChildren)
 
 interface SettingsRouteChildren {
   SettingsAppearanceRoute: typeof SettingsAppearanceRoute
@@ -659,9 +659,9 @@ const SettingsRouteWithChildren = SettingsRoute._addFileChildren(
 
 const rootRouteChildren: RootRouteChildren = {
   ChatRoute: ChatRouteWithChildren,
-  CanvasRoute: CanvasRouteWithChildren,
   ConnectRoute: ConnectRoute,
   ConnectAgentRoute: ConnectAgentRoute,
+  DesignRoute: DesignRouteWithChildren,
   PairRoute: PairRoute,
   SettingsRoute: SettingsRouteWithChildren,
   UsageRoute: UsageRoute,

@@ -13,7 +13,7 @@ function CanvasWorkRoute() {
   return <CanvasWorkView workId={workId} pageId={page} chatThreadId={chat} />;
 }
 
-export const Route = createFileRoute("/canvas/$workId")({
+export const Route = createFileRoute("/design/$workId")({
   validateSearch: (raw: Record<string, unknown>): CanvasWorkSearch => ({
     ...(typeof raw.page === "string" && raw.page.trim() ? { page: raw.page } : {}),
     ...(typeof raw.chat === "string" && raw.chat.trim() ? { chat: ThreadId.make(raw.chat) } : {}),

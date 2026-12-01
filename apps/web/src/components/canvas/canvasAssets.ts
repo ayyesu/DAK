@@ -43,7 +43,7 @@ export function loadCanvasAsset(workId: string, asset: CanvasAsset): Promise<Loa
     const data = ensureNativeApi()
       .canvas.getAsset({ workId, assetId: asset.id })
       .then((result) => {
-        if (result.sha256 !== asset.sha256) throw new Error("Canvas asset changed.");
+        if (result.sha256 !== asset.sha256) throw new Error("Design asset changed.");
         return result.data;
       });
     entry = { data, bytes: asset.sizeBytes };

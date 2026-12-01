@@ -326,7 +326,7 @@ export default function CanvasLibraryView() {
   const open = (resource: Resource) => {
     if (resource.kind === "folder") return goTo(null, resource.id);
     void navigate({
-      to: "/canvas/$workId",
+      to: "/design/$workId",
       params: { workId: resource.id },
       search: { page: undefined, chat: undefined },
     });
@@ -547,7 +547,7 @@ export default function CanvasLibraryView() {
     else {
       const work = await api.create({ id: dialog.id, ...fields });
       await navigate({
-        to: "/canvas/$workId",
+        to: "/design/$workId",
         params: { workId: work.id },
         search: { page: work.pages[0]!.id, chat: undefined },
       });
@@ -585,7 +585,7 @@ export default function CanvasLibraryView() {
             <h1 className="min-w-0 truncate text-ui-lg font-medium">
               {t("workspace:canvasTitle")}
             </h1>
-            <WorkspaceSurfaceComputerPicker path="/canvas" />
+            <WorkspaceSurfaceComputerPicker path="/design" />
             <div className="ms-auto flex items-center gap-2">
               <Button
                 size="sm"

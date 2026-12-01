@@ -150,13 +150,13 @@ export default function CanvasWorkView({
   const selectPage = useCallback(
     (id: string) =>
       void navigate({
-        to: "/canvas/$workId",
+        to: "/design/$workId",
         params: { workId },
         search: { page: id, chat: activeChat ?? undefined },
       }),
     [activeChat, navigate, workId],
   );
-  const openLibrary = useCallback(() => void navigate({ to: "/canvas" }), [navigate]);
+  const openLibrary = useCallback(() => void navigate({ to: "/design" }), [navigate]);
   // `.` hides the panels; ⌥1 and ⌘R on a layer bring the Layers tab up.
   const uiHidden = useCanvasEditorStore((state) => state.uiHidden);
   const panelRequest = useCanvasEditorStore((state) => state.panelRequest);
@@ -313,7 +313,7 @@ export default function CanvasWorkView({
                   title: `${work.title.slice(0, 105)} ${t("workspace:canvasCopySuffix")}`,
                 });
                 await navigate({
-                  to: "/canvas/$workId",
+                  to: "/design/$workId",
                   params: { workId: copy.id },
                   search: { page: undefined, chat: undefined },
                 });
@@ -347,7 +347,7 @@ export default function CanvasWorkView({
           label={t("workspace:canvasAllWorks")}
           tooltip={t("workspace:canvasAllWorks")}
           tooltipSide="bottom"
-          onClick={() => void navigate({ to: "/canvas" })}
+          onClick={() => void navigate({ to: "/design" })}
         >
           <BackIcon className="size-4" />
         </IconButton>
