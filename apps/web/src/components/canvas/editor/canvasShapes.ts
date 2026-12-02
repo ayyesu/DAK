@@ -47,7 +47,10 @@ function fitPoints(points: readonly { x: number; y: number }[]): string {
   const width = Math.max(...xs) - minX;
   const height = Math.max(...ys) - minY;
   return points
-    .map((point) => `${round(((point.x - minX) / width) * 100)},${round(((point.y - minY) / height) * 100)}`)
+    .map(
+      (point) =>
+        `${round(((point.x - minX) / width) * 100)},${round(((point.y - minY) / height) * 100)}`,
+    )
     .join(" ");
 }
 
@@ -56,10 +59,26 @@ type Filled = { name: string; label: string; points: string | null };
 /** Closed shapes, painted with `currentColor` so the inspector's colour recolours them. */
 const FILLED: Readonly<Partial<Record<CanvasShapeTool, Filled>>> = {
   ellipse: { name: "Ellipse", label: "workspace:canvasToolEllipse", points: null },
-  triangle: { name: "Triangle", label: "workspace:canvasToolTriangle", points: "50,0 100,100 0,100" },
-  diamond: { name: "Diamond", label: "workspace:canvasToolDiamond", points: "50,0 100,50 50,100 0,50" },
-  pentagon: { name: "Pentagon", label: "workspace:canvasToolPentagon", points: regularPolygon(5, true) },
-  hexagon: { name: "Hexagon", label: "workspace:canvasToolHexagon", points: regularPolygon(6, false) },
+  triangle: {
+    name: "Triangle",
+    label: "workspace:canvasToolTriangle",
+    points: "50,0 100,100 0,100",
+  },
+  diamond: {
+    name: "Diamond",
+    label: "workspace:canvasToolDiamond",
+    points: "50,0 100,50 50,100 0,50",
+  },
+  pentagon: {
+    name: "Pentagon",
+    label: "workspace:canvasToolPentagon",
+    points: regularPolygon(5, true),
+  },
+  hexagon: {
+    name: "Hexagon",
+    label: "workspace:canvasToolHexagon",
+    points: regularPolygon(6, false),
+  },
   star: { name: "Star", label: "workspace:canvasToolStar", points: star() },
 };
 
@@ -114,7 +133,10 @@ export function lineDrag(
   start: { x: number; y: number },
   point: { x: number; y: number },
   modifiers: { shift: boolean; alt: boolean },
-): { rect: { x: number; y: number; width: number; height: number }; flip: { x: boolean; y: boolean } } {
+): {
+  rect: { x: number; y: number; width: number; height: number };
+  flip: { x: boolean; y: boolean };
+} {
   let dx = point.x - start.x;
   let dy = point.y - start.y;
   if (modifiers.shift) {
@@ -192,9 +214,17 @@ export function shapePreview(
 ): { html: string; rect: { x: number; y: number; width: number; height: number } } {
   const stroke = "var(--canvas-accent)";
   if (isLineShape(tool)) {
-    const placed = lineEndpoints({ left: rect.x, top: rect.y, width: rect.width, height: rect.height }, flip);
+    const placed = lineEndpoints(
+      { left: rect.x, top: rect.y, width: rect.width, height: rect.height },
+      flip,
+    );
     return {
-      rect: { x: placed.box.left, y: placed.box.top, width: placed.box.width, height: placed.box.height },
+      rect: {
+        x: placed.box.left,
+        y: placed.box.top,
+        width: placed.box.width,
+        height: placed.box.height,
+      },
       html: `<svg width="${round(placed.box.width)}" height="${round(placed.box.height)}" viewBox="0 0 ${round(placed.box.width)} ${round(placed.box.height)}" preserveAspectRatio="none" style="overflow:visible;display:block">${lineShapes(tool, placed.from, placed.to, stroke)}</svg>`,
     };
   }

@@ -117,7 +117,10 @@ export function createCanvasGestureLayer(container: HTMLElement) {
       showChip(content, { x: pointer.x + 12, y: pointer.y + 18 });
     },
     /** The frame or shape being drawn. */
-    draw(rect: ScreenRect | null, shape?: { tool: CanvasShapeTool; flip: { x: boolean; y: boolean } }) {
+    draw(
+      rect: ScreenRect | null,
+      shape?: { tool: CanvasShapeTool; flip: { x: boolean; y: boolean } },
+    ) {
       if (!rect) return hide(draw);
       if (shape) {
         // A shape draws its own outline (an ellipse, a star, a line…), not the box it fills.

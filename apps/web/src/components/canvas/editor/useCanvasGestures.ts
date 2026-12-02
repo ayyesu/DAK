@@ -48,12 +48,7 @@ import {
   type SpacingHandle,
 } from "./canvasGestures";
 import { placementOf } from "./canvasHistory";
-import {
-  CANVAS_LINE_MIN_BOX,
-  isLineShape,
-  lineDrag,
-  shapeLayerMarkup,
-} from "./canvasShapes";
+import { CANVAS_LINE_MIN_BOX, isLineShape, lineDrag, shapeLayerMarkup } from "./canvasShapes";
 import { canvasLiveGeometry, type LiveGeometry } from "./canvasLiveGeometry";
 import {
   CANVAS_CLICK_DRAW_SIZE,
@@ -1482,7 +1477,11 @@ export function useCanvasGestures(input: {
         : { rect, flip: { x: false, y: false } };
       // A click makes a shape 100 wide (a line 100 long, flat), centred on the pointer.
       const width = clicked ? CANVAS_CLICK_DRAW_SIZE : Math.round(drag.rect.width / zoom);
-      const height = clicked ? (line ? 0 : CANVAS_CLICK_DRAW_SIZE) : Math.round(drag.rect.height / zoom);
+      const height = clicked
+        ? line
+          ? 0
+          : CANVAS_CLICK_DRAW_SIZE
+        : Math.round(drag.rect.height / zoom);
       if (located) {
         const left = Math.round(
           clicked ? located.x - half : located.x + (drag.rect.x - current.x) / zoom,

@@ -91,14 +91,18 @@ describe("lines and arrows", () => {
   });
 
   it("remembers a drag to the left or up as a flip", () => {
-    expect(lineDrag({ x: 50, y: 50 }, { x: 10, y: 80 }, { shift: false, alt: false }).flip).toEqual({
-      x: true,
-      y: false,
-    });
+    expect(lineDrag({ x: 50, y: 50 }, { x: 10, y: 80 }, { shift: false, alt: false }).flip).toEqual(
+      {
+        x: true,
+        y: false,
+      },
+    );
   });
 
   it("draws an arrowhead with the arrow", () => {
-    expect(shapeLayerMarkup("arrow", BOX, NO_FLIP)).toMatch(/<path d="M [^"]+ L [^"]+ M [^"]+ L [^"]+ L/);
+    expect(shapeLayerMarkup("arrow", BOX, NO_FLIP)).toMatch(
+      /<path d="M [^"]+ L [^"]+ M [^"]+ L [^"]+ L/,
+    );
     expect(shapeLayerMarkup("line", BOX, NO_FLIP)).toContain("<line ");
   });
 });
