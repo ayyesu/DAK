@@ -178,9 +178,11 @@ export const SidebarUtilityMenu = memo(function SidebarUtilityMenu() {
   );
 });
 
-/** The footer names the primary environment — the backend serving this
-    client. A hosted client can connect to remotes only, so it falls back to the
-    first catalogued environment rather than showing nothing. */
+/** The footer reports the primary environment — the backend serving this
+    client — as a status dot and its connection mode. The machine name is left
+    out so the status and the utility icons stay on one tidy row. A hosted
+    client can connect to remotes only, so it falls back to the first catalogued
+    environment rather than showing nothing. */
 function useFooterEnvironment() {
   const primary = usePrimaryEnvironment();
   const { environments } = useEnvironments();
@@ -198,10 +200,6 @@ const SidebarEnvironmentStatus = memo(function SidebarEnvironmentStatus() {
         pingClassName={connectionPhasePingClassName(phase)}
         tooltipText={connectionStatusText(environment.connection)}
       />
-      <span className="min-w-0 truncate">{environment.label}</span>
-      <span aria-hidden className="shrink-0 text-sidebar-muted-foreground/60">
-        ·
-      </span>
       <span className="shrink-0">{resolveSidebarConnectionMode(environment.entry.target)}</span>
     </div>
   );
