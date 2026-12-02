@@ -190,13 +190,7 @@ function ActionButton({
  * that opens every shape (rectangle, ellipse, line, arrow, triangle, diamond, pentagon, hexagon,
  * star). Picking one arms it, and the button remembers it for next time.
  */
-function ShapeToolControl({
-  disabled,
-  onPicked,
-}: {
-  disabled: boolean;
-  onPicked: () => void;
-}) {
+function ShapeToolControl({ disabled, onPicked }: { disabled: boolean; onPicked: () => void }) {
   const { t } = useTranslation();
   const active = useCanvasEditorStore((state) => state.tool);
   const shapeTool = useCanvasEditorStore((state) => state.shapeTool);
