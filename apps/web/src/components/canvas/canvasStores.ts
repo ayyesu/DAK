@@ -11,7 +11,36 @@ export type CanvasSelectionItem =
 export const selectionKey = (item: CanvasSelectionItem) =>
   item.kind === "frame" ? `frame:${item.frameId}` : `layer:${item.frameId}:${item.layerId}`;
 
-export type CanvasTool = "move" | "hand" | "frame" | "rectangle" | "text" | "comment";
+/** The shapes the draw tool makes, besides the rectangle: each is its own tool. */
+export type CanvasShapeTool =
+  | "ellipse"
+  | "triangle"
+  | "diamond"
+  | "pentagon"
+  | "hexagon"
+  | "star"
+  | "line"
+  | "arrow";
+export const CANVAS_SHAPE_TOOLS: readonly CanvasShapeTool[] = [
+  "ellipse",
+  "triangle",
+  "diamond",
+  "pentagon",
+  "hexagon",
+  "star",
+  "line",
+  "arrow",
+];
+export const isShapeTool = (tool: CanvasTool): tool is CanvasShapeTool =>
+  (CANVAS_SHAPE_TOOLS as readonly string[]).includes(tool);
+export type CanvasTool =
+  | "move"
+  | "hand"
+  | "frame"
+  | "rectangle"
+  | CanvasShapeTool
+  | "text"
+  | "comment";
 
 type PageSelection = { workId: string; pageId: string; items: readonly CanvasSelectionItem[] };
 export type CanvasPanelRequest = {
@@ -36,6 +65,8 @@ type CanvasEditorState = {
   /** The latest selection per work; the composer chip and inspector read it. */
   selection: Readonly<Record<string, PageSelection>>;
   tool: CanvasTool;
+  /** The shape the toolbar's shape button makes: the last one picked, the rectangle at first. */
+  shapeTool: "rectangle" | CanvasShapeTool;
   setSelection: (workId: string, pageId: string, items: readonly CanvasSelectionItem[]) => void;
   setTool: (tool: CanvasTool) => void;
   /** Chats that should not show the chip for this exact selection (the user removed it). */
@@ -90,6 +121,7 @@ function readAgentCursorsHidden(): boolean {
 export const useCanvasEditorStore = create<CanvasEditorState>((set) => ({
   selection: {},
   tool: "move",
+  shapeTool: "rectangle",
   dismissedChip: {},
   setSelection: (workId, pageId, items) =>
     set((state) => {
@@ -102,7 +134,8 @@ export const useCanvasEditorStore = create<CanvasEditorState>((set) => ({
         return state;
       return { selection: { ...state.selection, [workId]: { workId, pageId, items } } };
     }),
-  setTool: (tool) => set({ tool }),
+  setTool: (tool) =>
+    set(isShapeTool(tool) || tool === "rectangle" ? { tool, shapeTool: tool } : { tool }),
   dismissChip: (threadId, signature) =>
     set((state) => ({ dismissedChip: { ...state.dismissedChip, [threadId]: signature } })),
   panelHover: null,

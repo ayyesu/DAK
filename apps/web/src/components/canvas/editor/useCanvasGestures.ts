@@ -19,9 +19,11 @@ import { DESIGN_LAYER_ATTRIBUTE } from "@dak/shared/designCanvasLayers";
 import { useEffect, useRef, type Dispatch, type RefObject, type SetStateAction } from "react";
 import { screenToWorld } from "~/lib/designCanvas";
 import {
+  isShapeTool,
   selectionKey,
   useCanvasEditorStore,
   type CanvasSelectionItem,
+  type CanvasShapeTool,
   type CanvasTool,
 } from "../canvasStores";
 import { canvasId, restyledLayerHtml } from "./canvasClipboard";
@@ -46,6 +48,12 @@ import {
   type SpacingHandle,
 } from "./canvasGestures";
 import { placementOf } from "./canvasHistory";
+import {
+  CANVAS_LINE_MIN_BOX,
+  isLineShape,
+  lineDrag,
+  shapeLayerMarkup,
+} from "./canvasShapes";
 import { canvasLiveGeometry, type LiveGeometry } from "./canvasLiveGeometry";
 import {
   CANVAS_CLICK_DRAW_SIZE,
@@ -174,7 +182,7 @@ type Gesture =
       pointer: number;
       x: number;
       y: number;
-      tool: "frame" | "rectangle" | "text";
+      tool: "frame" | "rectangle" | "text" | CanvasShapeTool;
       /** The last pointer position: holding Space moves the box's origin with it. */
       last: Point;
       modifiers: { shift: boolean; alt: boolean };
@@ -787,7 +795,7 @@ export function useCanvasGestures(input: {
         }
       }
     }
-    if (tool === "frame" || tool === "rectangle" || tool === "text") {
+    if (tool === "frame" || tool === "rectangle" || tool === "text" || isShapeTool(tool)) {
       if (readOnly) return;
       capture(event.pointerId);
       gesture.current = {
@@ -1099,7 +1107,14 @@ export function useCanvasGestures(input: {
       }
       current.last = point;
       current.modifiers = { shift: event.shiftKey, alt: event.altKey };
-      gestureLayer.current?.draw(drawnRect(current, point, current.modifiers));
+      if (isShapeTool(current.tool)) {
+        // Lines keep the drag's direction (Shift snaps it to 45°); the other shapes fill the box.
+        const tool = current.tool;
+        const line = isLineShape(tool)
+          ? lineDrag(current, point, current.modifiers)
+          : { rect: drawnRect(current, point, current.modifiers), flip: { x: false, y: false } };
+        gestureLayer.current?.draw(line.rect, { tool, flip: line.flip });
+      } else gestureLayer.current?.draw(drawnRect(current, point, current.modifiers));
     }
   };
 
@@ -1459,6 +1474,45 @@ export function useCanvasGestures(input: {
     }
     // A click without a drag makes a 100 × 100 box centred on it.
     const half = CANVAS_CLICK_DRAW_SIZE / 2;
+    if (isShapeTool(current.tool)) {
+      const tool = current.tool;
+      const line = isLineShape(tool);
+      const drag = line
+        ? lineDrag(current, point, modifiers)
+        : { rect, flip: { x: false, y: false } };
+      // A click makes a shape 100 wide (a line 100 long, flat), centred on the pointer.
+      const width = clicked ? CANVAS_CLICK_DRAW_SIZE : Math.round(drag.rect.width / zoom);
+      const height = clicked ? (line ? 0 : CANVAS_CLICK_DRAW_SIZE) : Math.round(drag.rect.height / zoom);
+      if (located) {
+        const left = Math.round(
+          clicked ? located.x - half : located.x + (drag.rect.x - current.x) / zoom,
+        );
+        const top = Math.round(
+          clicked ? located.y - height / 2 : located.y + (drag.rect.y - current.y) / zoom,
+        );
+        await commands.insertIntoFrame(
+          located.frame.id,
+          shapeLayerMarkup(tool, { left, top, width, height }, drag.flip),
+          { select: true },
+        );
+        return;
+      }
+      // Outside every frame the shape gets a frame of its own, as a rectangle does.
+      const frameWidth = Math.max(width, DESIGN_FRAME_MIN_SIZE);
+      const frameHeight = Math.max(height, line ? CANVAS_LINE_MIN_BOX : DESIGN_FRAME_MIN_SIZE);
+      const world = clicked
+        ? { x: origin.x - frameWidth / 2, y: origin.y - frameHeight / 2 }
+        : { x: screenToWorldRect(drag.rect, view).x, y: screenToWorldRect(drag.rect, view).y };
+      await commands.createFrame(
+        { ...world, width: frameWidth, height: frameHeight },
+        shapeLayerMarkup(
+          tool,
+          { left: (frameWidth - width) / 2, top: (frameHeight - height) / 2, width, height },
+          drag.flip,
+        ),
+      );
+      return;
+    }
     if (located) {
       const width = clicked ? CANVAS_CLICK_DRAW_SIZE : Math.round(rect.width / zoom);
       const height = clicked ? CANVAS_CLICK_DRAW_SIZE : Math.round(rect.height / zoom);
@@ -1467,7 +1521,7 @@ export function useCanvasGestures(input: {
       const fill = current.tool === "rectangle" ? "#d9d9d9" : "#ffffff";
       await commands.insertIntoFrame(
         located.frame.id,
-        `<div style="position:absolute;left:${left}px;top:${top}px;width:${width}px;height:${height}px;background:${fill}"></div>`,
+        `<div${current.tool === "rectangle" ? ' data-name="Rectangle"' : ""} style="position:absolute;left:${left}px;top:${top}px;width:${width}px;height:${height}px;background:${fill}"></div>`,
         { select: true },
       );
       return;

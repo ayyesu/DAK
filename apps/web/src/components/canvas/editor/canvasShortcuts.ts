@@ -109,6 +109,8 @@ const TOOL_KEYS: Readonly<Record<string, CanvasTool>> = {
   f: "frame",
   a: "frame",
   r: "rectangle",
+  o: "ellipse",
+  l: "line",
   t: "text",
   c: "comment",
   y: "comment",
@@ -461,6 +463,10 @@ export const CANVAS_SHORTCUT_GUIDE: readonly CanvasShortcutGuideEntry[] = [
   entry({ id: "tool", tool: "rectangle" }, "workspace:canvasToolRectangle", press("r"), {
     selection: 0,
   }),
+  entry({ id: "tool", tool: "ellipse" }, "workspace:canvasToolEllipse", press("o"), {
+    selection: 0,
+  }),
+  entry({ id: "tool", tool: "line" }, "workspace:canvasToolLine", press("l"), { selection: 0 }),
   entry({ id: "tool", tool: "text" }, "workspace:canvasToolText", press("t"), { selection: 0 }),
   entry({ id: "tool", tool: "comment" }, "workspace:canvasToolComment", press("c"), {
     selection: 0,

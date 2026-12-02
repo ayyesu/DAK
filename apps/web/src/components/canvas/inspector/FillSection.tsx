@@ -171,6 +171,9 @@ const IMAGE_TYPES = "image/png,image/jpeg,image/webp,image/gif";
 export function FillSection({ model }: { model: InspectorModel }) {
   const { t } = useTranslation();
   const { targets, readOnly } = model;
+  // A drawn shape is coloured by its SVG fill (the SVG section); a box background would paint
+  // the rectangle behind it.
+  const drawnShapes = targets.length > 0 && targets.every((target) => target.svg?.shape);
   const fileInput = useRef<HTMLInputElement>(null);
   const pendingImage = useRef<((url: string) => void) | null>(null);
   const stacks = targets.map(fillsOf);
@@ -201,6 +204,7 @@ export function FillSection({ model }: { model: InspectorModel }) {
     fileInput.current?.click();
   };
 
+  if (drawnShapes) return null;
   return (
     <InspectorSection
       title={t("workspace:canvasInspectorFill")}

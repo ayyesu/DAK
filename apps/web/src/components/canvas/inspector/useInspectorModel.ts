@@ -204,7 +204,7 @@ export type InspectorTarget = {
   /** Can hold laid-out children (the Flex controls apply). */
   container: boolean;
   /** An inline SVG layer, and whether it paints with `currentColor` (its `color` recolors it). */
-  svg: { currentColor: boolean } | null;
+  svg: { currentColor: boolean; shape: boolean } | null;
 };
 
 export function readTarget(
@@ -276,7 +276,11 @@ export function readTarget(
     hasText,
     container: !LEAF_TAGS.has(node.tag) && !(hasText && isTextOnly(index, item.layerId)),
     svg: isDesignSvgLayer(node)
-      ? { currentColor: designSvgUsesCurrentColor(frame.layers, node.id) }
+      ? {
+          currentColor: designSvgUsesCurrentColor(frame.layers, node.id),
+          // A drawn shape (ellipse, star, line…): its colour is its fill.
+          shape: Boolean(node.attributes["data-shape"]),
+        }
       : null,
   };
 }

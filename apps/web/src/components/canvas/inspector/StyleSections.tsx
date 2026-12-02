@@ -224,7 +224,13 @@ export function SvgSection({ model }: { model: InspectorModel }) {
   const color = mergeValues(targets.map((target) => target.computed.color));
   const declared = targets.some((target) => target.declared.has("color"));
   return (
-    <InspectorSection title={t("workspace:canvasInspectorSvg")}>
+    <InspectorSection
+      title={t(
+        targets.every((target) => target.svg?.shape)
+          ? "workspace:canvasInspectorFill"
+          : "workspace:canvasInspectorSvg",
+      )}
+    >
       <ColorField
         value={color ?? null}
         ariaLabel={t("workspace:canvasInspectorColor")}

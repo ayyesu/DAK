@@ -7,6 +7,8 @@
 
 import { fillMeasureChip, type MeasureChipContent } from "./CanvasMeasureChip";
 import type { Point, ScreenRect } from "./canvasMeasure";
+import { shapePreview } from "./canvasShapes";
+import type { CanvasShapeTool } from "../canvasStores";
 
 /** Where a dragged flow layer would land, and how its drag chip reads. */
 export type FlowDrop = {
@@ -26,6 +28,7 @@ export type FlowDrop = {
 const MARQUEE_CLASS_NAME = "absolute border border-(--canvas-accent) bg-(--canvas-accent)/8";
 const PREVIEW_BOX_CLASS_NAME = "absolute border border-(--canvas-accent)/70";
 const DRAW_CLASS_NAME = "absolute border border-(--canvas-accent) bg-white/40";
+const SHAPE_DRAW_CLASS_NAME = "absolute pointer-events-none";
 const DROP_LINE_CLASS_NAME = "absolute bg-(--canvas-drop)";
 const CONTAINER_CLASS_NAME = "absolute border border-(--canvas-accent)";
 const DROP_END_CLASS_NAME =
@@ -114,9 +117,19 @@ export function createCanvasGestureLayer(container: HTMLElement) {
       showChip(content, { x: pointer.x + 12, y: pointer.y + 18 });
     },
     /** The frame or shape being drawn. */
-    draw(rect: ScreenRect | null) {
+    draw(rect: ScreenRect | null, shape?: { tool: CanvasShapeTool; flip: { x: boolean; y: boolean } }) {
       if (!rect) return hide(draw);
-      place(draw, rect);
+      if (shape) {
+        // A shape draws its own outline (an ellipse, a star, a line…), not the box it fills.
+        const preview = shapePreview(shape.tool, rect, shape.flip);
+        draw.className = SHAPE_DRAW_CLASS_NAME;
+        draw.innerHTML = preview.html;
+        place(draw, preview.rect);
+      } else {
+        draw.className = DRAW_CLASS_NAME;
+        draw.replaceChildren();
+        place(draw, rect);
+      }
       show(draw);
     },
     clear() {

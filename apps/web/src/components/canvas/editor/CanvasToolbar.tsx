@@ -9,15 +9,23 @@ import { useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode
 import { useTranslation } from "~/i18n";
 import { DISCLOSURE_FADE_MOTION_CLASS } from "~/lib/disclosureMotion";
 import {
+  ArrowToolIcon,
   ChevronDownIcon,
   CommentIcon,
   CursorIcon,
+  DiamondIcon,
+  EllipseIcon,
   FrameToolIcon,
   HandIcon,
+  HexagonIcon,
   ImageIcon,
+  LineToolIcon,
+  PentagonIcon,
   RedoIcon,
   RectangleIcon,
+  StarShapeIcon,
   TextToolIcon,
+  TriangleIcon,
   UndoIcon,
 } from "~/lib/icons";
 import { formatZoomPercent } from "~/lib/pdfZoom";
@@ -40,7 +48,13 @@ import {
 } from "../../ui/menu";
 import { Toggle } from "../../ui/toggle";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../../ui/tooltip";
-import { useCanvasEditorStore, type CanvasTool } from "../canvasStores";
+import {
+  isShapeTool,
+  useCanvasEditorStore,
+  type CanvasShapeTool,
+  type CanvasTool,
+} from "../canvasStores";
+import { shapeLabelKey } from "./canvasShapes";
 import { useCanvasEditor } from "./CanvasEditorContext";
 import { CanvasZoomField } from "./CanvasZoomField";
 import { ShortcutTooltip } from "./ShortcutTooltip";
@@ -63,11 +77,38 @@ const NAVIGATE_TOOLS = [
   tool("move", "v", CursorIcon, "workspace:canvasToolMove"),
   tool("hand", "h", HandIcon, "workspace:canvasToolHand"),
 ];
-const CREATE_TOOLS = [
-  tool("frame", "f", FrameToolIcon, "workspace:canvasToolFrame"),
-  tool("rectangle", "r", RectangleIcon, "workspace:canvasToolRectangle"),
-  tool("text", "t", TextToolIcon, "workspace:canvasToolText"),
+const FRAME_TOOL = tool("frame", "f", FrameToolIcon, "workspace:canvasToolFrame");
+const TEXT_TOOL = tool("text", "t", TextToolIcon, "workspace:canvasToolText");
+/** The shapes of the toolbar's shape menu: the rectangle first, then the rest. */
+const SHAPE_ICONS: Readonly<Record<"rectangle" | CanvasShapeTool, typeof CursorIcon>> = {
+  rectangle: RectangleIcon,
+  ellipse: EllipseIcon,
+  line: LineToolIcon,
+  arrow: ArrowToolIcon,
+  triangle: TriangleIcon,
+  diamond: DiamondIcon,
+  pentagon: PentagonIcon,
+  hexagon: HexagonIcon,
+  star: StarShapeIcon,
+};
+const SHAPE_KEYS: Readonly<Partial<Record<"rectangle" | CanvasShapeTool, string>>> = {
+  rectangle: "r",
+  ellipse: "o",
+  line: "l",
+};
+const SHAPE_MENU: readonly ("rectangle" | CanvasShapeTool)[] = [
+  "rectangle",
+  "ellipse",
+  "line",
+  "arrow",
+  "triangle",
+  "diamond",
+  "pentagon",
+  "hexagon",
+  "star",
 ];
+const shapeLabel = (shape: "rectangle" | CanvasShapeTool) =>
+  shape === "rectangle" ? "workspace:canvasToolRectangle" : shapeLabelKey(shape);
 const COMMENT_TOOL = tool("comment", "c", CommentIcon, "workspace:canvasToolComment");
 
 const TOOLBAR_SEPARATOR = <span aria-hidden className="mx-1 h-4 w-px shrink-0 bg-border" />;
@@ -145,6 +186,98 @@ function ActionButton({
 }
 
 /**
+ * The shape tool: the last shape used (the rectangle at first) as a tool button, with a chevron
+ * that opens every shape (rectangle, ellipse, line, arrow, triangle, diamond, pentagon, hexagon,
+ * star). Picking one arms it, and the button remembers it for next time.
+ */
+function ShapeToolControl({
+  disabled,
+  onPicked,
+}: {
+  disabled: boolean;
+  onPicked: () => void;
+}) {
+  const { t } = useTranslation();
+  const active = useCanvasEditorStore((state) => state.tool);
+  const shapeTool = useCanvasEditorStore((state) => state.shapeTool);
+  const setTool = useCanvasEditorStore((state) => state.setTool);
+  const [open, setOpen] = useState(false);
+  const Icon = SHAPE_ICONS[shapeTool];
+  const label = t(shapeLabel(shapeTool));
+  const key = SHAPE_KEYS[shapeTool];
+  const pressed = active === "rectangle" || isShapeTool(active);
+  return (
+    <span className="flex items-center">
+      <ToolTooltip
+        label={label}
+        shortcut={key ? canvasShortcutLabel(key) : undefined}
+        trigger={
+          <Toggle
+            size="sm"
+            pressed={pressed}
+            aria-label={label}
+            disabled={disabled}
+            className="rounded-r-none"
+            onPressedChange={() => {
+              setTool(shapeTool);
+              onPicked();
+            }}
+          />
+        }
+      >
+        <Icon />
+      </ToolTooltip>
+      <Menu open={open} onOpenChange={setOpen}>
+        <Tooltip>
+          <TooltipTrigger
+            render={
+              <MenuTrigger
+                render={
+                  <Button
+                    variant="ghost"
+                    size="icon-xs"
+                    aria-label={t("workspace:canvasShapes")}
+                    disabled={disabled}
+                    className="-ml-px h-7 w-4 rounded-l-none px-0"
+                  />
+                }
+              >
+                <ChevronDownIcon aria-hidden className="size-3 text-muted-foreground" />
+              </MenuTrigger>
+            }
+          />
+          <TooltipPopup side="top" sideOffset={8}>
+            {t("workspace:canvasShapes")}
+          </TooltipPopup>
+        </Tooltip>
+        <ComposerPickerMenuPopup side="top" align="center" className="w-48">
+          {SHAPE_MENU.map((shape) => {
+            const ShapeIcon = SHAPE_ICONS[shape];
+            const shortcutKey = SHAPE_KEYS[shape];
+            return (
+              <MenuItem
+                key={shape}
+                onClick={() => {
+                  setTool(shape);
+                  setOpen(false);
+                  onPicked();
+                }}
+              >
+                <ShapeIcon aria-hidden className="size-4 text-muted-foreground" />
+                {t(shapeLabel(shape))}
+                {shortcutKey ? (
+                  <MenuShortcut>{canvasShortcutLabel(shortcutKey)}</MenuShortcut>
+                ) : null}
+              </MenuItem>
+            );
+          })}
+        </ComposerPickerMenuPopup>
+      </Menu>
+    </span>
+  );
+}
+
+/**
  * The floating toolbar, bottom-centre over the canvas: V/H, F/R/T with image insert, C, undo and
  * redo, and `trailing` (the zoom menu where no header shows it). Same tools, shortcuts and
  * tooltips as the canvas's keys. Only the bar itself takes pointer events; a narrow pane scrolls
@@ -215,7 +348,9 @@ export function CanvasFloatingToolbar({
       >
         {NAVIGATE_TOOLS.map(renderTool)}
         {TOOLBAR_SEPARATOR}
-        {CREATE_TOOLS.map(renderTool)}
+        {renderTool(FRAME_TOOL)}
+        <ShapeToolControl disabled={editor.readOnly} onPicked={refocus} />
+        {renderTool(TEXT_TOOL)}
         <ActionButton
           label={t("workspace:canvasInsertImage")}
           disabled={editor.readOnly}
