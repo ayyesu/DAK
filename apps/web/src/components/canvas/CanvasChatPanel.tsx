@@ -208,12 +208,16 @@ export function CanvasChatPanel({
           </Button>
         </div>
       ) : pane && ready === `${pane.threadId}:${pageId}` ? (
-        <SidechatDockPane
-          pane={pane}
-          runtimeMode="live"
-          isFocusedPane
-          threadExists={pane.threadId !== null && existing.has(pane.threadId)}
-        />
+        // The pane fills the room under the thread bar, not the whole panel: its `h-full`
+        // would otherwise overflow by the bar's height and push the composer out of view.
+        <div className="min-h-0 flex-1 overflow-hidden">
+          <SidechatDockPane
+            pane={pane}
+            runtimeMode="live"
+            isFocusedPane
+            threadExists={pane.threadId !== null && existing.has(pane.threadId)}
+          />
+        </div>
       ) : (
         <p className="p-4 text-ui-sm text-muted-foreground" role="status">
           {t("workspace:designLoading")}

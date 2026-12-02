@@ -17,6 +17,24 @@ function interpolate(message: string, values?: Record<string, unknown>): string 
   });
 }
 
+const PLURAL_RULES = new Intl.PluralRules("en");
+
+/**
+ * The message for `key`. A numeric `count` also finds plural forms: `key_one` / `key_other`
+ * (the `_one`/`_other` suffixes the catalogs use), so "1 page" and "3 pages" both resolve.
+ */
+function findTemplate(
+  catalog: Record<string, string> | undefined,
+  key: string,
+  values?: Record<string, unknown>,
+): string | undefined {
+  const exact = catalog?.[key];
+  if (exact !== undefined) return exact;
+  const count = values?.count;
+  if (typeof count !== "number" || !catalog) return undefined;
+  return catalog[`${key}_${PLURAL_RULES.select(count)}`] ?? catalog[`${key}_other`];
+}
+
 /**
  * Minimal English translator for the design-canvas editor. Message keys are
  * `namespace:key`; unknown keys are returned as-is so missing copy stays visible.
@@ -27,7 +45,7 @@ export function t(message: string, values?: Record<string, unknown>): string {
   const namespace = message.slice(0, separator);
   const key = message.slice(separator + 1);
   const catalog = i18nResources[namespace];
-  const template = catalog?.[key];
+  const template = findTemplate(catalog, key, values);
   return interpolate(template ?? message, values);
 }
 
