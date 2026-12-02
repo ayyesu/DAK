@@ -23,6 +23,23 @@ import { projectScriptIdFromCommand } from "./projectScripts";
 export type { ShortcutEventLike, ShortcutModifierStateLike } from "@dak/shared/keybindings";
 export { shortcutKeyFromEvent } from "@dak/shared/keybindings";
 
+/** Decides whether a focused surface owns one key press (its target, its chord). */
+export type ShortcutClaim = (event: KeyboardEvent) => boolean;
+const shortcutClaims = new Set<ShortcutClaim>();
+
+/** Lets the canvas keep chords it handles from the app's window-level shortcuts. */
+export function claimShortcuts(claim: ShortcutClaim): () => void {
+  shortcutClaims.add(claim);
+  return () => {
+    shortcutClaims.delete(claim);
+  };
+}
+
+export function isShortcutClaimed(event: KeyboardEvent): boolean {
+  for (const claim of shortcutClaims) if (claim(event)) return true;
+  return false;
+}
+
 export interface ShortcutMatchContext {
   terminalFocus: boolean;
   terminalOpen: boolean;

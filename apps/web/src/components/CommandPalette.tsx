@@ -56,6 +56,7 @@ import {
   FolderGit2Icon,
   FolderIcon,
   FolderPlusIcon,
+  FrameIcon,
   MessageSquareDashedIcon,
   LinkIcon,
   MessageSquareIcon,
@@ -2245,6 +2246,17 @@ function OpenCommandPaletteDialog(props: {
       },
     });
   }
+
+  actionItems.push({
+    kind: "action",
+    value: "action:design",
+    searchTerms: ["design", "designs", "mockup", "wireframe", "ui", "figma", "layout"],
+    title: "Open designs",
+    icon: <FrameIcon className={ITEM_ICON_CLASS} />,
+    run: async () => {
+      await navigate({ to: "/design" });
+    },
+  });
 
   actionItems.push({
     kind: "action",

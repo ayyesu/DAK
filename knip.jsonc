@@ -37,6 +37,11 @@
       // Keep the transitive Effect runtime pinned for standalone npm installs.
       // The Vite+ web build prerequisite.
       "ignoreDependencies": ["@effect/platform-node-shared", "@dak/web"],
+      // Canvas editor is a large ported set with a cohesive internal API.
+      "ignoreIssues": {
+        "src/canvas/**": ["exports"],
+        "src/mcp/McpHttpServer.ts": ["exports"],
+      },
     },
     "apps/desktop": {
       // Electron loads these bundles by filename rather than importing them.
@@ -73,6 +78,36 @@
         // vendored sets; the toolkit exports are its public API.
         "src/lib/island/**": ["exports", "nsExports", "duplicates"],
         "src/components/islandcn/**": ["exports", "nsExports", "duplicates"],
+        // Canvas editor is a large ported set with a cohesive internal API.
+        "src/components/canvas/**": ["exports", "nsExports", "duplicates"],
+        "src/lib/canvas*.ts": ["exports"],
+        "src/lib/designCanvas.ts": ["exports"],
+        "src/lib/reactQueryShim.tsx": ["exports"],
+        "src/components/chat/explorerListNavigation.ts": ["exports"],
+        "src/components/chat/PickerPanelShell.tsx": ["exports"],
+        "src/components/chat/pickerPanelStyles.ts": ["exports"],
+        "src/components/chat/SidechatDockPane.tsx": ["exports"],
+        "src/components/hosts/ComputerPicker.tsx": ["exports"],
+        "src/components/ProviderIcon.tsx": ["exports"],
+        "src/components/SidebarStatusTrailingGlyph.tsx": ["exports"],
+        "src/composerFocusRequestStore.ts": ["exports"],
+        "src/keybindings.ts": ["exports"],
+        "src/lib/browserDownload.ts": ["exports"],
+        "src/lib/chatProjects.ts": ["exports"],
+        "src/lib/disclosureMotion.ts": ["exports"],
+        "src/lib/draftThreadCreate.ts": ["exports"],
+        "src/lib/hosts/executionStorage.ts": ["exports"],
+        "src/lib/icons.ts": ["exports"],
+        "src/lib/panelResize.ts": ["exports"],
+        "src/lib/pdf/pdfZoom.ts": ["exports"],
+        "src/lib/relativeTime.ts": ["exports"],
+        "src/lib/threadUndoToast.ts": ["exports"],
+        "src/nativeApi.ts": ["exports"],
+        "src/session-logic.ts": ["exports"],
+        "src/sidebarRowStyles.ts": ["exports"],
+        "src/store.ts": ["exports"],
+        "src/wsNativeApi.ts": ["exports"],
+        "src/wsTransportEvents.ts": ["exports"],
       },
     },
     "apps/mobile": {
@@ -102,6 +137,20 @@
     "packages/*": {
       // These workspace packages are private to this monorepo.
       "includeEntryExports": true,
+    },
+    "packages/contracts": {
+      "includeEntryExports": true,
+      "ignoreIssues": {
+        "src/canvasLibrary.ts": ["exports", "duplicates"],
+      },
+    },
+    "packages/shared": {
+      "includeEntryExports": true,
+      "ignoreIssues": {
+        "src/designCanvasText.ts": ["exports"],
+        "src/outboundHttp.ts": ["exports"],
+        "src/outboundHttpPolicy.ts": ["exports"],
+      },
     },
     "packages/effect-acp": {
       "includeEntryExports": true,

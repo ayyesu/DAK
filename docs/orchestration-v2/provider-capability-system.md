@@ -225,6 +225,8 @@ interrupt unsupported
 
 active steering unsupported
   -> interrupt active turn and restart the run as a steering replacement attempt
+     (`restart` and `auto` intents only: a `context` delivery waits behind the run instead,
+     see ../internals/context-delivery.md)
 
 fork unsupported
   -> synthetic fork from app projection if policy allows

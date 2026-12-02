@@ -227,6 +227,11 @@ While the goal is working, the send button says where your message goes:
 **Send to the goal** when it joins the goal's current turn, and **Queue for
 the goal** when it waits behind it.
 
+The goal card also has an **Add guidance for the goal** field while the goal is
+working. Press `Enter` to send. Your message joins the current turn when the
+agent can take it live and waits right behind the turn otherwise. It never
+interrupts the goal, and what you typed stays in the field if the send fails.
+
 ## Agent tools
 
 Agents can use the `dak_goal_*` MCP tools to list summaries, read full goal

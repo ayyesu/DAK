@@ -1,5 +1,5 @@
 import {
-  type CanvasDocumentId,
+  type CanvasId,
   DEFAULT_CLIENT_SETTINGS,
   type PreviewSessionSnapshot,
   type ProjectId,
@@ -78,7 +78,7 @@ describe("reopenClosedView", () => {
         surface: {
           kind: "canvas",
           id: "canvas:local:doc-a",
-          documentId: "doc-a" as CanvasDocumentId,
+          documentId: "doc-a" as CanvasId,
           projectId: "project-a" as ProjectId,
           title: "Landing page",
         },

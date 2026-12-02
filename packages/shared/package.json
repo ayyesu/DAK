@@ -3,6 +3,14 @@
   "private": true,
   "type": "module",
   "exports": {
+    "./outboundHttp": {
+      "types": "./src/outboundHttp.ts",
+      "import": "./src/outboundHttp.ts"
+    },
+    "./outboundHttpPolicy": {
+      "types": "./src/outboundHttpPolicy.ts",
+      "import": "./src/outboundHttpPolicy.ts"
+    },
     "./goalReport": {
       "types": "./src/goalReport.ts",
       "import": "./src/goalReport.ts"
@@ -418,6 +426,26 @@
     "./mcpConnectors": {
       "types": "./src/mcpConnectors.ts",
       "import": "./src/mcpConnectors.ts"
+    },
+    "./designCanvasCode": {
+      "types": "./src/designCanvasCode.ts",
+      "import": "./src/designCanvasCode.ts"
+    },
+    "./designCanvasLayers": {
+      "types": "./src/designCanvasLayers.ts",
+      "import": "./src/designCanvasLayers.ts"
+    },
+    "./designCanvasPages": {
+      "types": "./src/designCanvasPages.ts",
+      "import": "./src/designCanvasPages.ts"
+    },
+    "./designCanvasSvg": {
+      "types": "./src/designCanvasSvg.ts",
+      "import": "./src/designCanvasSvg.ts"
+    },
+    "./designCanvasText": {
+      "types": "./src/designCanvasText.ts",
+      "import": "./src/designCanvasText.ts"
     }
   },
   "scripts": {

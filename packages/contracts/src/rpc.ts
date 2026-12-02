@@ -10,17 +10,37 @@ import {
   McpAppUpdateModelContextInput,
 } from "./mcpApps.ts";
 import {
-  CanvasActivityInput,
-  CanvasActivityItem,
-  CanvasListClientInput,
+  CanvasStreamEvent,
+  CanvasBindChatInput,
+  CanvasCreateInput,
+  CanvasDuplicateInput,
+  CanvasFolder,
+  CanvasListInput,
   CanvasListResult,
-  CanvasRenderInput,
-  CanvasRestoreSummary,
-  CanvasRenderResult,
-  CanvasStreamItem,
-  CanvasSubscribeInput,
-  CanvasViewError,
-} from "./canvas.ts";
+  CanvasPageChangeInput,
+  CanvasPageLayoutInput,
+  CanvasResource,
+  CanvasResourceUpdateInput,
+  CanvasWork,
+  CanvasWorkInput,
+  CanvasAddFontInput,
+  CanvasAssetData,
+  CanvasAssetInput,
+  CanvasCopyAssetsInput,
+  CanvasCopyAssetsResult,
+  CanvasCommentChangeInput,
+  CanvasEditLayersInput,
+  CanvasEditResult,
+  CanvasFontCatalog,
+  CanvasImportImageInput,
+  CanvasRestoreFramesInput,
+  CanvasRestoreTurnInput,
+  CanvasSubmitRenderInput,
+  CanvasSubmitRenderResult,
+  CanvasChatSelectionInput,
+  CanvasTurnActivityInput,
+  CanvasTurnActivityResult,
+} from "./canvasLibrary.ts";
 import {
   ChatGptReconnectProfileInput,
   ChatGptReconnectProfile,
@@ -431,13 +451,29 @@ export const WS_METHODS = {
   mcpAppsToolInfo: "mcpApps.toolInfo",
   mcpAppsReadResource: "mcpApps.readResource",
   mcpAppsUpdateModelContext: "mcpApps.updateModelContext",
-
-  // Canvas design methods
+  // DAK Design canvas (design-canvas)
+  subscribeCanvasEvents: "canvas.subscribe",
   canvasList: "canvas.list",
-  canvasRender: "canvas.render",
-  canvasRestore: "canvas.restore",
-  canvasSubscribe: "canvas.subscribe",
-  canvasActivity: "canvas.activity",
+  canvasGet: "canvas.get",
+  canvasGetAsset: "canvas.getAsset",
+  canvasCopyAssets: "canvas.copyAssets",
+  canvasCreate: "canvas.create",
+  canvasCreateFolder: "canvas.createFolder",
+  canvasUpdate: "canvas.update",
+  canvasDuplicate: "canvas.duplicate",
+  canvasChangePages: "canvas.changePages",
+  canvasBindChat: "canvas.bindChat",
+  canvasLayout: "canvas.layout",
+  canvasEditLayers: "canvas.editLayers",
+  canvasRestoreFrames: "canvas.restoreFrames",
+  canvasChangeComments: "canvas.changeComments",
+  canvasImportImage: "canvas.importImage",
+  canvasFontCatalog: "canvas.fontCatalog",
+  canvasAddFont: "canvas.addFont",
+  canvasTurnActivity: "canvas.turnActivity",
+  canvasRestoreTurn: "canvas.restoreTurn",
+  canvasSubmitRender: "canvas.submitRender",
+  canvasSetChatSelection: "canvas.setChatSelection",
 
   // Provider methods
   providerUploadFeedback: "provider.uploadFeedback",
@@ -1375,44 +1411,17 @@ const WsMcpAppsReadResourceRpc = Rpc.make(WS_METHODS.mcpAppsReadResource, {
 // The designs in a project. `projectId` is required here even though a render takes it optionally:
 // listing spans projects, so there is no single project to infer, and resolving one from a calling
 // socket would attribute a design to whichever thread happened to be most recent.
-const WsCanvasListRpc = Rpc.make(WS_METHODS.canvasList, {
-  payload: CanvasListClientInput,
-  success: CanvasListResult,
-  error: CanvasViewError,
-});
 
 // The engine renders on the server, so these carry frames rather than a document.
-const WsCanvasRenderRpc = Rpc.make(WS_METHODS.canvasRender, {
-  payload: CanvasRenderInput,
-  success: CanvasRenderResult,
-  error: Schema.Union([CanvasViewError, EnvironmentAuthorizationError]),
-});
 
 // Undo for a trashed design. The user restoring their own work is not the destructive act an agent's
 // trash call is, so it carries no title confirmation; that guard exists to stop an agent moving a
 // design the user is looking at, not to make trash a one-way door.
-const WsCanvasRestoreRpc = Rpc.make(WS_METHODS.canvasRestore, {
-  payload: CanvasSubscribeInput,
-  success: CanvasRestoreSummary,
-  error: CanvasViewError,
-});
 
 // Emits only the sequence, so a live view re-renders when it chooses to rather than per edit.
-const WsCanvasSubscribeRpc = Rpc.make(WS_METHODS.canvasSubscribe, {
-  payload: CanvasSubscribeInput,
-  success: CanvasStreamItem,
-  error: Schema.Union([CanvasViewError, EnvironmentAuthorizationError]),
-  stream: true,
-});
 
 // Every design a project touches, so a client can open the one the agent just started working on
 // without having to name it first. Emits nothing until a design actually changes.
-const WsCanvasActivityRpc = Rpc.make(WS_METHODS.canvasActivity, {
-  payload: CanvasActivityInput,
-  success: CanvasActivityItem,
-  error: Schema.Union([CanvasViewError, EnvironmentAuthorizationError]),
-  stream: true,
-});
 
 const WsProviderUploadFeedbackRpc = Rpc.make(WS_METHODS.providerUploadFeedback, {
   payload: ProviderUploadFeedbackInput,
@@ -2008,6 +2017,123 @@ export class RpcScopeAuthorization extends RpcMiddleware.Service<RpcScopeAuthori
   { error: EnvironmentAuthorizationError },
 ) {}
 
+// ---- DAK Design canvas ----
+export class CanvasRpcError extends Schema.TaggedError<CanvasRpcError>()("CanvasRpcError", {
+  message: Schema.String,
+  code: Schema.optional(Schema.String),
+}) {}
+const WsSubscribeCanvasEventsRpc = Rpc.make(WS_METHODS.subscribeCanvasEvents, {
+  payload: Schema.Struct({}),
+  success: CanvasStreamEvent,
+  error: Schema.Union([CanvasRpcError, EnvironmentAuthorizationError]),
+  stream: true,
+});
+const WsCanvasListRpc = Rpc.make(WS_METHODS.canvasList, {
+  payload: CanvasListInput,
+  success: CanvasListResult,
+  error: Schema.Union([CanvasRpcError, EnvironmentAuthorizationError]),
+});
+const WsCanvasGetRpc = Rpc.make(WS_METHODS.canvasGet, {
+  payload: CanvasWorkInput,
+  success: CanvasWork,
+  error: Schema.Union([CanvasRpcError, EnvironmentAuthorizationError]),
+});
+const WsCanvasGetAssetRpc = Rpc.make(WS_METHODS.canvasGetAsset, {
+  payload: CanvasAssetInput,
+  success: CanvasAssetData,
+  error: Schema.Union([CanvasRpcError, EnvironmentAuthorizationError]),
+});
+const WsCanvasCopyAssetsRpc = Rpc.make(WS_METHODS.canvasCopyAssets, {
+  payload: CanvasCopyAssetsInput,
+  success: CanvasCopyAssetsResult,
+  error: Schema.Union([CanvasRpcError, EnvironmentAuthorizationError]),
+});
+const WsCanvasCreateRpc = Rpc.make(WS_METHODS.canvasCreate, {
+  payload: CanvasCreateInput,
+  success: CanvasWork,
+  error: Schema.Union([CanvasRpcError, EnvironmentAuthorizationError]),
+});
+const WsCanvasCreateFolderRpc = Rpc.make(WS_METHODS.canvasCreateFolder, {
+  payload: CanvasCreateInput,
+  success: CanvasFolder,
+  error: Schema.Union([CanvasRpcError, EnvironmentAuthorizationError]),
+});
+const WsCanvasUpdateRpc = Rpc.make(WS_METHODS.canvasUpdate, {
+  payload: CanvasResourceUpdateInput,
+  success: CanvasResource,
+  error: Schema.Union([CanvasRpcError, EnvironmentAuthorizationError]),
+});
+const WsCanvasDuplicateRpc = Rpc.make(WS_METHODS.canvasDuplicate, {
+  payload: CanvasDuplicateInput,
+  success: CanvasWork,
+  error: Schema.Union([CanvasRpcError, EnvironmentAuthorizationError]),
+});
+const WsCanvasChangePagesRpc = Rpc.make(WS_METHODS.canvasChangePages, {
+  payload: CanvasPageChangeInput,
+  success: CanvasWork,
+  error: Schema.Union([CanvasRpcError, EnvironmentAuthorizationError]),
+});
+const WsCanvasBindChatRpc = Rpc.make(WS_METHODS.canvasBindChat, {
+  payload: CanvasBindChatInput,
+  success: CanvasWork,
+  error: Schema.Union([CanvasRpcError, EnvironmentAuthorizationError]),
+});
+const WsCanvasLayoutRpc = Rpc.make(WS_METHODS.canvasLayout, {
+  payload: CanvasPageLayoutInput,
+  success: CanvasWork,
+  error: Schema.Union([CanvasRpcError, EnvironmentAuthorizationError]),
+});
+const WsCanvasEditLayersRpc = Rpc.make(WS_METHODS.canvasEditLayers, {
+  payload: CanvasEditLayersInput,
+  success: CanvasEditResult,
+  error: Schema.Union([CanvasRpcError, EnvironmentAuthorizationError]),
+});
+const WsCanvasRestoreFramesRpc = Rpc.make(WS_METHODS.canvasRestoreFrames, {
+  payload: CanvasRestoreFramesInput,
+  success: CanvasWork,
+  error: Schema.Union([CanvasRpcError, EnvironmentAuthorizationError]),
+});
+const WsCanvasChangeCommentsRpc = Rpc.make(WS_METHODS.canvasChangeComments, {
+  payload: CanvasCommentChangeInput,
+  success: CanvasWork,
+  error: Schema.Union([CanvasRpcError, EnvironmentAuthorizationError]),
+});
+const WsCanvasImportImageRpc = Rpc.make(WS_METHODS.canvasImportImage, {
+  payload: CanvasImportImageInput,
+  success: CanvasWork,
+  error: Schema.Union([CanvasRpcError, EnvironmentAuthorizationError]),
+});
+const WsCanvasFontCatalogRpc = Rpc.make(WS_METHODS.canvasFontCatalog, {
+  payload: Schema.Struct({}),
+  success: CanvasFontCatalog,
+  error: Schema.Union([CanvasRpcError, EnvironmentAuthorizationError]),
+});
+const WsCanvasAddFontRpc = Rpc.make(WS_METHODS.canvasAddFont, {
+  payload: CanvasAddFontInput,
+  success: CanvasWork,
+  error: Schema.Union([CanvasRpcError, EnvironmentAuthorizationError]),
+});
+const WsCanvasTurnActivityRpc = Rpc.make(WS_METHODS.canvasTurnActivity, {
+  payload: CanvasTurnActivityInput,
+  success: CanvasTurnActivityResult,
+  error: Schema.Union([CanvasRpcError, EnvironmentAuthorizationError]),
+});
+const WsCanvasRestoreTurnRpc = Rpc.make(WS_METHODS.canvasRestoreTurn, {
+  payload: CanvasRestoreTurnInput,
+  success: CanvasWork,
+  error: Schema.Union([CanvasRpcError, EnvironmentAuthorizationError]),
+});
+const WsCanvasSubmitRenderRpc = Rpc.make(WS_METHODS.canvasSubmitRender, {
+  payload: CanvasSubmitRenderInput,
+  success: CanvasSubmitRenderResult,
+  error: Schema.Union([CanvasRpcError, EnvironmentAuthorizationError]),
+});
+const WsCanvasSetChatSelectionRpc = Rpc.make(WS_METHODS.canvasSetChatSelection, {
+  payload: CanvasChatSelectionInput,
+  success: Schema.Struct({}),
+  error: Schema.Union([CanvasRpcError, EnvironmentAuthorizationError]),
+});
+
 export const WsRpcGroup = RpcGroup.make(
   WsServerProbeRpc,
   WsServerGetConfigRpc,
@@ -2144,11 +2270,28 @@ export const WsRpcGroup = RpcGroup.make(
   WsMcpAppsToolInfoRpc,
   WsMcpAppsReadResourceRpc,
   WsMcpAppsUpdateModelContextRpc,
+  WsSubscribeCanvasEventsRpc,
   WsCanvasListRpc,
-  WsCanvasRenderRpc,
-  WsCanvasRestoreRpc,
-  WsCanvasSubscribeRpc,
-  WsCanvasActivityRpc,
+  WsCanvasGetRpc,
+  WsCanvasGetAssetRpc,
+  WsCanvasCopyAssetsRpc,
+  WsCanvasCreateRpc,
+  WsCanvasCreateFolderRpc,
+  WsCanvasUpdateRpc,
+  WsCanvasDuplicateRpc,
+  WsCanvasChangePagesRpc,
+  WsCanvasBindChatRpc,
+  WsCanvasLayoutRpc,
+  WsCanvasEditLayersRpc,
+  WsCanvasRestoreFramesRpc,
+  WsCanvasChangeCommentsRpc,
+  WsCanvasImportImageRpc,
+  WsCanvasFontCatalogRpc,
+  WsCanvasAddFontRpc,
+  WsCanvasTurnActivityRpc,
+  WsCanvasRestoreTurnRpc,
+  WsCanvasSubmitRenderRpc,
+  WsCanvasSetChatSelectionRpc,
   WsProviderUploadFeedbackRpc,
   WsSubscribeVcsStatusRpc,
   WsSubscribeWorktreeSetupRpc,

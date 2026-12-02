@@ -1,6 +1,7 @@
 import * as Schema from "effect/Schema";
 import { GitPreparePullRequestThreadInput } from "./git.ts";
 import {
+  AuthFilesystemWriteScope,
   AuthOrchestrationOperateScope,
   AuthProvidersManageScope,
   AuthSettingsWriteScope,
@@ -54,6 +55,23 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
 
   [WS_METHODS.mcpConnectorsConnect]: AuthSettingsWriteScope,
   [WS_METHODS.mcpConnectorsDisconnect]: AuthSettingsWriteScope,
+
+  [WS_METHODS.canvasCopyAssets]: AuthFilesystemWriteScope,
+  [WS_METHODS.canvasImportImage]: AuthFilesystemWriteScope,
+  [WS_METHODS.canvasCreate]: AuthOrchestrationOperateScope,
+  [WS_METHODS.canvasCreateFolder]: AuthOrchestrationOperateScope,
+  [WS_METHODS.canvasUpdate]: AuthOrchestrationOperateScope,
+  [WS_METHODS.canvasDuplicate]: AuthOrchestrationOperateScope,
+  [WS_METHODS.canvasChangePages]: AuthOrchestrationOperateScope,
+  [WS_METHODS.canvasBindChat]: AuthOrchestrationOperateScope,
+  [WS_METHODS.canvasLayout]: AuthOrchestrationOperateScope,
+  [WS_METHODS.canvasEditLayers]: AuthOrchestrationOperateScope,
+  [WS_METHODS.canvasRestoreFrames]: AuthOrchestrationOperateScope,
+  [WS_METHODS.canvasChangeComments]: AuthOrchestrationOperateScope,
+  [WS_METHODS.canvasAddFont]: AuthOrchestrationOperateScope,
+  [WS_METHODS.canvasRestoreTurn]: AuthOrchestrationOperateScope,
+  [WS_METHODS.canvasSubmitRender]: AuthOrchestrationOperateScope,
+  [WS_METHODS.canvasSetChatSelection]: AuthOrchestrationOperateScope,
 } as const;
 export type ClientGuardedRpcTag = keyof typeof CLIENT_GUARDED_RPC_SCOPES;
 

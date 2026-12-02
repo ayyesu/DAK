@@ -182,7 +182,12 @@ export interface StartThreadTurnInput extends ThreadCommandInput {
   readonly interactionMode: ProviderInteractionMode;
   readonly bootstrap?: StartThreadBootstrap;
   readonly sourceProposedPlan?: { readonly threadId: ThreadId; readonly planId: PlanId };
-  readonly dispatchMode?: "auto" | "queue" | "steer" | "restart" | "start";
+  /**
+   * `context` adds to a running agent without disturbing it: it joins the active run when the
+   * provider takes messages live and otherwise waits behind it. Unlike `steer` it is never refused
+   * for a provider that cannot steer, and unlike `auto` it never restarts the run.
+   */
+  readonly dispatchMode?: "auto" | "queue" | "steer" | "restart" | "context" | "start";
 }
 
 export interface InterruptThreadTurnInput extends ThreadCommandInput {
@@ -282,6 +287,13 @@ const supportsServerResolvedCommandContext = Effect.fn(
   const config = yield* getInitialServerConfig();
   return config.environment.capabilities.serverResolvedCommandContext === true;
 });
+
+const supportsContextDelivery = Effect.fn("EnvironmentCommands.supportsContextDelivery")(
+  function* () {
+    const config = yield* getInitialServerConfig();
+    return config.environment.capabilities.contextDelivery === true;
+  },
+);
 
 const persistAttachments = Effect.fn("EnvironmentCommands.persistAttachments")(function* (
   threadId: ThreadId,
@@ -719,6 +731,14 @@ export const startThreadTurn = Effect.fn("EnvironmentCommands.startThreadTurn")(
   }
 
   const serverResolvesCommandContext = yield* supportsServerResolvedCommandContext();
+  // A server before `contextDelivery` would reject the intent, so there the message waits behind
+  // the run: slower than joining it, but it never disturbs the run or fails.
+  const deliveryMode =
+    requestedMode === "context" &&
+    serverResolvesCommandContext &&
+    !(yield* supportsContextDelivery())
+      ? ("queue" as const)
+      : requestedMode;
   const projection = serverResolvesCommandContext ? null : yield* getProjection(input.threadId);
   const activeRun = projection?.runs.findLast(
     (run) =>
@@ -740,24 +760,28 @@ export const startThreadTurn = Effect.fn("EnvironmentCommands.startThreadTurn")(
         );
   const turnCapabilities = activeProviderSession?.capabilities.turns;
   const dispatchMode = serverResolvesCommandContext
-    ? requestedMode === "queue"
+    ? deliveryMode === "queue"
       ? ({ type: "queue_after_active" } as const)
       : ({ type: "start_immediately" } as const)
     : activeRun === undefined
       ? ({ type: "start_immediately" } as const)
-      : requestedMode === "steer"
+      : deliveryMode === "steer"
         ? ({ type: "steer_active", targetRunId: activeRun.id } as const)
-        : requestedMode === "restart"
+        : deliveryMode === "restart"
           ? ({ type: "restart_active", targetRunId: activeRun.id } as const)
-          : requestedMode === "queue"
+          : deliveryMode === "queue"
             ? ({ type: "queue_after_active" } as const)
-            : turnCapabilities?.supportsActiveSteering === true
-              ? ({ type: "steer_active", targetRunId: activeRun.id } as const)
-              : turnCapabilities?.supportsQueuedMessages === true
-                ? ({ type: "queue_after_active" } as const)
-                : turnCapabilities?.supportsSteeringByInterruptRestart === true
-                  ? ({ type: "restart_active", targetRunId: activeRun.id } as const)
-                  : ({ type: "queue_after_active" } as const);
+            : deliveryMode === "context"
+              ? turnCapabilities?.supportsActiveSteering === true
+                ? ({ type: "steer_active", targetRunId: activeRun.id } as const)
+                : ({ type: "queue_after_active" } as const)
+              : turnCapabilities?.supportsActiveSteering === true
+                ? ({ type: "steer_active", targetRunId: activeRun.id } as const)
+                : turnCapabilities?.supportsQueuedMessages === true
+                  ? ({ type: "queue_after_active" } as const)
+                  : turnCapabilities?.supportsSteeringByInterruptRestart === true
+                    ? ({ type: "restart_active", targetRunId: activeRun.id } as const)
+                    : ({ type: "queue_after_active" } as const);
   const shouldSendTitleSeed =
     input.titleSeed !== undefined &&
     (serverResolvesCommandContext || projection?.messages.length === 0);
@@ -774,8 +798,8 @@ export const startThreadTurn = Effect.fn("EnvironmentCommands.startThreadTurn")(
     ...(shouldSendTitleSeed ? { titleSeed: input.titleSeed } : {}),
     ...(input.modelSelection === undefined ? {} : { modelSelection: input.modelSelection }),
     ...(input.sourceProposedPlan === undefined ? {} : { sourcePlanRef: input.sourceProposedPlan }),
-    ...(serverResolvesCommandContext && requestedMode !== "queue"
-      ? { deliveryIntent: requestedMode }
+    ...(serverResolvesCommandContext && deliveryMode !== "queue"
+      ? { deliveryIntent: deliveryMode }
       : {}),
     dispatchMode,
   });

@@ -13,6 +13,9 @@ export interface DeferredStorage<TValue> {
   flush: () => void;
 }
 
+/** Canvas camera persistence flushes before page hide; DAK storage writes synchronously. */
+export function flushStorageBeforePageHide(..._args: unknown[]): void {}
+
 export function createMemoryStorage(): StateStorage {
   const store = new Map<string, string>();
   return {

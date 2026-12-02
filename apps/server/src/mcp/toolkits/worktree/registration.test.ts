@@ -135,6 +135,16 @@ it.effect("production mcp layer lists worktree tools over http", () =>
       expect(toolNames).toContain("dak_canvas_screenshot");
       expect(toolNames).toContain("dak_canvas_create");
       expect(toolNames).toContain("dak_canvas_inspect");
+      for (const name of [
+        "dak_canvas_put_frame",
+        "dak_canvas_edit_layers",
+        "dak_canvas_layout",
+        "dak_canvas_pages",
+        "dak_canvas_comments",
+        "dak_canvas_font_catalog",
+        "dak_canvas_read_selection",
+      ])
+        expect(toolNames, name).toContain(name);
 
       // The handoff tool mutates thread state, reaches the network (origin
       // fetch), and runs project setup scripts, so its MCP hints must not
@@ -153,6 +163,23 @@ it.effect("production mcp layer lists worktree tools over http", () =>
       for (const tool of tools) {
         expect(tool.inputSchema.type, `inputSchema.type of ${tool.name}`).toBe("object");
       }
+
+      const callResponse = yield* httpClient.post("/mcp", {
+        headers: {
+          accept: "application/json, text/event-stream",
+          authorization: auth,
+          "mcp-protocol-version": "2025-06-18",
+          ...(sessionId ? { "mcp-session-id": sessionId } : {}),
+        },
+        body: HttpBody.text(
+          `{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"dak_canvas_font_catalog","arguments":{}}}`,
+          "application/json",
+        ),
+      });
+      const callText = yield* callResponse.text;
+      expect(callResponse.status).toBe(200);
+      expect(callText).not.toContain('"isError":true');
+      expect(callText).toContain("families");
     }),
   ).pipe(
     Effect.provide(

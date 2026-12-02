@@ -15,7 +15,7 @@ import {
 import {
   EnvironmentId,
   ThreadId,
-  type CanvasDocumentId,
+  type CanvasId,
   type ProjectId,
   type ScopedThreadRef,
 } from "@dak/contracts";
@@ -94,8 +94,8 @@ export type RightPanelSurface =
   /** The thread's linked pull requests, one singleton tab beside any number of `pull-request` tabs. */
   | { id: "pull-requests"; kind: "pull-requests" }
   /**
-   * A Canvas design, shown as the frames the server rasterized. The engine never reaches a client,
-   * so this surface displays images rather than an editable document.
+   * A Canvas design opened in the full editor. The document is authoritative on the server;
+   * the client renders and edits it through the canvas RPCs.
    *
    * Keyed by document and environment rather than a bare id: a design lives in a project on one
    * server, and the same document id read from two environments is two views, not one that changes
@@ -104,7 +104,7 @@ export type RightPanelSurface =
   | {
       id: `canvas:${string}`;
       kind: "canvas";
-      documentId: CanvasDocumentId;
+      documentId: CanvasId;
       projectId: ProjectId;
       /** Set once the title is known, so a restored tab is not labelled "Design" forever. */
       title?: string;
@@ -191,7 +191,7 @@ interface RightPanelStoreState {
    */
   openCanvas: (
     ref: ScopedThreadRef,
-    target: { documentId: CanvasDocumentId; projectId: ProjectId; title?: string },
+    target: { documentId: CanvasId; projectId: ProjectId; title?: string },
   ) => void;
   /**
    * Open a design on the agent's behalf, refused if the user chose a panel since
@@ -199,7 +199,7 @@ interface RightPanelStoreState {
    */
   openCanvasProactive: (
     ref: ScopedThreadRef,
-    target: { documentId: CanvasDocumentId; projectId: ProjectId; title?: string },
+    target: { documentId: CanvasId; projectId: ProjectId; title?: string },
     expectedUserActionRevision: number,
   ) => boolean;
   /** Names an already-open design tab, once its render has told us what it is called. */
@@ -317,7 +317,7 @@ export type CanvasSurface = Extract<RightPanelSurface, { kind: "canvas" }>;
 function upsertCanvasSurface(
   current: ThreadRightPanelState,
   ref: ScopedThreadRef,
-  target: { documentId: CanvasDocumentId; projectId: ProjectId; title?: string },
+  target: { documentId: CanvasId; projectId: ProjectId; title?: string },
 ): ThreadRightPanelState {
   const id = canvasSurfaceId({
     environmentId: ref.environmentId,
@@ -354,7 +354,7 @@ function upsertCanvasSurface(
 
 export function canvasSurfaceId(target: {
   environmentId: EnvironmentId;
-  documentId: CanvasDocumentId;
+  documentId: CanvasId;
 }): CanvasSurface["id"] {
   return `canvas:${encodeURIComponent(target.environmentId)}:${encodeURIComponent(target.documentId)}`;
 }
@@ -615,7 +615,7 @@ export function migratePersistedRightPanelState(persistedState: unknown): {
                       return [
                         {
                           ...surface,
-                          documentId: surface.documentId as CanvasDocumentId,
+                          documentId: surface.documentId as CanvasId,
                           projectId: surface.projectId as ProjectId,
                           ...(typeof surface.title === "string" ? { title: surface.title } : {}),
                         },

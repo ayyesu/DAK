@@ -578,7 +578,7 @@ export const layerMcpClientAuthenticator = Layer.effect(
                   label: client.label,
                   access: client.access,
                 },
-                // No `canvas`: a design lives in a project workspace and is reviewed
+                // No design-canvas surface on this grant.
                 // in DAK, so an agent outside a thread has nowhere to show one.
                 capabilities: new Set<McpInvocationContext.McpCapability>([
                   "orchestration",

@@ -1,218 +1,160 @@
-"use client";
+import type { CanvasId, ProjectId, ScopedThreadRef } from "@dak/contracts";
+import { useNavigate } from "@tanstack/react-router";
+import { useMemo, useState } from "react";
 
-import type { CanvasDocumentSummary, ProjectId, ScopedThreadRef } from "@dak/contracts";
-import { Frame } from "lucide-react";
-import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
-
+import { useTranslation } from "~/i18n";
+import { ensureNativeApi, setCanvasNativeApiEnvironment } from "~/nativeApi";
+import { randomUUID } from "~/lib/utils";
+import { useRightPanelStore } from "~/rightPanelStore";
+import { canvasEnvironment } from "~/state/canvas";
+import { useEnvironmentQuery } from "~/state/query";
+import { toastManager } from "../ui/toast";
 import {
   Dialog,
-  DialogDescription,
+  DialogFooter,
   DialogHeader,
   DialogPanel,
   DialogPopup,
   DialogTitle,
-} from "~/components/ui/dialog";
-import { DiscoveryList, DiscoveryListRow } from "~/components/ui/discovery-list";
-import { Empty, EmptyDescription, EmptyTitle } from "~/components/ui/empty";
-import { Input } from "~/components/ui/input";
-import { Spinner } from "~/components/ui/spinner";
-import { useRightPanelStore } from "~/rightPanelStore";
-import { useCanvasList } from "~/state/canvas";
-import { useDebouncedValue } from "~/state/queries";
-import { formatRelativeTimeLabel } from "~/timestampFormat";
+} from "../ui/dialog";
+import { Button } from "../ui/button";
+import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "../ui/empty";
+import { Skeleton } from "../ui/skeleton";
+
+export interface CanvasDesignPickerProps {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  threadRef: ScopedThreadRef;
+  projectId: ProjectId;
+  projectName: string;
+}
 
 /**
- * Picks one of a project's designs to open in the right panel.
- *
- * A design has no path a user can click, so this is how the surface is reached: the panel launcher
- * and its add-surface menu both open this, and it is the only place a design is chosen by name. The
- * list is ids and titles only — a design is opaque to DAK — so picking one still costs a render.
- *
- * The dialog re-reads the list every time it opens. An agent may have created a design since the
- * list was last read, and a stale picker reads as the agent's work having vanished.
+ * The thread's way into Design: pick a design in the active project, start a new one, or go to
+ * the full library. Whatever is chosen opens beside the thread.
  */
-
-/** Long enough that typing a title does not search per keystroke, short enough to feel live. */
-const SEARCH_DEBOUNCE_MS = 150;
-
-/** Marks the focusable rows, so arrow keys move real focus instead of a highlight we would redraw. */
-const ROW_ATTRIBUTE = "data-canvas-design-row";
-
-const MODULE_LABELS: Record<CanvasDocumentSummary["module"], string> = {
-  generic: "Design",
-  deck: "Deck",
-  web: "Web",
-  mobile: "Mobile",
-};
-
 export function CanvasDesignPicker({
   open,
   onOpenChange,
   threadRef,
   projectId,
   projectName,
-}: {
-  readonly open: boolean;
-  readonly onOpenChange: (open: boolean) => void;
-  readonly threadRef: ScopedThreadRef;
-  readonly projectId: ProjectId;
-  readonly projectName: string;
-}) {
-  const [query, setQuery] = useState("");
-  const settledQuery = useDebouncedValue(query, SEARCH_DEBOUNCE_MS).trim();
-  const environmentId = threadRef.environmentId;
-
-  // Nothing is asked for while the dialog is closed, so a closed picker holds no designs and no
-  // subscription to a design that may never be opened.
-  const target = useMemo(
-    () =>
-      open
-        ? {
-            environmentId,
-            projectId,
-            ...(settledQuery === "" ? {} : { query: settledQuery }),
-          }
-        : null,
-    [open, environmentId, projectId, settledQuery],
+}: CanvasDesignPickerProps) {
+  const query = useEnvironmentQuery(
+    useMemo(
+      () =>
+        canvasEnvironment.list({
+          environmentId: threadRef.environmentId,
+          input: { projectId, limit: 100 },
+        }),
+      [projectId, threadRef.environmentId],
+    ),
   );
-  const { designs, isPending, error, refresh } = useCanvasList(target);
-
-  /**
-   * Closing clears the search, so opening the dialog always shows the whole list rather than the
-   * last thing that was typed. Done on the event instead of in an effect because it is a reaction to
-   * the user, not a sync with an external system.
-   */
-  const closePicker = useCallback(() => {
-    setQuery("");
-    onOpenChange(false);
-  }, [onOpenChange]);
-
-  const openDesign = useCallback(
-    (design: CanvasDocumentSummary) => {
-      useRightPanelStore.getState().openCanvas(threadRef, {
+  const works = query.data?.works ?? [];
+  const { t } = useTranslation();
+  const navigate = useNavigate();
+  const [creating, setCreating] = useState(false);
+  const createDesign = async () => {
+    if (creating) return;
+    setCreating(true);
+    try {
+      setCanvasNativeApiEnvironment(threadRef.environmentId);
+      const work = await ensureNativeApi().canvas.create({
+        id: randomUUID() as CanvasId,
+        title: t("workspace:designUntitled"),
+        folderId: null,
         projectId,
-        documentId: design.id,
-        title: design.title,
       });
-      closePicker();
-    },
-    [closePicker, projectId, threadRef],
-  );
-
-  // An effect event so the refresh runs when the dialog opens and not again when the query changes
-  // the atom underneath it, which would spend a second read per keystroke.
-  const refreshList = useEffectEvent(refresh);
-  useEffect(() => {
-    if (open) refreshList();
-  }, [open]);
-
-  /**
-   * Arrow keys move real focus between rows rather than tracking a highlight of our own, so the
-   * focus ring the design system already draws is what the user sees and what a screen reader
-   * follows. Enter then activates the row because it is an ordinary button.
-   */
-  const panelRef = useRef<HTMLDivElement | null>(null);
-  const moveFocus = useCallback((direction: 1 | -1) => {
-    const rows = Array.from(
-      panelRef.current?.querySelectorAll<HTMLButtonElement>(`[${ROW_ATTRIBUTE}]`) ?? [],
-    );
-    if (rows.length === 0) return;
-    const current = rows.findIndex((row) => row === document.activeElement);
-    // Nothing focused yet starts at the first row; otherwise wrap around the ends.
-    const next =
-      current === -1
-        ? direction === 1
-          ? 0
-          : rows.length - 1
-        : (current + direction + rows.length) % rows.length;
-    rows[next]?.focus();
-  }, []);
-
-  const searching = isPending && settledQuery !== "";
+      useRightPanelStore.getState().openCanvas(threadRef, {
+        documentId: work.id,
+        projectId,
+        title: work.title,
+      });
+      onOpenChange(false);
+    } catch (cause) {
+      toastManager.add({
+        type: "error",
+        title: t("workspace:designCreateFailed"),
+        description: cause instanceof Error ? cause.message : undefined,
+      });
+    } finally {
+      setCreating(false);
+    }
+  };
+  // Nothing has arrived yet: say so, rather than claiming there are no designs.
+  const loading = query.data === null && query.error === null;
 
   return (
-    <Dialog
-      open={open}
-      onOpenChange={(next) => {
-        if (next) onOpenChange(true);
-        else closePicker();
-      }}
-    >
-      <DialogPopup className="max-w-xl">
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogPopup className="max-w-lg">
         <DialogHeader>
-          <DialogTitle>Open a design</DialogTitle>
-          <DialogDescription>
-            Designs in {projectName}. Ask the agent to change one, or to make a new one.
-          </DialogDescription>
+          <DialogTitle>{t("workspace:canvasPickerTitle", { projectName })}</DialogTitle>
         </DialogHeader>
-        <DialogPanel
-          onKeyDown={(event) => {
-            if (event.key === "ArrowDown" || event.key === "ArrowUp") {
-              event.preventDefault();
-              moveFocus(event.key === "ArrowDown" ? 1 : -1);
-            }
-          }}
-          ref={panelRef}
-        >
-          <div className="flex flex-col gap-3">
-            <div className="flex items-center gap-2">
-              <div className="flex-1">
-                <Input
-                  autoFocus
-                  value={query}
-                  onChange={(event) => setQuery(event.target.value)}
-                  placeholder="Search designs"
-                  aria-label="Search designs"
-                />
-              </div>
-              {/* The slot is always present, so a search starting or finishing never shifts the field. */}
-              <span className="grid size-4 shrink-0 place-items-center">
-                {searching ? <Spinner size="xs" /> : null}
-              </span>
+        <DialogPanel>
+          {loading ? (
+            <div
+              role="status"
+              aria-label={t("workspace:designLoading")}
+              className="flex flex-col gap-1"
+            >
+              {["1", "2", "3"].map((key) => (
+                <Skeleton key={key} className="h-8 w-full rounded-md" />
+              ))}
             </div>
-            {error !== null ? (
-              <p className="text-sm text-destructive">{error}</p>
-            ) : designs.length === 0 ? (
-              <Empty>
-                <EmptyTitle>
-                  {settledQuery === ""
-                    ? `No designs in ${projectName} yet`
-                    : `No designs match “${settledQuery}”`}
-                </EmptyTitle>
-                <EmptyDescription>
-                  {settledQuery === ""
-                    ? "Ask the agent to create one. “Design a landing page for this project”."
-                    : "Try a different search, or clear it to see every design."}
-                </EmptyDescription>
-              </Empty>
-            ) : (
-              <DiscoveryList>
-                {designs.map((design, index) => (
-                  <DiscoveryListRow
-                    key={design.id}
-                    {...{ [ROW_ATTRIBUTE]: String(index) }}
-                    icon={
-                      <span className="grid size-8 shrink-0 place-items-center rounded-md border border-border/60">
-                        <Frame className="size-4" />
-                      </span>
-                    }
-                    title={design.title}
-                    description={`Updated ${formatRelativeTimeLabel(design.updatedAt) || "recently"}`}
-                    onClick={() => openDesign(design)}
-                    action={
-                      <span className="shrink-0 rounded-md border border-border/60 px-1.5 py-0.5 text-xs text-muted-foreground">
-                        {MODULE_LABELS[design.module]}
-                      </span>
-                    }
-                  />
-                ))}
-              </DiscoveryList>
-            )}
-            <p className="text-xs text-muted-foreground">
-              Designs live in this project&rsquo;s folder, so they are versioned with your code.
-            </p>
-          </div>
+          ) : query.error !== null ? (
+            <div
+              role="alert"
+              className="flex flex-col items-center gap-3 py-6 text-center text-ui-sm text-destructive"
+            >
+              <p>{t("workspace:designLoadFailed")}</p>
+              <Button variant="outline" size="sm" onClick={query.refresh}>
+                {t("workspace:designRetry")}
+              </Button>
+            </div>
+          ) : works.length === 0 ? (
+            <Empty>
+              <EmptyHeader>
+                <EmptyTitle>{t("workspace:canvasPickerEmpty")}</EmptyTitle>
+                <EmptyDescription>{t("workspace:canvasPickerEmptyHint")}</EmptyDescription>
+              </EmptyHeader>
+            </Empty>
+          ) : (
+            <ul className="flex max-h-[min(24rem,60vh)] flex-col gap-1 overflow-y-auto">
+              {works.map((work) => (
+                <li key={work.id}>
+                  <button
+                    type="button"
+                    className="w-full truncate rounded-md px-2 py-1.5 text-start text-ui-sm outline-none hover:bg-accent focus-visible:ring-1 focus-visible:ring-ring"
+                    onClick={() => {
+                      useRightPanelStore.getState().openCanvas(threadRef, {
+                        documentId: work.id,
+                        projectId,
+                        title: work.title,
+                      });
+                      onOpenChange(false);
+                    }}
+                  >
+                    {work.title}
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
         </DialogPanel>
+        <DialogFooter>
+          <Button
+            variant="ghost"
+            onClick={() => {
+              onOpenChange(false);
+              void navigate({ to: "/design" });
+            }}
+          >
+            {t("workspace:designBrowseAll")}
+          </Button>
+          <Button disabled={creating} onClick={() => void createDesign()}>
+            {t("workspace:designNew")}
+          </Button>
+        </DialogFooter>
       </DialogPopup>
     </Dialog>
   );

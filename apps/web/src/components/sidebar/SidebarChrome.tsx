@@ -1,4 +1,4 @@
-import { ArrowLeftIcon, ChartNoAxesColumnIcon, SettingsIcon } from "lucide-react";
+import { ArrowLeftIcon, ChartNoAxesColumnIcon, FrameIcon, SettingsIcon } from "lucide-react";
 import type { ReactNode } from "react";
 import { memo, useCallback } from "react";
 import { useLocation, useNavigate } from "@tanstack/react-router";
@@ -121,6 +121,10 @@ export const SidebarUtilityMenu = memo(function SidebarUtilityMenu() {
       search: readPullRequestListPreferences(),
     });
   }, [closeMobileSidebar, navigate]);
+  const handleDesignClick = useCallback(() => {
+    closeMobileSidebar();
+    void navigate({ to: "/design" });
+  }, [closeMobileSidebar, navigate]);
   const handleSettingsClick = useCallback(() => {
     closeMobileSidebar();
     void navigate({ to: "/settings" });
@@ -154,6 +158,7 @@ export const SidebarUtilityMenu = memo(function SidebarUtilityMenu() {
             label="Settings"
             onClick={handleSettingsClick}
           />
+          <SidebarUtilityItem icon={<FrameIcon />} label="Design" onClick={handleDesignClick} />
           {pullRequestsSupported ? (
             <SidebarUtilityItem
               icon={<PullRequestGlyph.pullRequest />}
@@ -173,9 +178,11 @@ export const SidebarUtilityMenu = memo(function SidebarUtilityMenu() {
   );
 });
 
-/** The footer names the primary environment — the backend serving this
-    client. A hosted client can connect to remotes only, so it falls back to the
-    first catalogued environment rather than showing nothing. */
+/** The footer reports the primary environment — the backend serving this
+    client — as a status dot and its connection mode. The machine name is left
+    out so the status and the utility icons stay on one tidy row. A hosted
+    client can connect to remotes only, so it falls back to the first catalogued
+    environment rather than showing nothing. */
 function useFooterEnvironment() {
   const primary = usePrimaryEnvironment();
   const { environments } = useEnvironments();
@@ -193,10 +200,6 @@ const SidebarEnvironmentStatus = memo(function SidebarEnvironmentStatus() {
         pingClassName={connectionPhasePingClassName(phase)}
         tooltipText={connectionStatusText(environment.connection)}
       />
-      <span className="min-w-0 truncate">{environment.label}</span>
-      <span aria-hidden className="shrink-0 text-sidebar-muted-foreground/60">
-        ·
-      </span>
       <span className="shrink-0">{resolveSidebarConnectionMode(environment.entry.target)}</span>
     </div>
   );
@@ -209,7 +212,7 @@ export const SidebarChromeFooter = memo(function SidebarChromeFooter() {
       <SidebarProviderUpdatePill />
       <SidebarUpdateArchitectureWarning />
       {/* Status on the left, utilities pushed right. Every utility entry point
-          (Settings, Pull Requests, Usage, update) stays. */}
+          (Settings, Design, Pull Requests, Usage, update) stays. */}
       <div className="flex min-w-0 items-center gap-2">
         <SidebarEnvironmentStatus />
         <div className="ml-auto flex shrink-0 items-center">

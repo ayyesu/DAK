@@ -90,7 +90,7 @@ it("publishes unique tool names with reference-free object-root inputs", () => {
       expect(names.has(tool.name)).toBe(false);
       names.add(tool.name);
       const schema = Tool.getJsonSchema(tool);
-      expect(schema).toMatchObject({ type: "object" });
+      expect(schema, tool.name).toMatchObject({ type: "object" });
       // The published tool catalog must also work with providers without $ref support.
       expect(JSON.stringify(schema), tool.name).not.toContain('"$ref"');
       // Every published tool must have labels for its lifecycle, branding, and a summary.

@@ -628,6 +628,11 @@ export const ServerDirectEndpoint = Schema.Struct({
 });
 export type ServerDirectEndpoint = typeof ServerDirectEndpoint.Type;
 
+export const ServerDesignCanvasAccess = Schema.Struct({
+  access: Schema.Literals(["granted", "locked"]),
+});
+export type ServerDesignCanvasAccess = typeof ServerDesignCanvasAccess.Type;
+
 export const ServerConfig = Schema.Struct({
   environment: ExecutionEnvironmentDescriptor,
   auth: ServerAuthDescriptor,
@@ -696,6 +701,8 @@ export const ServerConfig = Schema.Struct({
    * stays absent for subscribers that did not opt in.
    */
   usageLimitSources: Schema.optional(UsageLimitSourceSnapshots),
+  /** Design canvas availability. Absent on servers that do not serve the canvas. */
+  designCanvas: Schema.optionalKey(ServerDesignCanvasAccess),
 });
 export type ServerConfig = typeof ServerConfig.Type;
 

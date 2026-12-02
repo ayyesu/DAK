@@ -22,6 +22,8 @@ import * as Option from "effect/Option";
 import * as Predicate from "effect/Predicate";
 import * as Schema from "effect/Schema";
 
+import { canvasTurnContext } from "../canvas/canvasTurnContext.ts";
+import * as ServerConfig from "../config.ts";
 import * as GitWorkflowService from "../git/GitWorkflowService.ts";
 import * as ProjectService from "../project/ProjectService.ts";
 import * as ProviderAuthService from "../provider/ProviderAuthService.ts";
@@ -95,6 +97,7 @@ export const layer: Layer.Layer<
   | EventSink.EventSinkV2
   | ContextHandoffService.ContextHandoffServiceV2
   | IdAllocator.IdAllocatorV2
+  | ServerConfig.ServerConfig
   | FileSystem.FileSystem
   | GitWorkflowService.GitWorkflowService
   | ProjectService.ProjectService
@@ -109,6 +112,7 @@ export const layer: Layer.Layer<
     const eventSink = yield* EventSink.EventSinkV2;
     const contextHandoffService = yield* ContextHandoffService.ContextHandoffServiceV2;
     const idAllocator = yield* IdAllocator.IdAllocatorV2;
+    const config = yield* ServerConfig.ServerConfig;
     const fileSystem = yield* FileSystem.FileSystem;
     const gitWorkflow = yield* GitWorkflowService.GitWorkflowService;
     const projects = yield* ProjectService.ProjectService;
@@ -987,6 +991,12 @@ export const layer: Layer.Layer<
         restartCancelledWork.length === 0
           ? ""
           : restartCancelledBackgroundWorkNote(restartCancelledWork);
+      // Canvas routing is ambient context: it must never fail a turn, and it
+      // stays outside `User message:` so only the user's words are attributed.
+      const canvasContext = yield* Effect.tryPromise({
+        try: () => canvasTurnContext(config.stateDir, projection.thread.id),
+        catch: () => "canvas-context-unavailable",
+      }).pipe(Effect.orElseSucceed(() => ""));
       const tokenCap = yield* handoffTokenCapConfig.pipe(
         Effect.orElseSucceed(() => DEFAULT_HANDOFF_TOKEN_CAP),
       );
@@ -1135,8 +1145,11 @@ export const layer: Layer.Layer<
               return handoffBudget({
                 tokenCap,
                 modelContextWindow,
-                // The note is sent with the user text, so it spends the same allowance.
-                userText: restartNote === "" ? userText : `${restartNote}\n\n${userText}`,
+                // Ambient canvas context and the note spend the same allowance.
+                userText:
+                  canvasContext === "" && restartNote === ""
+                    ? userText
+                    : `${[canvasContext, restartNote].filter((part) => part !== "").join("\n\n")}\n\n${userText}`,
                 attachments: message.attachments,
                 providerThread: budgetProviderThread,
                 nativeContextEstimate:
@@ -1177,7 +1190,7 @@ export const layer: Layer.Layer<
           });
           if (!(yield* isCurrentAttemptInStatus("running"))) return;
           const start = compact ? session.compactThread! : session.startTurn;
-          const context = [delivery.context, restartNote]
+          const context = [canvasContext, delivery.context, restartNote]
             .filter((part) => part !== "")
             .join("\n\n");
           // A note continuation has no turn to resume; its text is the prompt.
@@ -1227,6 +1240,7 @@ export const layer: Layer.Layer<
           ),
         );
       const deliverySession =
+        canvasContext === "" &&
         effectiveHandoffs.length === 0 &&
         missedItems.length === 0 &&
         restartNote === "" &&
