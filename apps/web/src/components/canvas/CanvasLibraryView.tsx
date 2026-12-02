@@ -586,16 +586,6 @@ export default function CanvasLibraryView() {
               {t("workspace:canvasTitle")}
             </h1>
             <WorkspaceSurfaceComputerPicker path="/design" />
-            <div className="ms-auto flex items-center gap-2">
-              <Button
-                size="sm"
-                disabled={!connection.supported || connection.disconnected}
-                onClick={() => setDialog({ kind: "work", id: randomUUID() })}
-              >
-                <PlusSignIcon className="size-4" />
-                {t("workspace:canvasNew")}
-              </Button>
-            </div>
           </div>
         </RouteSurfaceHeader>
         {/* 256px cards 24px apart, on the route card's own surface. */}
@@ -647,6 +637,15 @@ export default function CanvasLibraryView() {
                     },
                   ]}
                 />
+                {/* Here, not in the header: the header sits under the window controls. */}
+                <Button
+                  size="sm"
+                  disabled={!connection.supported || connection.disconnected}
+                  onClick={() => setDialog({ kind: "work", id: randomUUID() })}
+                >
+                  <PlusSignIcon className="size-4" />
+                  {t("workspace:canvasNew")}
+                </Button>
               </div>
             </div>
             {section !== "recent" && !searching && (
