@@ -58,5 +58,9 @@ the rain name the keyframes `canvas-agent-pulse` and `canvas-agent-rain`. None w
 `apps/web`. An unset `var()` makes the property invalid: the agent outline fell back to the text colour,
 the rain dots were invisible and still, and every other token was in the same state.
 
-`index.css` now defines `--canvas-agent` (light and dark) and both keyframes. The remaining tokens
-still need values chosen against the theme.
+`index.css` defines `--canvas-agent` (light and dark) and both keyframes, and now every other token the
+editor reads (`--canvas-accent`, `-hover`, `-drop`, `-measure`, `-chip*`, `-backdrop`,
+`-comment-cursor`), plus the `--color-background-button-secondary*` and
+`--color-text-foreground-secondary` names the editor and library were ported with. Everything but
+`--canvas-backdrop` is theme-independent on purpose: it is drawn over the user's frame content.
+`canvasTokens.test.ts` fails when the editor reads a token that nothing defines.
