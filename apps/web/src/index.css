@@ -1852,45 +1852,6 @@ html[data-theme-id="dak-chat"] {
   }
 }
 
-/* The design canvas's own tokens, which the ported editor reads and which were never defined: an
-   unset `var()` voids the whole property, so selection outlines, handles, the page backdrop and
-   every chip rendered with no colour at all.
-
-   The selection, hover, measure and chip colours do not follow the app theme: they are drawn over
-   the user's own frame content, so they stay legible on any fill. The backdrop is the one token
-   that does follow the theme, so it is declared where the theme's `--background` is (on `:root`,
-   which is also where `html[data-theme-id]` and `.dark` apply). */
-:root {
-  /* The user's own selection. Apart from the violet of `--canvas-agent`. */
-  --canvas-accent: #0c8ce9;
-  /* Hover reads as a lighter selection, so it never looks like one. */
-  --canvas-hover: color-mix(in srgb, var(--canvas-accent) 65%, white);
-  /* The insertion line and dot while dragging a layer to a new place. */
-  --canvas-drop: var(--canvas-accent);
-  /* Distances between layers and their labels. */
-  --canvas-measure: #f24822;
-  /* The layer-name label chip. */
-  --canvas-chip: #1e1e1e;
-  --canvas-chip-foreground: #fff;
-  --canvas-chip-muted: rgb(255 255 255 / 0.62);
-  /* The canvas where a page sets no colour: the app's background with a faint tint. Mixed from
-     the foreground, not `--muted`: dark themes' muted is a translucent white, which would leave
-     the backdrop see-through. */
-  --canvas-backdrop: color-mix(in srgb, var(--foreground) 4%, var(--background));
-  /* The comment tool's pointer: a speech bubble whose tail is the hotspot. */
-  --canvas-comment-cursor:
-    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24'%3E%3Cpath d='M3 21V6a3 3 0 0 1 3-3h12a3 3 0 0 1 3 3v8a3 3 0 0 1-3 3H8z' fill='white' stroke='black' stroke-width='1.5' stroke-linejoin='round'/%3E%3C/svg%3E")
-      3 21,
-    crosshair;
-
-  /* Names the design editor and library were ported with from another design system. They are
-     aliases of this app's tokens, so those surfaces (the library cards' hover, the layout
-     alignment grid, the selected comment pin's ring) draw instead of dropping their property. */
-  --color-background-button-secondary: var(--muted);
-  --color-background-button-secondary-hover: color-mix(in srgb, var(--foreground) 8%, transparent);
-  --color-text-foreground-secondary: var(--muted-foreground);
-}
-
 /* Canvas depth. Read by the body's gradient stack below, and overridden per
    appearance so dark themes carry more glow without washing out. */
 :root {

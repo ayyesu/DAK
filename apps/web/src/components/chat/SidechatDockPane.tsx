@@ -1,5 +1,4 @@
 import type { EnvironmentId, ThreadId } from "@dak/contracts";
-import { useTranslation } from "~/i18n";
 import { appAtomRegistry } from "~/rpc/atomRegistry";
 import { primaryEnvironmentIdAtom } from "~/state/primaryEnvironment";
 import ChatView from "../ChatView";
@@ -11,14 +10,7 @@ type SidechatPane = {
   kind?: string;
 };
 
-/**
- * Embeds the DAK chat surface as the canvas dock's side chat.
- *
- * The wrapper is a flex column because `ChatView`'s root sizes itself with `flex-1`; in a plain
- * block it collapsed to its header's height, and the composer (docked `absolute bottom-0` in that
- * root) landed on top of the title row. `embedded` drops the chat's own title bar, which the
- * canvas's panel header already provides.
- */
+/** Embeds the DAK chat surface as the canvas dock's side chat. */
 export function SidechatDockPane({
   pane,
   runtimeMode: _runtimeMode,
@@ -30,25 +22,25 @@ export function SidechatDockPane({
   isFocusedPane?: boolean;
   threadExists?: boolean;
 }) {
-  const { t } = useTranslation();
   const environmentId =
     pane?.environmentId ?? (appAtomRegistry.get(primaryEnvironmentIdAtom) as EnvironmentId | null);
   if (!pane?.threadId) {
-    return <p className="p-4 text-sm text-muted-foreground">{t("workspace:canvasNoSideChat")}</p>;
+    return <p className="p-4 text-sm text-muted-foreground">No side chat selected.</p>;
   }
   if (!threadExists || !environmentId) {
     return (
       <p className="p-4 text-sm text-muted-foreground" role="status">
-        {t("workspace:canvasSideChatLoading")}
+        Loading side chat.
       </p>
     );
   }
   return (
-    <div className="flex h-full min-h-0 flex-col overflow-hidden">
+    <div className="h-full min-h-0 overflow-hidden">
       <ChatView
         environmentId={environmentId}
         threadId={pane.threadId as ThreadId}
         routeKind="server"
+        // The canvas owns the window's title bar; the chat is a panel inside it.
         embedded
       />
     </div>

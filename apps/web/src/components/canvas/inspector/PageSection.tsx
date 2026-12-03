@@ -21,26 +21,16 @@ export function pageColorOf(css: string): string | null {
   return rgba ? toCssColor(rgba).toLowerCase() : null;
 }
 
-/**
- * The theme's canvas colour where the page sets none: the canvas backdrop, as a hex colour.
- * A token that is unset resolves to a transparent probe, which would read as `#00000000` and show
- * as black at 0%; only an opaque result is accepted, then the app background is tried.
- */
+/** The theme's canvas colour where the page sets none: the canvas backdrop, as a hex colour. */
 export function themeCanvasColor(): string {
   if (typeof document === "undefined") return "#f2f2f2";
   // The backdrop is a `color-mix()` of app tokens; a probe resolves it to one colour.
   const probe = document.createElement("div");
+  probe.style.backgroundColor = "var(--canvas-backdrop)";
   document.body.append(probe);
-  try {
-    for (const source of ["var(--canvas-backdrop)", "var(--background)"]) {
-      probe.style.backgroundColor = source;
-      const rgba = resolveCssColor(getComputedStyle(probe).backgroundColor);
-      if (rgba && rgba.a === 1) return toCssColor(rgba).toLowerCase();
-    }
-  } finally {
-    probe.remove();
-  }
-  return "#f2f2f2";
+  const color = pageColorOf(getComputedStyle(probe).backgroundColor);
+  probe.remove();
+  return color ?? "#f2f2f2";
 }
 
 /** The canvas element of this editor, for a live preview of the colour being picked. */

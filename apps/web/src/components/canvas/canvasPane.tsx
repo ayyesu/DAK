@@ -391,7 +391,9 @@ export function CanvasWorkTitle({
       element.current = node;
     },
     "data-canvas-work-title": "",
-    className: cn("min-w-0 truncate", className),
+    // In the desktop title bar a double-click on a drag region maximises the window, so the
+    // title that renames on double-click cuts itself out of it.
+    className: cn("min-w-0 truncate", editable && "[-webkit-app-region:no-drag]", className),
     onDoubleClick: editable ? () => setRenaming(true) : undefined,
   };
   return (

@@ -1060,8 +1060,6 @@
   "canvasChats": "Chats",
   "canvasNewChat": "New chat",
   "canvasNoChats": "No linked chats yet",
-  "canvasNoSideChat": "No chat selected.",
-  "canvasSideChatLoading": "Loading chat…",
   "canvasChatUnavailable": "Could not open a chat for this design. Retry when the computer is connected.",
   "canvasActions": "Actions for {{title}}",
   "canvasAllWorks": "All designs",
