@@ -1,5 +1,5 @@
 import type { CanvasStreamEvent, ThreadId } from "@dak/contracts";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { executionStorage } from "~/lib/hosts/executionStorage";
 import { create } from "zustand";
 
@@ -404,3 +404,72 @@ export function useActiveAgentPages(workId: string): ReadonlySet<string> {
       .map(([key]) => key.slice(prefix.length)),
   );
 }
+
+/** The frame an agent most recently wrote in, on any page of a work. */
+export type CanvasAgentTarget = { pageId: string; frameId: string; threadId: ThreadId };
+
+/**
+ * Where the agent is working in a work right now: the live frame whose activity ends last (the
+ * latest write), across all its pages. Null when nothing is being written.
+ */
+export function latestAgentFrame(
+  state: Pick<ActivityState, "frames">,
+  workId: string,
+  now = Date.now(),
+): CanvasAgentTarget | null {
+  const prefix = `${workId}/`;
+  let latest: (CanvasAgentTarget & { expiresAt: number }) | null = null;
+  for (const [key, page] of Object.entries(state.frames)) {
+    if (!key.startsWith(prefix)) continue;
+    for (const [frameId, entry] of Object.entries(page)) {
+      if (entry.expiresAt <= now || (latest && entry.expiresAt <= latest.expiresAt)) continue;
+      latest = {
+        pageId: key.slice(prefix.length),
+        frameId,
+        threadId: entry.threadId,
+        expiresAt: entry.expiresAt,
+      };
+    }
+  }
+  return latest && { pageId: latest.pageId, frameId: latest.frameId, threadId: latest.threadId };
+}
+
+/** `latestAgentFrame` for rendering; re-evaluates as the activity expires. */
+export function useLatestAgentFrame(workId: string): CanvasAgentTarget | null {
+  const frames = useCanvasActivityStore((state) => state.frames);
+  const [now, setNow] = useState(() => Date.now());
+  const target = useMemo(() => latestAgentFrame({ frames }, workId, now), [frames, now, workId]);
+  const prefix = `${workId}/`;
+  const next = Object.entries(frames)
+    .filter(([key]) => key.startsWith(prefix))
+    .flatMap(([, page]) => Object.values(page).map((entry) => entry.expiresAt))
+    .filter((expiresAt) => expiresAt > now);
+  const soonest = next.length > 0 ? Math.min(...next) : Infinity;
+  useEffect(() => {
+    if (!Number.isFinite(soonest)) return;
+    const timer = setTimeout(() => setNow(Date.now()), Math.max(0, soonest - Date.now()) + 50);
+    return () => clearTimeout(timer);
+  }, [soonest]);
+  return target;
+}
+
+type CanvasFollowState = {
+  /** Works whose camera follows the agent. Off for every work until the user turns it on. */
+  following: Readonly<Record<string, true>>;
+  setFollowing: (workId: string, following: boolean) => void;
+};
+
+/**
+ * "Follow agent": while on for a work, the camera goes to the frame the agent is writing,
+ * switching pages when the agent moves to another one. It lasts for the session and switches
+ * itself off as soon as the user moves the camera (a pan, a zoom).
+ */
+export const useCanvasFollowStore = create<CanvasFollowState>((set) => ({
+  following: {},
+  setFollowing: (workId, following) =>
+    set((state) => {
+      if ((state.following[workId] === true) === following) return state;
+      const { [workId]: _off, ...rest } = state.following;
+      return { following: following ? { ...rest, [workId]: true } : rest };
+    }),
+}));

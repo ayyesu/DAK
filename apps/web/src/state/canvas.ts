@@ -5,7 +5,13 @@ import {
   createEnvironmentRpcSubscriptionAtomFamily,
 } from "@dak/client-runtime/state/runtime";
 
+import * as Stream from "effect/Stream";
+
 import { connectionAtomRuntime } from "../connection/runtime";
+import { appendCanvasEvent, emptyCanvasEventBatch } from "./canvasEvents";
+
+/** Numbers each run of the event stream, so a subscriber can tell a restart from more events. */
+let canvasEventEpoch = 0;
 
 /**
  * Canvas RPC bindings shared by the docked editor and the agent's design tools.
@@ -16,6 +22,10 @@ export const canvasEnvironment = {
     label: "environment-data:canvas:events",
     tag: WS_METHODS.subscribeCanvasEvents,
     idleTtlMs: 5 * 60_000,
+    // The atom keeps only its latest value, so the events accumulate into batches (see
+    // canvasEvents.ts) and no event is lost when two arrive before a subscriber reads.
+    transform: (stream) =>
+      stream.pipe(Stream.scan(() => emptyCanvasEventBatch(++canvasEventEpoch), appendCanvasEvent)),
   }),
   activity: createEnvironmentRpcQueryAtomFamily(connectionAtomRuntime, {
     label: "environment-data:canvas:activity",

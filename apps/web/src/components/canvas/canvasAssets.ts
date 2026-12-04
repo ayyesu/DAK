@@ -6,7 +6,7 @@
 //          useCanvasPreviewContext
 
 import type { CanvasAsset } from "@dak/contracts";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   acquireAssetUrl,
   designFontFamily,
@@ -68,35 +68,78 @@ export async function loadCanvasAssets(
   return settled.flatMap((result) => (result.status === "fulfilled" ? [result.value] : []));
 }
 
-/** Blob URLs for a work's images; the resolver changes once the images have loaded. */
+/** A failed image load is tried again after these delays, then the image renders as absent. */
+const ASSET_RETRY_DELAYS_MS = [1_000, 3_000, 8_000] as const;
+
+/**
+ * Blob URLs for a work's images; the resolver changes as each image arrives, so one slow or
+ * missing image never holds back the rest. A URL stays acquired for as long as its asset is in
+ * the work (not only while the effect that loaded it lives), so a work update that adds an
+ * asset never revokes the URLs the frames are still showing. A failed load is retried.
+ */
 export function useCanvasAssetUrls(workId: string, assets: readonly CanvasAsset[] | undefined) {
   const images = useMemo(
     () => (assets ?? []).filter((asset) => asset.mimeType !== "font/woff2"),
     [assets],
   );
   const [urls, setUrls] = useState<ReadonlyMap<string, string>>(() => new Map());
+  /** The assets whose URL this hook holds, by asset ID. */
+  const held = useRef(new Map<string, CanvasAsset>());
+
   useEffect(() => {
     let active = true;
-    const acquired: CanvasAsset[] = [];
-    void loadCanvasAssets(workId, images).then((ready) => {
-      if (!active) return;
-      const next = new Map<string, string>();
-      for (const asset of ready) {
-        next.set(asset.id, acquireAssetUrl(asset));
-        acquired.push(asset);
-      }
-      // An unchanged set keeps the resolver, so frames are not rewritten for nothing.
-      setUrls((current) =>
-        current.size === next.size && [...next].every(([id, url]) => current.get(id) === url)
-          ? current
-          : next,
+    const timers = new Set<ReturnType<typeof setTimeout>>();
+    const wanted = new Map(images.map((asset) => [asset.id, asset]));
+    // Let go of assets the work no longer has, or whose bytes changed.
+    const dropped = [...held.current].filter(
+      ([id, asset]) => wanted.get(id)?.sha256 !== asset.sha256,
+    );
+    for (const [id, asset] of dropped) {
+      held.current.delete(id);
+      releaseAssetUrl(asset);
+    }
+    if (dropped.length > 0)
+      setUrls((current) => {
+        const next = new Map(current);
+        for (const [id] of dropped) next.delete(id);
+        return next;
+      });
+    const load = (asset: CanvasAsset, attempt: number) => {
+      loadCanvasAsset(workId, asset).then(
+        (ready) => {
+          if (!active || held.current.has(asset.id)) return;
+          held.current.set(asset.id, asset);
+          const url = acquireAssetUrl(ready);
+          setUrls((current) =>
+            current.get(asset.id) === url ? current : new Map(current).set(asset.id, url),
+          );
+        },
+        () => {
+          const delay = ASSET_RETRY_DELAYS_MS[attempt];
+          if (!active || delay === undefined) return;
+          const timer = setTimeout(() => {
+            timers.delete(timer);
+            load(asset, attempt + 1);
+          }, delay);
+          timers.add(timer);
+        },
       );
-    });
+    };
+    for (const asset of wanted.values()) if (!held.current.has(asset.id)) load(asset, 0);
     return () => {
       active = false;
-      acquired.forEach(releaseAssetUrl);
+      for (const timer of timers) clearTimeout(timer);
     };
   }, [images, workId]);
+
+  // The URLs are released only when the hook goes away.
+  useEffect(
+    () => () => {
+      for (const asset of held.current.values()) releaseAssetUrl(asset);
+      held.current.clear();
+    },
+    [],
+  );
   return useMemo(() => (id: string) => urls.get(id) ?? null, [urls]);
 }
 

@@ -41,6 +41,7 @@ import { AsyncResult } from "effect/reactivity";
 import { connectionAtomRuntime } from "./connection/runtime";
 import { appAtomRegistry } from "./rpc/atomRegistry";
 import { canvasEnvironment } from "./state/canvas";
+import { takeNewCanvasEvents, type CanvasEventCursor } from "./state/canvasEvents";
 
 let currentEnvironmentId: EnvironmentId | null = null;
 
@@ -167,13 +168,26 @@ const api = {
     onEvent: (listener: (event: CanvasStreamEvent) => void) => {
       const environmentId = requireEnvironment();
       const atom = canvasEnvironment.events({ environmentId, input: {} });
-      let last: unknown;
-      const unsubscribe = appAtomRegistry.subscribe(atom, (result) => {
-        if (!AsyncResult.isSuccess(result)) return;
-        if (Object.is(result.value, last)) return;
-        last = result.value;
-        listener(result.value as CanvasStreamEvent);
-      });
+      // The atom holds the latest batch of events; the cursor turns it into the events this
+      // listener has not seen, so two events that arrive together are both delivered.
+      let cursor: CanvasEventCursor = { epoch: -1, seq: 0 };
+      let replaying = true;
+      const unsubscribe = appAtomRegistry.subscribe(
+        atom,
+        (result) => {
+          if (!AsyncResult.isSuccess(result)) return;
+          // A stream kept from an earlier subscriber already delivered what it holds.
+          if (replaying) {
+            cursor = { epoch: result.value.epoch, seq: result.value.seq };
+            return;
+          }
+          const taken = takeNewCanvasEvents(result.value, cursor);
+          cursor = taken.cursor;
+          for (const event of taken.events) listener(event);
+        },
+        { immediate: true },
+      );
+      replaying = false;
       appAtomRegistry.mount(atom);
       return () => {
         unsubscribe();

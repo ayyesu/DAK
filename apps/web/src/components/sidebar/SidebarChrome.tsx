@@ -3,20 +3,9 @@ import type { ReactNode } from "react";
 import { memo, useCallback } from "react";
 import { useLocation, useNavigate } from "@tanstack/react-router";
 
-import { connectionStatusText } from "@dak/client-runtime/connection";
-
 import { useEnvironmentIdentificationMode } from "../../hooks/useSettings";
 import { cn } from "../../lib/utils";
-import {
-  useEnvironments,
-  usePrimaryEnvironment,
-  usePullRequestsSupported,
-} from "../../state/environments";
-import {
-  ConnectionStatusDot,
-  connectionPhaseDotClassName,
-  connectionPhasePingClassName,
-} from "../ConnectionStatusDot";
+import { usePullRequestsSupported } from "../../state/environments";
 import {
   resolveEnvironmentIdentificationPillLabel,
   useEnvironmentStageLabel,
@@ -33,7 +22,6 @@ import {
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { readPullRequestListPreferences } from "../pullRequest/pullRequestListPreferences";
 import { isSidebarUtilityPage, useNavigateToMainApp } from "./mainAppLocation";
-import { resolveSidebarConnectionMode } from "./SidebarChrome.logic";
 import { SidebarThreadUndoNotice } from "./SidebarThreadUndoNotice";
 import { SidebarProviderUpdatePill } from "./SidebarProviderUpdatePill";
 import { SidebarUpdatePill } from "./SidebarUpdatePill";
@@ -178,46 +166,15 @@ export const SidebarUtilityMenu = memo(function SidebarUtilityMenu() {
   );
 });
 
-/** The footer reports the primary environment — the backend serving this
-    client — as a status dot and its connection mode. The machine name is left
-    out so the status and the utility icons stay on one tidy row. A hosted
-    client can connect to remotes only, so it falls back to the first catalogued
-    environment rather than showing nothing. */
-function useFooterEnvironment() {
-  const primary = usePrimaryEnvironment();
-  const { environments } = useEnvironments();
-  return primary ?? environments[0] ?? null;
-}
-
-const SidebarEnvironmentStatus = memo(function SidebarEnvironmentStatus() {
-  const environment = useFooterEnvironment();
-  if (environment === null) return null;
-  const phase = environment.connection.phase;
-  return (
-    <div className="flex min-w-0 items-center gap-1.5 text-xs text-sidebar-muted-foreground">
-      <ConnectionStatusDot
-        dotClassName={connectionPhaseDotClassName(phase)}
-        pingClassName={connectionPhasePingClassName(phase)}
-        tooltipText={connectionStatusText(environment.connection)}
-      />
-      <span className="shrink-0">{resolveSidebarConnectionMode(environment.entry.target)}</span>
-    </div>
-  );
-});
-
 export const SidebarChromeFooter = memo(function SidebarChromeFooter() {
   return (
     <SidebarFooter>
       <SidebarThreadUndoNotice />
       <SidebarProviderUpdatePill />
       <SidebarUpdateArchitectureWarning />
-      {/* Status on the left, utilities pushed right. Every utility entry point
-          (Settings, Design, Pull Requests, Usage, update) stays. */}
-      <div className="flex min-w-0 items-center gap-2">
-        <SidebarEnvironmentStatus />
-        <div className="ml-auto flex shrink-0 items-center">
-          <SidebarUtilityMenu />
-        </div>
+      {/* Every utility entry point (Settings, Design, Pull Requests, Usage, update) stays. */}
+      <div className="flex min-w-0 items-center justify-end">
+        <SidebarUtilityMenu />
       </div>
     </SidebarFooter>
   );

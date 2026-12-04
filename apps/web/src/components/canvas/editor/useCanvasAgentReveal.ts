@@ -3,14 +3,15 @@
 //          that is mostly out of view (under a quarter of it on the canvas: a new frame placed
 //          off to the side, or only a sliver of it at an edge), the camera
 //          brings it into view with the frames already in view as context, through the
-//          animated camera. Never while the user is busy with the canvas, and at most once per
-//          agent turn and frame.
+//          animated camera. Never while the user is busy with the canvas (it waits for them to
+//          stop), and at most once per agent turn and frame. While the camera follows the agent
+//          (useCanvasAgentFollow) it leaves the camera to that.
 // Layer: Canvas editor camera
-// Exports: useCanvasAgentReveal, mostlyOutOfView, CANVAS_REVEAL_IDLE_MS
+// Exports: useCanvasAgentReveal, mostlyOutOfView, visibleShare, CANVAS_REVEAL_IDLE_MS
 
 import type { DesignFrame, DesignViewport } from "@dak/contracts";
 import { useEffect, useLayoutEffect, useRef, type RefObject } from "react";
-import { canvasActivityKey, useCanvasActivityStore } from "../canvasStores";
+import { canvasActivityKey, useCanvasActivityStore, useCanvasFollowStore } from "../canvasStores";
 import { INSPECTOR_ROOT_ATTRIBUTE } from "./canvasTextSession";
 import type { useCanvasCameraCommands } from "./useCanvasCamera";
 
@@ -27,7 +28,7 @@ type Rect = Pick<DesignFrame, "x" | "y" | "width" | "height">;
  * The share of a frame's area inside the canvas element (the visible canvas: the side panels
  * and the inspector are its neighbours, not on top of it).
  */
-const visibleShare = (rect: Rect, view: DesignViewport, width: number, height: number) => {
+export const visibleShare = (rect: Rect, view: DesignViewport, width: number, height: number) => {
   const left = view.x + rect.x * view.zoom;
   const top = view.y + rect.y * view.zoom;
   const right = left + rect.width * view.zoom;
@@ -106,6 +107,7 @@ export function useCanvasAgentReveal({
   const handled = useRef(new Set<string>());
   const lastInput = useRef(0);
   const checkNow = useRef<() => void>(() => {});
+  const retry = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
 
   // Any press, key or wheel on the canvas counts as the user being at work.
   useEffect(() => {
@@ -126,6 +128,7 @@ export function useCanvasAgentReveal({
   useEffect(() => {
     handled.current.clear();
     const check = () => {
+      clearTimeout(retry.current);
       const element = root.current;
       const current = latest.current;
       if (!element) return;
@@ -136,25 +139,35 @@ export function useCanvasAgentReveal({
       const threads = new Set(live.map(([, entry]) => entry.threadId as string));
       for (const pair of handled.current)
         if (!threads.has(pair.slice(0, pair.indexOf("\n")))) handled.current.delete(pair);
+      const following = useCanvasFollowStore.getState().following[workId] === true;
+      let waitForUser = false;
       for (const [frameId, entry] of live) {
         const pair = `${entry.threadId}\n${frameId}`;
         if (handled.current.has(pair)) continue;
         const frame = current.frames.find((item) => item.id === frameId);
         // The activity can arrive before the new frame does; look again when it lands.
         if (!frame) continue;
-        handled.current.add(pair);
         const width = element.clientWidth;
         const height = element.clientHeight;
         const view = camera.get();
+        // The camera is not placed yet (its first fit comes first): look again when it is.
         if (!current.cameraPlaced || width < 40 || height < 40) continue;
-        // Mostly in view already (a quarter or more of it): leave the camera alone.
-        if (!mostlyOutOfView([frame], view, width, height)) continue;
+        // Mostly in view already (a quarter or more of it), or the camera follows the agent
+        // and moves itself: nothing to reveal for this frame in this turn.
+        if (following || !mostlyOutOfView([frame], view, width, height)) {
+          handled.current.add(pair);
+          continue;
+        }
+        // The user is at work: the frame stays unhandled and is revealed once they stop.
         if (
           current.busy() ||
           editingAField(element) ||
           performance.now() - lastInput.current < CANVAS_REVEAL_IDLE_MS
-        )
+        ) {
+          waitForUser = true;
           continue;
+        }
+        handled.current.add(pair);
         // The frames in view stay in view as context, unless that would zoom far out.
         const context = current.frames.filter(
           (item) => item.id !== frameId && onScreen(item, view, width, height),
@@ -170,15 +183,21 @@ export function useCanvasAgentReveal({
           { maxZoom: view.zoom },
         );
       }
+      if (waitForUser) retry.current = setTimeout(check, CANVAS_REVEAL_IDLE_MS);
     };
     checkNow.current = check;
     check();
-    return useCanvasActivityStore.subscribe(check);
+    const unsubscribe = useCanvasActivityStore.subscribe(check);
+    return () => {
+      unsubscribe();
+      clearTimeout(retry.current);
+    };
     // `frames` is read through `latest`; a new frame re-runs the check below.
-  }, [camera, key, root]);
+  }, [camera, key, root, workId]);
 
-  // The frame an agent is writing can land after its activity: check once it does.
-  useEffect(() => checkNow.current(), [frames.length]);
+  // The frame an agent is writing can land after its activity, and the camera can be placed
+  // after it: check again once either happens.
+  useEffect(() => checkNow.current(), [frames.length, cameraPlaced]);
 }
 
 function spanOf(rects: readonly Rect[], axis: "x" | "y", size: "width" | "height") {
