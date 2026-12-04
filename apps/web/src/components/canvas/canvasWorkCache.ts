@@ -122,12 +122,29 @@ export function applyCanvasFrameDelta(
   };
 }
 
-function refetchWork(client: QueryClient, workId: string, sync: WorkSync) {
+/** A failed refetch is tried again after these delays, then left to the next event. */
+const REFETCH_RETRY_DELAYS_MS = [500, 2_000, 6_000] as const;
+
+/**
+ * Loads the work again. The fetch replaces one already running (that one may predate the
+ * event) and goes through `keepNewestWork`, so a slow response never rolls the work back.
+ * While it runs, or waits to retry, events queue and replay after it; if every attempt fails
+ * the cached work stays as it was and the next event that cannot be applied refetches again.
+ */
+function refetchWork(client: QueryClient, workId: string, sync: WorkSync, attempt = 0) {
   sync.refetching = true;
   void client
-    .invalidateQueries({ queryKey: canvasWorkQueryKey(workId), exact: true })
-    .catch(() => {})
-    .finally(() => {
+    .fetchQuery({ ...canvasWorkQueryOptions(workId), force: true })
+    .then(
+      () => true,
+      () => false,
+    )
+    .then((loaded) => {
+      const delay = REFETCH_RETRY_DELAYS_MS[attempt];
+      if (!loaded && delay !== undefined) {
+        setTimeout(() => refetchWork(client, workId, sync, attempt + 1), delay);
+        return;
+      }
       sync.refetching = false;
       drain(client, workId, sync);
     });

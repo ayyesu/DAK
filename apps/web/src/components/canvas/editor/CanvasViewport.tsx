@@ -19,6 +19,7 @@ import {
 import { useCanvasAssetUrls } from "../canvasAssets";
 import { CanvasAgentReveals } from "./CanvasAgentActivity";
 import { CanvasAgentCursors } from "./CanvasAgentCursors";
+import { CanvasAgentFollowPill } from "./CanvasAgentFollowPill";
 import { CanvasCommentLayer } from "./CanvasComments";
 import { useCanvasEditor } from "./CanvasEditorContext";
 import { CANVAS_FRAME_LABEL_HEIGHT, CanvasFrameView } from "./CanvasFrameView";
@@ -58,6 +59,7 @@ import {
   type CanvasFrameDrafts,
   type CanvasPendingComment,
 } from "./useCanvasGestures";
+import { useCanvasAgentFollow } from "./useCanvasAgentFollow";
 import { mostlyOutOfView, useCanvasAgentReveal } from "./useCanvasAgentReveal";
 import { isCanvasTextEditChord, useCanvasTextEditing } from "./useCanvasTextEditing";
 
@@ -469,6 +471,17 @@ export function CanvasViewport({
     commands: zoom,
     busy: () => gestureRef.current.active() || claim.current.editing || pendingRef.current !== null,
   });
+  // Follow agent: the camera goes where the agent writes, across pages, until the user moves it.
+  useCanvasAgentFollow({
+    root,
+    workId: work.id,
+    pageId: page.id,
+    frames,
+    cameraPlaced: editor.cameraPlaced,
+    camera,
+    commands: zoom,
+    selectPage: editor.selectPage,
+  });
   // An undo or redo shows what it changed: once its page shows, the camera brings it into view
   // when less than a quarter of it is on the canvas (the agent reveal's rule), never zooming in.
   const revealRequest = useCanvasEditorStore((state) => state.revealRequest);
@@ -797,6 +810,7 @@ export function CanvasViewport({
         className="pointer-events-none absolute inset-0"
         aria-hidden
       />
+      {uiHidden ? null : <CanvasAgentFollowPill work={work} pageId={page.id} />}
       {uiHidden ? null : toolbar ? (
         <CanvasFloatingToolbar
           viewportElement={viewportElement}
