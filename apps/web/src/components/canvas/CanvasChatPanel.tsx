@@ -16,7 +16,7 @@ import {
 } from "~/lib/canvasComposerShim";
 import { canvasThreadRef } from "~/lib/canvasThreadRef";
 import { createDraftThread } from "~/lib/draftThreadCreate";
-import { ChevronDownIcon, PlusSignIcon } from "~/lib/icons";
+import { ChevronDownIcon, PlusSignIcon, Tick02Icon } from "~/lib/icons";
 import { ensureNativeApi } from "~/nativeApi";
 import { useRightPanelStore } from "~/rightPanelStore";
 import { useStore } from "~/store";
@@ -183,11 +183,19 @@ export function CanvasChatPanel({
           </MenuTrigger>
           <ComposerPickerMenuPopup align="start">
             {linked.length === 0 && <MenuItem disabled>{t("workspace:canvasNoChats")}</MenuItem>}
-            {linked.map((chat) => (
-              <MenuItem key={chat.threadId} onClick={() => selectChat(chat.threadId)}>
-                {title(chat.threadId)}
-              </MenuItem>
-            ))}
+            {linked.map((chat) => {
+              const isActive = chat.threadId === activeThread;
+              return (
+                <MenuItem key={chat.threadId} onClick={() => selectChat(chat.threadId)}>
+                  <span className="flex min-w-0 items-center gap-2">
+                    <span className="truncate">{title(chat.threadId)}</span>
+                    {isActive ? (
+                      <Tick02Icon className="size-3.5 shrink-0 text-muted-foreground" />
+                    ) : null}
+                  </span>
+                </MenuItem>
+              );
+            })}
           </ComposerPickerMenuPopup>
         </Menu>
         <IconButton
@@ -219,8 +227,10 @@ export function CanvasChatPanel({
           />
         </div>
       ) : (
+        // Distinguish "waiting for the thread list" from "linking this chat to the page": a
+        // stuck bind should read as a linking problem, not as an endless load spinner.
         <p className="p-4 text-ui-sm text-muted-foreground" role="status">
-          {t("workspace:designLoading")}
+          {pane ? t("workspace:canvasChatLinking") : t("workspace:designLoading")}
         </p>
       )}
     </div>
