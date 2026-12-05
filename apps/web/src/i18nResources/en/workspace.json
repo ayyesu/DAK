@@ -1702,5 +1702,17 @@
   "childThreadsDoneCount_other": "+{{count}} done",
   "introducingDAKForIphone": "Introducing DAK for iPhone",
   "iosBetaAnnouncementDescription": "Follow and steer your agents from your phone whenever your computer is awake. Now in beta.",
-  "joinTheBeta": "Join the beta"
+  "joinTheBeta": "Join the beta",
+  "canvasDeleteTitle": "Delete “{{title}}”?",
+  "canvasDeleteDescription_one": "This permanently deletes the design and its page. This can’t be undone.",
+  "canvasDeleteDescription_other": "This permanently deletes the design and its {{count}} pages. This can’t be undone.",
+  "canvasDeleteAgentWorking": "An agent is editing this design right now. Its changes will be lost.",
+  "canvasDeleteArchiveHint": "To keep it recoverable, archive it instead.",
+  "canvasDeleteConfirm": "Delete design",
+  "canvasDeleteCancel": "Cancel",
+  "canvasDeletedToast": "Deleted “{{title}}”",
+  "canvasDeleteFailed": "Could not delete “{{title}}”",
+  "designDeleted": "This design was deleted.",
+  "canvasAgentsEditing_one": "An agent is editing",
+  "canvasAgentsEditing_other": "{{count}} agents are editing"
 }

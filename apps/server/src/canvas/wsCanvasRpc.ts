@@ -114,6 +114,8 @@ export function makeCanvasRpcHandlers(deps: CanvasRpcHandlerDeps) {
       canvasRpc(() => canvasLibrary.createFolder(input)),
     [WS_METHODS.canvasUpdate]: (input: Parameters<CanvasLibraryStore["update"]>[0]) =>
       withDesignProject(input.projectId, () => canvasLibrary.update(input)),
+    [WS_METHODS.canvasDelete]: (input: Parameters<CanvasLibraryStore["delete"]>[0]) =>
+      canvasRpc(() => canvasLibrary.delete(input)),
     [WS_METHODS.canvasDuplicate]: (input: Parameters<CanvasLibraryStore["duplicate"]>[0]) =>
       canvasRpc(() => canvasLibrary.duplicate(input)),
     [WS_METHODS.canvasChangePages]: (input: Parameters<CanvasLibraryStore["changePages"]>[0]) =>

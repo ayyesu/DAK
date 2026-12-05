@@ -109,7 +109,7 @@ export default function CanvasDockPane({
   const inspectorLabel = t(
     inspectorOpen ? "workspace:canvasHideInspector" : "workspace:canvasShowInspector",
   );
-  const { connection, query } = useCanvasWork(workId);
+  const { connection, query, deleted } = useCanvasWork(workId);
   const work: CanvasWork | undefined = query.data;
   const page = work?.pages.find((item) => item.id === pageId) ?? work?.pages[0];
   const readOnly = work?.readOnly === true || (work !== undefined && work.archivedAt !== null);
@@ -147,6 +147,7 @@ export default function CanvasDockPane({
           <CanvasStatus
             connection={connection}
             error={query.isError && !query.isFetching}
+            deleted={deleted}
             onRetry={() => void reload()}
           />
         </>

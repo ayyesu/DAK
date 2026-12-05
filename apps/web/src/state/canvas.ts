@@ -69,6 +69,10 @@ export const canvasEnvironment = {
     label: "environment-data:canvas:update",
     tag: WS_METHODS.canvasUpdate,
   }),
+  delete: createEnvironmentRpcCommand(connectionAtomRuntime, {
+    label: "environment-data:canvas:delete",
+    tag: WS_METHODS.canvasDelete,
+  }),
   duplicate: createEnvironmentRpcCommand(connectionAtomRuntime, {
     label: "environment-data:canvas:duplicate",
     tag: WS_METHODS.canvasDuplicate,

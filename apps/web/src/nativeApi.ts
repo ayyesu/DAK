@@ -25,6 +25,7 @@ import {
   type CanvasPageChangeInput,
   type CanvasPageLayoutInput,
   type CanvasResource,
+  type CanvasDeleteInput,
   type CanvasResourceUpdateInput,
   type CanvasRestoreFramesInput,
   type CanvasRestoreTurnInput,
@@ -48,6 +49,32 @@ let currentEnvironmentId: EnvironmentId | null = null;
 /** Binds the imperative canvas bridge to the environment hosting the open editor. */
 export function setCanvasNativeApiEnvironment(environmentId: EnvironmentId): void {
   currentEnvironmentId = environmentId;
+  rememberCanvasEnvironment(environmentId);
+}
+
+let canvasEnvironments: readonly EnvironmentId[] = [];
+const canvasEnvironmentListeners = new Set<() => void>();
+
+/** Every environment a canvas has been bound to, so the app listens to each of them. */
+function rememberCanvasEnvironment(environmentId: EnvironmentId): void {
+  if (canvasEnvironments.includes(environmentId)) return;
+  canvasEnvironments = [...canvasEnvironments, environmentId];
+  // Called while a component renders: tell subscribers after it, not during it.
+  queueMicrotask(() => {
+    for (const listener of canvasEnvironmentListeners) listener();
+  });
+}
+
+/** The environment canvas calls go to (the last one a canvas bound), or null before any. */
+export const getCanvasNativeApiEnvironment = (): EnvironmentId | null => currentEnvironmentId;
+
+export const getCanvasEnvironments = (): readonly EnvironmentId[] => canvasEnvironments;
+
+export function subscribeCanvasEnvironments(listener: () => void): () => void {
+  canvasEnvironmentListeners.add(listener);
+  return () => {
+    canvasEnvironmentListeners.delete(listener);
+  };
 }
 
 function requireEnvironment(): EnvironmentId {
@@ -64,8 +91,9 @@ const commands = {
   getAsset: command("get-asset", WS_METHODS.canvasGetAsset),
   copyAssets: command("copy-assets", WS_METHODS.canvasCopyAssets),
   create: command("create", WS_METHODS.canvasCreate),
-  createFolder: command("create-folder", WS_METHODS.canvasCreate),
+  createFolder: command("create-folder", WS_METHODS.canvasCreateFolder),
   update: command("update", WS_METHODS.canvasUpdate),
+  delete: command("delete", WS_METHODS.canvasDelete),
   duplicate: command("duplicate", WS_METHODS.canvasDuplicate),
   changePages: command("change-pages", WS_METHODS.canvasChangePages),
   bindChat: command("bind-chat", WS_METHODS.canvasBindChat),
@@ -165,8 +193,10 @@ function showContextMenu<T extends string>(
 
 const api = {
   canvas: {
-    onEvent: (listener: (event: CanvasStreamEvent) => void) => {
-      const environmentId = requireEnvironment();
+    onEvent: (
+      listener: (event: CanvasStreamEvent) => void,
+      environmentId: EnvironmentId = requireEnvironment(),
+    ) => {
       const atom = canvasEnvironment.events({ environmentId, input: {} });
       // The atom holds the latest batch of events; the cursor turns it into the events this
       // listener has not seen, so two events that arrive together are both delivered.
@@ -206,6 +236,7 @@ const api = {
       invoke<CanvasCreateInput, CanvasFolder>(commands.createFolder, input),
     update: (input: CanvasResourceUpdateInput) =>
       invoke<CanvasResourceUpdateInput, CanvasResource>(commands.update, input),
+    delete: (input: CanvasDeleteInput) => invoke<CanvasDeleteInput, void>(commands.delete, input),
     duplicate: (input: CanvasDuplicateInput) =>
       invoke<CanvasDuplicateInput, CanvasWork>(commands.duplicate, input),
     changePages: (input: CanvasPageChangeInput) =>

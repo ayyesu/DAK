@@ -13,6 +13,7 @@ import {
   CanvasStreamEvent,
   CanvasBindChatInput,
   CanvasCreateInput,
+  CanvasDeleteInput,
   CanvasDuplicateInput,
   CanvasFolder,
   CanvasListInput,
@@ -460,6 +461,7 @@ export const WS_METHODS = {
   canvasCreate: "canvas.create",
   canvasCreateFolder: "canvas.createFolder",
   canvasUpdate: "canvas.update",
+  canvasDelete: "canvas.delete",
   canvasDuplicate: "canvas.duplicate",
   canvasChangePages: "canvas.changePages",
   canvasBindChat: "canvas.bindChat",
@@ -2063,6 +2065,11 @@ const WsCanvasUpdateRpc = Rpc.make(WS_METHODS.canvasUpdate, {
   success: CanvasResource,
   error: Schema.Union([CanvasRpcError, EnvironmentAuthorizationError]),
 });
+const WsCanvasDeleteRpc = Rpc.make(WS_METHODS.canvasDelete, {
+  payload: CanvasDeleteInput,
+  success: Schema.Void,
+  error: Schema.Union([CanvasRpcError, EnvironmentAuthorizationError]),
+});
 const WsCanvasDuplicateRpc = Rpc.make(WS_METHODS.canvasDuplicate, {
   payload: CanvasDuplicateInput,
   success: CanvasWork,
@@ -2278,6 +2285,7 @@ export const WsRpcGroup = RpcGroup.make(
   WsCanvasCreateRpc,
   WsCanvasCreateFolderRpc,
   WsCanvasUpdateRpc,
+  WsCanvasDeleteRpc,
   WsCanvasDuplicateRpc,
   WsCanvasChangePagesRpc,
   WsCanvasBindChatRpc,

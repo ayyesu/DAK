@@ -161,6 +161,7 @@ const RPC_AGGREGATES = {
   [WS_METHODS.canvasCreate]: "preview",
   [WS_METHODS.canvasCreateFolder]: "preview",
   [WS_METHODS.canvasUpdate]: "preview",
+  [WS_METHODS.canvasDelete]: "preview",
   [WS_METHODS.canvasDuplicate]: "preview",
   [WS_METHODS.canvasChangePages]: "preview",
   [WS_METHODS.canvasBindChat]: "preview",

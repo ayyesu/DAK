@@ -4,7 +4,7 @@
 //          the work, and while following, so following can always be switched off here.
 // Layer: Canvas editor UI
 
-import type { CanvasWork } from "@dak/contracts";
+import type { CanvasWork, ThreadId } from "@dak/contracts";
 import { useTranslation } from "~/i18n";
 import { cn } from "~/lib/utils";
 import {
@@ -12,24 +12,34 @@ import {
   COMPOSER_PICKER_RADIUS_CLASS_NAME,
 } from "../../chat/composerPickerStyles";
 import { Toggle } from "../../ui/toggle";
-import { useCanvasFollowStore, useLatestAgentFrame } from "../canvasStores";
+import { useAgentActivity, useCanvasFollowStore } from "../canvasStores";
 
-export function CanvasAgentFollowPill({ work, pageId }: { work: CanvasWork; pageId: string }) {
+export function CanvasAgentFollowPill({
+  work,
+  pageId,
+  preferThreadId = null,
+}: {
+  work: CanvasWork;
+  pageId: string;
+  preferThreadId?: ThreadId | null;
+}) {
   const { t } = useTranslation();
-  const target = useLatestAgentFrame(work.id);
+  const { target, agents } = useAgentActivity(work.id, preferThreadId);
   const following = useCanvasFollowStore((state) => state.following[work.id] === true);
-  const setFollowing = useCanvasFollowStore((state) => state.setFollowing);
+  const chooseFollowing = useCanvasFollowStore((state) => state.chooseFollowing);
   if (!target && !following) return null;
 
   const page = target && work.pages.find((item) => item.id === target.pageId);
   const frame = page?.frames.find((item) => item.id === target?.frameId);
   const label = !target
     ? t("workspace:canvasAgentFollowWaiting")
-    : !frame || !page
-      ? t("workspace:canvasAgentWorkingWork")
-      : page.id === pageId
-        ? t("workspace:canvasAgentEditingFrame", { frame: frame.title })
-        : t("workspace:canvasAgentEditingFrameOnPage", { frame: frame.title, page: page.title });
+    : agents > 1
+      ? t("workspace:canvasAgentsEditing", { count: agents })
+      : !frame || !page
+        ? t("workspace:canvasAgentWorkingWork")
+        : page.id === pageId
+          ? t("workspace:canvasAgentEditingFrame", { frame: frame.title })
+          : t("workspace:canvasAgentEditingFrameOnPage", { frame: frame.title, page: page.title });
   return (
     <div className="pointer-events-none absolute inset-x-2 top-3 z-20 flex justify-center">
       <div
@@ -46,7 +56,7 @@ export function CanvasAgentFollowPill({ work, pageId }: { work: CanvasWork; page
           variant="outline"
           size="xs"
           pressed={following}
-          onPressedChange={(next) => setFollowing(work.id, next)}
+          onPressedChange={(next) => chooseFollowing(work.id, next)}
           aria-label={t("workspace:canvasAgentFollowLabel")}
         >
           {t("workspace:canvasAgentFollow")}

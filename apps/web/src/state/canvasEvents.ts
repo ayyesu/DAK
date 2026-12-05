@@ -52,8 +52,11 @@ export function takeNewCanvasEvents(
   const sameRun = batch.epoch === cursor.epoch;
   if (sameRun && batch.seq === cursor.seq) return { events: [], cursor };
   const from = sameRun ? cursor.seq : 0;
+  const events = batch.recent.filter((item) => item.seq > from).map((item) => item.event);
+  // More arrived than the batch remembers: what the lost ones touched is unknown, so refresh all.
+  const lost = batch.recent.length > 0 && batch.recent[0]!.seq > from + 1;
   return {
-    events: batch.recent.filter((item) => item.seq > from).map((item) => item.event),
+    events: lost ? [{ type: "changed" }, ...events] : events,
     cursor: { epoch: batch.epoch, seq: batch.seq },
   };
 }
