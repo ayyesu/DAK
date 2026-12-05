@@ -173,6 +173,11 @@ const contribute = [
           </div>
         </div>
 
+        <p class="agent-note" data-in style="--d:270ms" aria-live="polite">
+          <span class="agent-note-dot" aria-hidden="true"></span>
+          <span id="agent-note-text">Agent at work: one window for every provider.</span>
+        </p>
+
         <div class="shot-wrap" data-in style="--d:300ms">
           <figure class="shot" id="hero-shot">
             <Image
@@ -433,6 +438,18 @@ const contribute = [
         </div>
       </section>
 
+
+    <aside class="agent-rail" aria-label="Page sections, as an agent checklist">
+      <ol>
+          <li><a href="#overview" data-rail-target="overview"><span class="rail-check" aria-hidden="true">✓</span><span class="rail-num">01</span><span class="rail-label">Overview</span><span class="rail-dot" aria-hidden="true"></span></a></li>
+          <li><a href="#features" data-rail-target="features"><span class="rail-check" aria-hidden="true">✓</span><span class="rail-num">02</span><span class="rail-label">Features</span><span class="rail-dot" aria-hidden="true"></span></a></li>
+          <li><a href="#surfaces" data-rail-target="surfaces"><span class="rail-check" aria-hidden="true">✓</span><span class="rail-num">03</span><span class="rail-label">Surfaces</span><span class="rail-dot" aria-hidden="true"></span></a></li>
+          <li><a href="#providers" data-rail-target="providers"><span class="rail-check" aria-hidden="true">✓</span><span class="rail-num">04</span><span class="rail-label">Providers</span><span class="rail-dot" aria-hidden="true"></span></a></li>
+          <li><a href="#install" data-rail-target="install"><span class="rail-check" aria-hidden="true">✓</span><span class="rail-num">05</span><span class="rail-label">Install</span><span class="rail-dot" aria-hidden="true"></span></a></li>
+          <li><a href="#download" data-rail-target="download"><span class="rail-check" aria-hidden="true">✓</span><span class="rail-num">06</span><span class="rail-label">Download</span><span class="rail-dot" aria-hidden="true"></span></a></li>
+      </ol>
+    </aside>
+
       <footer class="foot">
         <span>&copy; {new Date().getFullYear()} DAK</span>
         <span class="foot-links">
@@ -618,6 +635,62 @@ const contribute = [
     );
   }
 
+  // The agent rail: sections check off as the reader passes them, and the
+  // narration line names the step the agent would be on. Real scroll position
+  // only; nothing loops or pretends to be live.
+  const NOTE_BY_SECTION: Readonly<Record<string, string>> = {
+    overview: "Agent at work: one window for every provider.",
+    features: "Checkpoint saved. Review the diff, keep it or roll back.",
+    surfaces: "Your agents keep running while you are away.",
+    providers: "Connected: Codex, Claude Code, Cursor, Grok, OpenCode, Antigravity.",
+    install: "Three steps: download, connect a provider, start a thread.",
+    download: "Free builds for macOS, Windows, and Linux.",
+  };
+  const railLinks = Array.from(
+    document.querySelectorAll<HTMLAnchorElement>("[data-rail-target]"),
+  );
+  const noteText = document.getElementById("agent-note-text");
+  if (railLinks.length > 0 && "IntersectionObserver" in window) {
+    const ids = railLinks.map((link) => link.dataset.railTarget ?? "");
+    const spy = new IntersectionObserver(
+      (entries) => {
+        for (const entry of entries) {
+          if (!entry.isIntersecting) continue;
+          const at = ids.indexOf(entry.target.id);
+          if (at < 0) continue;
+          railLinks.forEach((link, i) => {
+            link.classList.toggle("is-current", i === at);
+            link.classList.toggle("is-done", i < at);
+          });
+          if (noteText) noteText.textContent = NOTE_BY_SECTION[entry.target.id] ?? noteText.textContent;
+        }
+      },
+      { rootMargin: "-40% 0px -50% 0px" },
+    );
+    ids.forEach((id) => {
+      const section = document.getElementById(id);
+      if (section) spy.observe(section);
+    });
+  }
+
+  // Drifting portrait depth: the shared background moves slower than the page.
+  const bgPortraitImg = document.querySelector<HTMLElement>(".bg-portrait img");
+  if (bgPortraitImg && !window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+    let bgTicking = false;
+    window.addEventListener(
+      "scroll",
+      () => {
+        if (bgTicking) return;
+        bgTicking = true;
+        requestAnimationFrame(() => {
+          bgTicking = false;
+          bgPortraitImg.style.transform = `translateY(${window.scrollY * 0.12}px) scale(1.12)`;
+        });
+      },
+      { passive: true },
+    );
+  }
+
   // The hero shot tilts gently toward the pointer, like a window on a desk.
   const shot = document.getElementById("hero-shot");
   const shotWrap = shot?.parentElement;
@@ -651,8 +724,8 @@ const contribute = [
     --ink: #f2f5fa;
     --ink-2: #aeb8c6;
     --ink-3: #7d8899;
-    --blue: #5b9dff;
-    --blue-deep: #2f6fe0;
+    --blue: #ffffff;
+    --blue-deep: #d4d4d4;
     --ctl-r: 7px;
     --ui: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
     background: var(--desk);
@@ -669,9 +742,9 @@ const contribute = [
     inset: 0;
     pointer-events: none;
     background:
-      radial-gradient(1100px 640px at 18% -10%, rgb(37 99 235 / 26%), transparent 65%),
-      radial-gradient(900px 560px at 84% 4%, rgb(124 58 237 / 20%), transparent 62%),
-      radial-gradient(760px 520px at 55% 108%, rgb(6 182 212 / 14%), transparent 66%);
+      radial-gradient(1100px 640px at 18% -10%, rgb(255 255 255 / 13%), transparent 65%),
+      radial-gradient(900px 560px at 84% 4%, rgb(255 255 255 / 9%), transparent 62%),
+      radial-gradient(760px 520px at 55% 108%, rgb(255 255 255 / 7%), transparent 66%);
   }
 
   .app {
@@ -722,10 +795,10 @@ const contribute = [
     transition: color 0.18s ease, background 0.18s ease;
   }
 
-  .topnav-link:hover { background: rgb(11 99 214 / 8%); color: var(--ink); }
+  .topnav-link:hover { background: rgb(255 255 255 / 8%); color: var(--ink); }
 
   .topnav-link.is-active {
-    background: rgb(11 99 214 / 12%);
+    background: rgb(255 255 255 / 10%);
     color: var(--blue);
     font-weight: 500;
   }
@@ -780,7 +853,7 @@ const contribute = [
     padding: 0 16px;
     border-radius: var(--ctl-r);
     background: var(--blue);
-    color: #fff;
+    color: #050505;
     font-family: var(--ui);
     font-size: 13px;
     font-weight: 500;
@@ -951,7 +1024,7 @@ const contribute = [
     margin: clamp(40px, 6vw, 68px) auto 0;
     max-width: 1120px;
     border-radius: 16px;
-    background: #0d1117;
+    background: #0a0a0a;
     padding: 7px;
     box-shadow:
       0 0 0 0.5px rgb(0 0 0 / 18%),
@@ -1018,7 +1091,7 @@ const contribute = [
     width: 7px;
     height: 7px;
     border-radius: 50%;
-    background: #2f7d4f;
+    background: #ffffff;
     animation: run-pulse 1.8s ease-in-out infinite;
   }
 
@@ -1136,7 +1209,7 @@ const contribute = [
 
   .feature:hover {
     transform: translateY(-4px);
-    box-shadow: inset 0 0 0 1px var(--line-2), 0 18px 34px -18px rgb(59 130 246 / 45%);
+    box-shadow: inset 0 0 0 1px var(--line-2), 0 18px 34px -18px rgb(255 255 255 / 25%);
   }
 
   .feature-index {
@@ -1271,11 +1344,11 @@ const contribute = [
   }
 
   .band--providers {
-    background-image: radial-gradient(760px 380px at 78% -20%, rgb(11 99 214 / 34%), transparent 70%);
+    background-image: radial-gradient(760px 380px at 78% -20%, rgb(255 255 255 / 13%), transparent 70%);
   }
 
   .band--source {
-    background-image: radial-gradient(700px 360px at 12% -10%, rgb(11 99 214 / 30%), transparent 72%);
+    background-image: radial-gradient(700px 360px at 12% -10%, rgb(255 255 255 / 11%), transparent 72%);
   }
 
   .band-head {
@@ -1385,7 +1458,7 @@ const contribute = [
     max-width: 560px;
     border-radius: 12px;
     background: var(--night);
-    background-image: radial-gradient(520px 220px at 50% -40%, rgb(11 99 214 / 40%), transparent 70%);
+    background-image: radial-gradient(520px 220px at 50% -40%, rgb(255 255 255 / 16%), transparent 70%);
     box-shadow: 0 26px 54px -30px rgb(8 20 44 / 62%);
     overflow: hidden;
     text-align: left;
@@ -1729,7 +1802,7 @@ const contribute = [
     height: 3px;
     transform-origin: 0 50%;
     transform: scaleX(0);
-    background: linear-gradient(90deg, var(--blue), #7c3aed, #06b6d4);
+    background: linear-gradient(90deg, #ffffff, #737373, #d4d4d4);
   }
 
   .aurora {
@@ -1749,19 +1822,19 @@ const contribute = [
 
   .aurora-a {
     width: 520px; height: 520px; left: -120px; top: -160px;
-    background: rgb(37 99 235 / 42%);
+    background: rgb(255 255 255 / 17%);
     animation: aurora-drift-a 16s ease-in-out infinite alternate;
   }
 
   .aurora-b {
     width: 460px; height: 460px; right: -100px; top: 60px;
-    background: rgb(124 58 237 / 34%);
+    background: rgb(190 190 190 / 14%);
     animation: aurora-drift-b 20s ease-in-out infinite alternate;
   }
 
   .aurora-c {
     width: 380px; height: 380px; left: 38%; bottom: -180px;
-    background: rgb(6 182 212 / 26%);
+    background: rgb(130 130 130 / 16%);
     animation: aurora-drift-a 24s ease-in-out infinite alternate-reverse;
   }
 
@@ -1785,7 +1858,7 @@ const contribute = [
   }
 
   .grad-text {
-    background: linear-gradient(100deg, #5b9dff, #a78bfa, #22d3ee, #5b9dff);
+    background: linear-gradient(100deg, #ffffff, #8a8a8a, #e8e8e8, #ffffff);
     background-size: 220% 100%;
     -webkit-background-clip: text;
     background-clip: text;
@@ -1825,7 +1898,9 @@ const contribute = [
     white-space: nowrap;
   }
 
-  .marquee-item img { opacity: 0.75; }
+  .marquee-item img { opacity: 0.75; filter: grayscale(1); }
+
+  .provider-logo img { filter: grayscale(1); }
 
   @keyframes marquee-scroll {
     from { transform: translateX(0); }
@@ -1869,6 +1944,94 @@ const contribute = [
     opacity: 0.5;
     pointer-events: none;
     user-select: none;
+  }
+
+
+  .agent-note {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    justify-content: center;
+    margin: 26px auto 0;
+    font-family: var(--font-mono);
+    font-size: 12.5px;
+    color: var(--ink-2);
+  }
+
+  .agent-note-dot {
+    width: 7px; height: 7px; border-radius: 50%;
+    background: #fff;
+    animation: run-pulse 1.8s ease-in-out infinite;
+  }
+
+  .agent-rail {
+    position: fixed;
+    right: 22px;
+    top: 50%;
+    transform: translateY(-50%);
+    z-index: 50;
+    display: none;
+  }
+
+  .agent-rail ol {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+  }
+
+  .agent-rail a {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    color: var(--ink-3);
+    font-size: 11px;
+    font-weight: 600;
+    text-decoration: none;
+  }
+
+  .agent-rail .rail-num {
+    font-family: var(--font-mono);
+    font-size: 10px;
+    opacity: 0.7;
+  }
+
+  .agent-rail .rail-label {
+    max-width: 0;
+    overflow: hidden;
+    white-space: nowrap;
+    opacity: 0;
+    transition: max-width 0.35s ease, opacity 0.35s ease;
+  }
+
+  .agent-rail .rail-dot {
+    width: 8px; height: 8px; border-radius: 50%;
+    border: 1px solid var(--line-2);
+    background: transparent;
+    transition: background 0.3s ease, border-color 0.3s ease;
+  }
+
+  .agent-rail .rail-check { display: none; font-size: 11px; color: var(--ink-2); }
+
+  .agent-rail a.is-done { color: var(--ink-2); }
+  .agent-rail a.is-done .rail-num { display: none; }
+  .agent-rail a.is-done .rail-check { display: inline; }
+  .agent-rail a.is-done .rail-dot { background: var(--ink-3); border-color: var(--ink-3); }
+
+  .agent-rail a.is-current { color: var(--ink); }
+  .agent-rail a.is-current .rail-label { max-width: 90px; opacity: 1; }
+  .agent-rail a.is-current .rail-dot { background: #fff; border-color: #fff; }
+
+  .agent-rail a:focus-visible {
+    outline: 2px solid #fff;
+    outline-offset: 3px;
+    border-radius: 4px;
+  }
+
+  @media (min-width: 1180px) {
+    .agent-rail { display: block; }
   }
 
   @media (prefers-reduced-motion: reduce) {

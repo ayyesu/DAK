@@ -1,6 +1,7 @@
 ---
 import { getImage } from "astro:assets";
 import socialCard from "../assets/social-card.webp";
+import dakPortrait from "../assets/dak-portrait.png";
 import bricolageLatinUrl from "../assets/fonts/bricolage-grotesque-latin.woff2?url";
 import { CONTRIBUTING_URL, GITHUB_ISSUES_URL, GITHUB_REPOSITORY_URL } from "../lib/site";
 import "../styles/fonts.css";
@@ -31,6 +32,9 @@ const socialImageUrl = new URL(socialImage.src, Astro.site);
 const socialImageAlt =
   "DAK: one window for every coding agent, with a visual canvas.";
 const canonicalUrl = new URL(Astro.url.pathname, Astro.site);
+// Full-page photographic background, shared by every Layout page. The 2x source
+// downscales cleanly; CSS grayscales and darkens it under the content.
+const bgPortrait = await getImage({ src: dakPortrait, width: 1920, format: "webp", quality: 82 });
 ---
 
 <html lang="en">
@@ -73,6 +77,9 @@ const canonicalUrl = new URL(Astro.url.pathname, Astro.site);
   </head>
   <body>
     <div class:list={["page", pageClass]}>
+      <div class="bg-portrait" aria-hidden="true">
+        <img src={bgPortrait.src} alt="" width="1920" height="1080" fetchpriority="low" />
+      </div>
       <nav class="nav">
         <div class="nav-inner">
           <a href="/" class="nav-brand" aria-label="DAK home">
@@ -132,28 +139,27 @@ const canonicalUrl = new URL(Astro.url.pathname, Astro.site);
 
 <style is:global>
   :root {
-    /* Stone and blueprint. Warm paper ground, near-black warm ink, one
-       blueprint-blue accent used only on the primary action. */
-    --bg: #dfdedb;
-    --bg-elev: #d9d8d4;
-    --bg-card: #d3d2ce;
-    --fg: #26251e;
-    --fg-muted: #5f5d55;
-    --fg-dim: #84827a;
-    --fg-faint: #a6a49a;
-    --border: rgb(38 37 30 / 14%);
-    --border-strong: rgb(38 37 30 / 28%);
-    --accent: #2456d6;
-    --accent-dim: rgb(36 86 214 / 12%);
-    --ok: #3c6b45;
-    --warn: #8a6a1f;
+    /* Black and white only. Near-black ground, white ink, white accent. */
+    --bg: #050505;
+    --bg-elev: #0c0c0c;
+    --bg-card: #111111;
+    --fg: #f5f5f5;
+    --fg-muted: #a8a8a8;
+    --fg-dim: #7a7a7a;
+    --fg-faint: #555555;
+    --border: rgb(255 255 255 / 14%);
+    --border-strong: rgb(255 255 255 / 28%);
+    --accent: #ffffff;
+    --accent-dim: rgb(255 255 255 / 10%);
+    --ok: #e5e5e5;
+    --warn: #bdbdbd;
     /* The app's own chrome is near-black. Where a real screenshot or a provider
        mark needs a home, it sits on this stage rather than on the paper. */
-    --stage: #1a1916;
-    --stage-2: #242320;
-    --stage-line: rgb(232 230 224 / 12%);
-    --stage-ink: #e8e6e0;
-    --stage-ink-dim: #8d8b83;
+    --stage: #111111;
+    --stage-2: #1a1a1a;
+    --stage-line: rgb(255 255 255 / 12%);
+    --stage-ink: #f0f0f0;
+    --stage-ink-dim: #8a8a8a;
     --font-sans: "Bricolage Grotesque", -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
     --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, monospace;
     /* One motif corner (14px) for media frames; controls stay square. */
@@ -169,7 +175,7 @@ const canonicalUrl = new URL(Astro.url.pathname, Astro.site);
   }
 
   html {
-    color-scheme: light;
+    color-scheme: dark;
     scroll-behavior: smooth;
   }
 
@@ -195,6 +201,44 @@ const canonicalUrl = new URL(Astro.url.pathname, Astro.site);
     background-repeat: repeat;
     background-size: 256px 256px;
     z-index: 9999;
+  }
+
+
+  /* Full-page portrait background (all Layout pages). Content sits above it. */
+  .bg-portrait {
+    position: fixed;
+    inset: 0;
+    z-index: 0;
+    overflow: hidden;
+    pointer-events: none;
+    background: #050505;
+  }
+
+  .bg-portrait img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    object-position: center 28%;
+    filter: grayscale(1) contrast(1.06);
+    transform: scale(1.12);
+    will-change: transform;
+  }
+
+  .bg-portrait::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(180deg, rgb(0 0 0 / 80%), rgb(0 0 0 / 62%) 42%, rgb(0 0 0 / 94%));
+  }
+
+  .main,
+  .footer {
+    position: relative;
+    z-index: 1;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .bg-portrait img { transform: scale(1.12); }
   }
 
   a {
