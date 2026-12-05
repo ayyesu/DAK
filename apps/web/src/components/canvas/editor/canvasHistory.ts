@@ -464,10 +464,41 @@ export class CanvasHistory {
 export class CanvasHistoryRecorder {
   private depth = 0;
   private group: { pageId: string; steps: CanvasHistoryStep[] } | null = null;
+  /** Serializes `runExclusive` batches so overlapping calls never share one undo group. */
+  private batchTail: Promise<unknown> = Promise.resolve();
+  private exclusiveDepth = 0;
   constructor(readonly history: CanvasHistory) {}
+  /** Whether a batch is open: steps recorded now join its undo group instead of standing alone. */
+  get inBatch() {
+    return this.depth > 0;
+  }
   record(pageId: string, step: CanvasHistoryStep) {
     if (this.depth === 0) return this.history.push({ pageId, steps: [step] });
     (this.group ??= { pageId, steps: [] }).steps.push(step);
+  }
+  /**
+   * Runs `task` as one undo group, serialized against other exclusive batches from this
+   * recorder: a held-arrow nudge and a menu command can no longer interleave into one
+   * timing-dependent group. A batch started inside another joins it instead of queueing.
+   */
+  runExclusive<A>(task: () => Promise<A>): Promise<A> {
+    if (this.exclusiveDepth > 0) return task();
+    const run = async (): Promise<A> => {
+      this.exclusiveDepth++;
+      this.open();
+      try {
+        return await task();
+      } finally {
+        this.exclusiveDepth--;
+        this.close();
+      }
+    };
+    const result = this.batchTail.then(run, run);
+    this.batchTail = result.then(
+      () => undefined,
+      () => undefined,
+    );
+    return result;
   }
   open() {
     this.depth++;

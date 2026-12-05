@@ -26,6 +26,24 @@ describe("DAK orchestration provider instructions", () => {
     assert.include(DAK_ORCHESTRATION_INSTRUCTIONS, "bindToCurrentThread=false");
   });
 
+  it("routes design work to the Design canvas instead of html_render", () => {
+    const text = DAK_ORCHESTRATION_INSTRUCTIONS;
+    // The Design feature must be discoverable from the injected prompt itself.
+    assert.include(text, "Design canvas");
+    assert.include(text, "`dak_canvas_guide`");
+    assert.include(text, "`dak_canvas_create`");
+    assert.include(text, "`dak_canvas_put_frame`");
+    assert.include(text, "`dak_canvas_bind_chat`");
+    assert.include(text, "Design a new marketing website");
+    assert.include(text, "Do not build design work with `html_render`");
+    // html_render keeps its narrower job of illustrating a reply.
+    assert.include(text, "Illustrating an answer");
+    assert.include(text, "publish it with `html_render`");
+    // The general rule that makes the agent look for a purpose-built tool first.
+    assert.include(text, "Choosing tools in general");
+    assert.include(text, "scan the `dak` tools");
+  });
+
   it("injects prompt fallback only for an MCP-enabled first run", () => {
     const prompt = "Inspect the repository.";
     const injected = dakOrchestrationPromptForFirstRun({

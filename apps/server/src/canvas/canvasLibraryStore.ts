@@ -53,7 +53,12 @@ import {
 import { createFileStringExclusively, writeFileStringAtomically } from "./atomicWrite.ts";
 import { makeCanvasTurnHistory, type CanvasTurnCaller } from "./canvasTurnHistory.ts";
 import { requireDesignCanvas } from "./designCanvasAccess.ts";
-import { editDesignFrame, putDesignFrame, validateDesignFrame } from "./designCanvasFrames.ts";
+import {
+  editDesignFrame,
+  putDesignFrame,
+  sanitizeRestoredFrame,
+  validateDesignFrame,
+} from "./designCanvasFrames.ts";
 import type { DesignLayerEditOptions } from "./designCanvasLayers.ts";
 import { readAuthorizedFileBytes } from "../workspace/readAuthorizedFileBytes.ts";
 
@@ -338,7 +343,8 @@ export function makeCanvasLibraryStore(stateDir: string) {
             // A restarted server with a clock behind its last commit still orders events.
             lastTimestamp = Math.max(lastTimestamp, Date.parse(resource.updatedAt) || 0);
           } catch {
-            index.unavailableIds.push(name.slice(0, -5));
+            const stem = name.slice(0, -5);
+            if (!index.unavailableIds.includes(stem)) index.unavailableIds.push(stem);
           }
         }
         return index;
@@ -363,7 +369,9 @@ export function makeCanvasLibraryStore(stateDir: string) {
     const seen = new Set<string>();
     let current: string | null = id;
     while (current) {
-      if (seen.has(current)) throw new Error("Canvas folder cycle.");
+      // A stored folder cycle quarantines only its own works (treated as archived, so
+      // list hides them and edits refuse) instead of breaking every library operation.
+      if (seen.has(current)) return true;
       seen.add(current);
       const resource: Entry["summary"] | undefined = index.entries.get(current)?.summary;
       if (!resource) return false;
@@ -386,8 +394,9 @@ export function makeCanvasLibraryStore(stateDir: string) {
       if (seen.has(current)) throw new Error("A folder cannot be moved inside itself.");
       seen.add(current);
       const folder = index.entries.get(current)?.summary;
-      if (!folder || folder.kind !== "folder" || folder.archivedAt)
-        throw new Error("Destination folder is unavailable.");
+      if (!folder || folder.kind !== "folder")
+        throw new Error("Destination folder does not exist or is not a folder.");
+      if (folder.archivedAt) throw new Error("Destination folder is archived.");
       current = folder.folderId;
     }
   };
@@ -436,8 +445,12 @@ export function makeCanvasLibraryStore(stateDir: string) {
           summarize((await readResource(fileFor(decoded.id), false)).resource),
         );
       } catch (readError) {
-        if ((readError as NodeJS.ErrnoException).code !== "ENOENT")
-          index.unavailableIds.push(fileKey(decoded.id));
+        const stem = fileKey(decoded.id);
+        if (
+          (readError as NodeJS.ErrnoException).code !== "ENOENT" &&
+          !index.unavailableIds.includes(stem)
+        )
+          index.unavailableIds.push(stem);
       }
       throw error;
     }
@@ -477,6 +490,10 @@ export function makeCanvasLibraryStore(stateDir: string) {
       throw new Error("Restore this canvas from Archive before editing.");
     const { work: current, assets } = await load(workId);
     const changed = change(current);
+    // An idempotent no-op (duplicate comment create, unchanged page op) must not commit,
+    // bump updatedAt, or publish: the spurious event breaks clients' exact-delta apply.
+    if (JSON.stringify(changed.work) === JSON.stringify(current))
+      return { work: current, result: changed.result };
     const work = (await commit(
       { ...changed.work, updatedAt: now() },
       {
@@ -508,12 +525,13 @@ export function makeCanvasLibraryStore(stateDir: string) {
   };
   const bind = (work: CanvasWork, threadId: ThreadId, pageId: string): CanvasWork => {
     requirePage(work, pageId);
+    const chats = work.chats.filter((chat) => chat.threadId !== threadId);
+    // Refuse loudly at the cap instead of silently evicting the oldest thread's binding.
+    if (chats.length >= 200 && !work.chats.some((chat) => chat.threadId === threadId))
+      throw new Error("This canvas is already linked to 200 chats; unlink one first.");
     return {
       ...work,
-      chats: [
-        ...work.chats.filter((chat) => chat.threadId !== threadId),
-        { threadId, pageId, usedAt: now() },
-      ].slice(-200),
+      chats: [...chats, { threadId, pageId, usedAt: now() }],
     };
   };
   const freshResource = async (id: string) => {
@@ -526,8 +544,13 @@ export function makeCanvasLibraryStore(stateDir: string) {
   };
   const requireFrame = (page: CanvasPage, frameId: string) => {
     const frame = page.frames.find((item) => item.id === frameId);
-    if (!frame) throw new Error("Canvas view not found.");
+    if (!frame) throw new Error("Canvas frame not found.");
     return frame;
+  };
+  /** Locked means locked for every writer (agent tools included), not just the editor UI. */
+  const requireUnlocked = (frame: DesignFrame) => {
+    if (frame.locked)
+      throw new Error(`Frame "${frame.title}" is locked. Unlock it in DAK before changing it.`);
   };
   /** Sets or clears a work's cover frame: a frame of that work, which must be editable. */
   const withCover = (
@@ -628,7 +651,10 @@ export function makeCanvasLibraryStore(stateDir: string) {
         works: matches.slice(offset, offset + (input.limit ?? 50)),
         total: matches.length,
         folders: resources.filter(
-          (resource): resource is CanvasFolder => resource.kind === "folder",
+          (resource): resource is CanvasFolder =>
+            resource.kind === "folder" &&
+            (!input.search ||
+              resource.title.toLocaleLowerCase().includes(input.search.toLocaleLowerCase())),
         ),
         unavailableIds: index.unavailableIds,
       };
@@ -752,7 +778,8 @@ export function makeCanvasLibraryStore(stateDir: string) {
           pages: original.pages.map((page) => ({
             ...page,
             id: pageIds.get(page.id)!,
-            comments: [],
+            // Frame IDs are retained in the copy, so its comments (human feedback) carry over.
+            comments: structuredClone(page.comments),
             frames: page.frames.map(({ lastLayerEdit: _receipt, ...frame }) => ({
               ...frame,
               layers: structuredClone(frame.layers),
@@ -1040,7 +1067,23 @@ export function makeCanvasLibraryStore(stateDir: string) {
           (work) => ({
             work: withPage(work, input.pageId, (page) => {
               const patches = new Map((input.frames ?? []).map((patch) => [patch.id, patch]));
-              for (const id of patches.keys()) requireFrame(page, id);
+              for (const id of patches.keys()) {
+                const frame = requireFrame(page, id);
+                // A locked frame may only be unlocked through layout; every other change
+                // (move, resize, rename, hide, remove) is refused here as in the editor.
+                const patch = patches.get(id)!;
+                if (
+                  frame.locked &&
+                  (patch.remove ||
+                    patch.x !== undefined ||
+                    patch.y !== undefined ||
+                    patch.width !== undefined ||
+                    patch.height !== undefined ||
+                    patch.title !== undefined ||
+                    patch.hidden !== undefined)
+                )
+                  requireUnlocked(frame);
+              }
               const preferred = new Set(input.order);
               if (input.order && preferred.size !== input.order.length)
                 throw new Error("Duplicate frame ID in layout order.");
@@ -1121,6 +1164,8 @@ export function makeCanvasLibraryStore(stateDir: string) {
         input.workId,
         (current) => {
           const page = requirePage(current, input.pageId);
+          const existing = page.frames.find((frame) => frame.id === input.frame.id);
+          if (existing) requireUnlocked(existing);
           const put = putDesignFrame(page.frames, input.frame);
           return {
             work: withPage(current, input.pageId, (item) => replaceFrame(item, put.frame)),
@@ -1144,11 +1189,9 @@ export function makeCanvasLibraryStore(stateDir: string) {
         input.workId,
         (current) => {
           const page = requirePage(current, input.pageId);
-          const edited = editDesignFrame(
-            requireFrame(page, input.edit.frameId),
-            input.edit,
-            options,
-          );
+          const frame = requireFrame(page, input.edit.frameId);
+          requireUnlocked(frame);
+          const edited = editDesignFrame(frame, input.edit, options);
           const delta =
             edited.applied &&
             edited.frame.lastLayerEdit &&
@@ -1160,7 +1203,19 @@ export function makeCanvasLibraryStore(stateDir: string) {
                 }
               : undefined;
           return {
-            work: withPage(current, input.pageId, (item) => replaceFrame(item, edited.frame)),
+            // Pins anchored to layers this edit deleted go with them instead of orphaning.
+            work: withPage(current, input.pageId, (item) => {
+              const replaced = replaceFrame(item, edited.frame);
+              return {
+                ...replaced,
+                comments: replaced.comments.filter(
+                  (thread) =>
+                    thread.frameId !== edited.frame.id ||
+                    thread.layerId === null ||
+                    edited.frame.layers.nodes.some((node) => node.id === thread.layerId),
+                ),
+              };
+            }),
             result: edited,
             pageId: input.pageId,
             detail: {
@@ -1182,8 +1237,17 @@ export function makeCanvasLibraryStore(stateDir: string) {
         duplicates: result.duplicates,
       };
     },
-    /** Undo of frame deletion or creation: exact frames come back with fresh revisions. */
-    restoreFrames: async (input: CanvasRestoreFramesInput, authorize?: () => Promise<void>) =>
+    /**
+     * Undo of frame deletion or creation: exact frames come back with fresh revisions.
+     * Restored frames are re-sanitized (styles, size limit, no supplied edit receipts),
+     * and restored comment threads are re-attributed to `author` with server timestamps:
+     * the input's authors/timestamps are never trusted as provenance.
+     */
+    restoreFrames: async (
+      input: CanvasRestoreFramesInput,
+      authorize?: () => Promise<void>,
+      author?: CanvasCommentAuthor,
+    ) =>
       (
         await mutate(
           input.workId,
@@ -1193,15 +1257,17 @@ export function makeCanvasLibraryStore(stateDir: string) {
               let frames = page.frames.filter((frame) => !removed.has(frame.id));
               for (const restored of input.frames) {
                 const current = frames.find((frame) => frame.id === restored.id);
-                const frame = validateDesignFrame({
-                  ...restored,
-                  revision: Math.max(restored.revision, current?.revision ?? 0) + 1,
-                });
+                const frame = validateDesignFrame(
+                  sanitizeRestoredFrame({
+                    ...restored,
+                    revision: Math.max(restored.revision, current?.revision ?? 0) + 1,
+                  }),
+                );
                 frames = current
                   ? frames.map((item) => (item.id === frame.id ? frame : item))
                   : [...frames, frame];
               }
-              if (frames.length > 48) throw new Error("A canvas page holds at most 48 views.");
+              if (frames.length > 48) throw new Error("A canvas page holds at most 48 frames.");
               const comments = page.comments.filter((thread) => !removed.has(thread.frameId));
               const kept = new Set(frames.map((frame) => frame.id));
               const taken = new Set(comments.map((thread) => thread.id));
@@ -1209,7 +1275,25 @@ export function makeCanvasLibraryStore(stateDir: string) {
                 if (!kept.has(thread.frameId) || taken.has(thread.id)) continue;
                 if (comments.length >= CANVAS_MAX_COMMENT_THREADS) break;
                 taken.add(thread.id);
-                comments.push(thread);
+                const restoredAt = now();
+                const frame = frames.find((item) => item.id === thread.frameId);
+                if (
+                  thread.layerId !== null &&
+                  !frame?.layers.nodes.some((node) => node.id === thread.layerId)
+                )
+                  continue;
+                comments.push({
+                  ...thread,
+                  createdAt: restoredAt,
+                  updatedAt: restoredAt,
+                  readAt: undefined,
+                  messages: thread.messages.map((message) => ({
+                    ...message,
+                    ...(author ? { author } : {}),
+                    createdAt: restoredAt,
+                    editedAt: undefined,
+                  })),
+                });
               }
               return { ...page, frames, comments };
             }),
@@ -1232,16 +1316,38 @@ export function makeCanvasLibraryStore(stateDir: string) {
               const operation = input.operation;
               const timestamp = now();
               const thread = page.comments.find((item) => item.id === operation.threadId);
+              /** A pin must sit on (or just beside) the frame it annotates, never ±1M away. */
+              const checkPin = (frameId: string, x: number, y: number) => {
+                const frame = requireFrame(page, frameId);
+                const margin = 64;
+                if (
+                  x < -margin ||
+                  y < -margin ||
+                  x > frame.width + margin ||
+                  y > frame.height + margin
+                )
+                  throw new Error("Comment pin is outside its frame.");
+              };
               if (operation.type === "create") {
                 if (thread) {
-                  if (thread.messages[0]?.id === operation.messageId) return page;
-                  throw new Error("Comment thread ID is already used.");
+                  const first = thread.messages[0];
+                  if (
+                    first?.id === operation.messageId &&
+                    thread.frameId === operation.frameId &&
+                    thread.layerId === operation.layerId &&
+                    thread.x === operation.x &&
+                    thread.y === operation.y &&
+                    first.text === operation.text
+                  )
+                    return page;
+                  throw new Error("Comment thread ID is already used for a different comment.");
                 }
                 if (page.comments.length >= CANVAS_MAX_COMMENT_THREADS)
                   throw new Error(
                     "This page has reached its comment limit; resolve or delete some.",
                   );
                 const frame = requireFrame(page, operation.frameId);
+                checkPin(operation.frameId, operation.x, operation.y);
                 if (
                   operation.layerId !== null &&
                   !frame.layers.nodes.some((node) => node.id === operation.layerId)
@@ -1283,8 +1389,13 @@ export function makeCanvasLibraryStore(stateDir: string) {
                 ),
               });
               if (operation.type === "reply") {
-                if (thread.messages.some((message) => message.id === operation.messageId))
-                  return page;
+                const existing = thread.messages.find(
+                  (message) => message.id === operation.messageId,
+                );
+                if (existing) {
+                  if (existing.text === operation.text) return page;
+                  throw new Error("Comment message ID is already used for a different reply.");
+                }
                 if (thread.messages.length >= CANVAS_MAX_COMMENT_MESSAGES)
                   throw new Error("This thread has reached its reply limit.");
                 return update({
@@ -1295,7 +1406,10 @@ export function makeCanvasLibraryStore(stateDir: string) {
                 });
               }
               if (operation.type === "set_status") return update({ status: operation.status });
-              if (operation.type === "move") return update({ x: operation.x, y: operation.y });
+              if (operation.type === "move") {
+                checkPin(thread.frameId, operation.x, operation.y);
+                return update({ x: operation.x, y: operation.y });
+              }
               if (operation.type === "mark_read") {
                 // Reading changes nothing anyone else sees; the thread keeps its updatedAt.
                 return {
@@ -1334,6 +1448,13 @@ export function makeCanvasLibraryStore(stateDir: string) {
                 return update({
                   messages: thread.messages.filter((item) => item.id !== message.id),
                 });
+              }
+              // Deleting a whole thread: an agent may delete only a thread it started;
+              // a person's feedback thread is theirs to delete (resolve stays available).
+              if (author.kind === "agent") {
+                const first = thread.messages[0];
+                if (first?.author.kind !== "agent" || first.author.threadId !== author.threadId)
+                  throw new Error("Only the author can delete this comment thread.");
               }
               return { ...page, comments: page.comments.filter((item) => item.id !== thread.id) };
             }),
@@ -1414,7 +1535,11 @@ export function makeCanvasLibraryStore(stateDir: string) {
           }
           return { work: next, result: undefined };
         });
-        await history.markRestored(input.threadId, input.turnId, input.workId);
+        // The frames are already restored and committed; a failed history stamp must not
+        // report failure (inviting a retry), so it is swallowed here.
+        await history
+          .markRestored(input.threadId, input.turnId, input.workId)
+          .catch(() => undefined);
         // The work is unchanged since its commit event; this one refreshes the turn cards.
         publish(workEvent(work));
         return work;

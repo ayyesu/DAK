@@ -135,6 +135,10 @@
       "types": "./src/releaseNotes.ts",
       "import": "./src/releaseNotes.ts"
     },
+    "./canvasPreview": {
+      "types": "./src/canvasPreview.ts",
+      "import": "./src/canvasPreview.ts"
+    },
     "./favicon": {
       "types": "./src/favicon.ts",
       "import": "./src/favicon.ts"

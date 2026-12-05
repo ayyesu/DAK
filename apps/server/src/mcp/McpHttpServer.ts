@@ -844,7 +844,9 @@ const registerCanvasScreenshot = Effect.fn("McpHttpServer.registerCanvasScreensh
         Effect.provideService(Crypto.Crypto, crypto),
       ),
     "screenshot",
-    "Canvas screenshot failed.",
+    // Surface the server-built reason (no editor open, timeout) instead of a generic tag:
+    // it tells the agent exactly what to do next.
+    (error) => (isOrchestratorMcpFailure(error) ? error.message : "Canvas screenshot failed."),
   );
 });
 

@@ -1,7 +1,8 @@
 // FILE: useCanvasTextEditing.ts
 // Purpose: In-place text editing on the canvas: a text block (plain text, or text with styled
 //          ranges) becomes `plaintext-only` editable with everything selected (or a caret where
-//          the Text tool clicked), Enter (or Esc, ⌘Enter, a blur, a click away) saves it,
+//          the Text tool clicked), Enter (⌘Enter, a blur, a click away) saves it and Esc
+//          cancels it, restoring the layer as it was,
 //          Shift+Enter is a newline, Tab and ⇧Tab move to the next or previous text layer, and
 //          ⌘B / ⌘I / ⌘U style the selection (`canvasTextEdit.ts`). One edit session saves
 //          exactly once, however many of those end it, typing and styling as one step; a layer
@@ -220,7 +221,33 @@ export function useCanvasTextEditing(): CanvasTextEditing {
                   element.innerText.replace(/\n$/, ""),
                   whiteSpace === "normal" || whiteSpace === "nowrap",
                 );
-        if (!operations) return editor.bumpDom();
+        if (cancel && current.created) {
+          // Created this session and cancelled: it goes again, with its undo step, exactly
+          // like a created layer left empty on save.
+          if (current.ownFrame)
+            await editor.run(
+              { kind: "layout", frames: [{ id: current.item.frameId, remove: true }] },
+              { record: false },
+            );
+          else
+            await editor.run(
+              {
+                kind: "edit",
+                frameId: current.item.frameId,
+                operations: [{ type: "delete", nodeId: current.item.layerId }],
+              },
+              { record: false },
+            );
+          editor.discardBatch();
+          editor.select([], { record: false });
+          return;
+        }
+        if (!operations) {
+          // Cancelled (or unchanged): rewrite the layer from the saved model so typed text
+          // the browser put in the live element does not linger on screen.
+          if (cancel) editor.discardPreview([current.item]);
+          return editor.bumpDom();
+        }
         const { frameId, layerId } = current.item;
         if (current.created && operations[0]?.type === "delete") {
           // Created and left empty: it goes again, and so does its undo step.
@@ -350,7 +377,12 @@ export function useCanvasTextEditing(): CanvasTextEditing {
         return;
       }
       const enter = event.key === "Enter" && (!event.shiftKey || event.metaKey || event.ctrlKey);
-      if (event.key === "Escape" || enter) {
+      if (event.key === "Escape") {
+        // Esc abandons the edit: typed text is dropped, never saved. (A page switch already
+        // discards this way; Esc used to commit like Enter, which read as a data trap.)
+        event.preventDefault();
+        void commit({ cancel: true });
+      } else if (enter) {
         event.preventDefault();
         void commit();
       }

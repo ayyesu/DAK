@@ -312,8 +312,8 @@ export type InspectorModel = {
   ) => MaybeMixed<T> | undefined;
   /** Live DOM only: scrubbing, dragging, picking. */
   preview: (source: PatchSource, targets?: readonly InspectorTarget[]) => void;
-  /** Persists as one undo step, however many distinct patches the targets need. */
-  commit: (source: PatchSource, targets?: readonly InspectorTarget[]) => Promise<void>;
+  /** Persists as one undo step, however many distinct patches the targets need. False when a save was refused (previews already rolled back). */
+  commit: (source: PatchSource, targets?: readonly InspectorTarget[]) => Promise<boolean>;
 };
 
 /** The model over `targets`, outside React (keyboard commands build one when they run). */
@@ -333,12 +333,19 @@ export function makeInspectorModel(
         editor.previewStyles(group.items, group.patch);
     },
     commit: async (source, subset = targets) => {
-      if (readOnly) return;
+      if (readOnly) return false;
       const groups = groupPatches(subset, source);
-      if (groups.length === 0) return;
+      if (groups.length === 0) return true;
+      const failed = new Map<string, (typeof groups)[number]["items"]>();
       await editor.batch(async () => {
-        for (const group of groups) await editor.commitStyles(group.items, group.patch);
+        for (const group of groups)
+          if (!(await editor.commitStyles(group.items, group.patch)))
+            for (const item of group.items) failed.set(`${item.frameId}:${item.kind}`, group.items);
       });
+      // A refused save must not leave the preview standing as if it had saved: rewrite the
+      // failed groups from the model, exactly like a refused gesture (useCanvasGestures).
+      for (const items of failed.values()) editor.discardPreview(items);
+      return failed.size === 0;
     },
   };
 }
@@ -453,6 +460,9 @@ export function useTextEditingModel(model: InspectorModel): InspectorModel {
       commit: async (source) => {
         const patch = model.readOnly ? null : resolve(source);
         if (patch) session.apply(patch);
+        // Applied to the open edit in memory; it saves (or not) with the typing, so there
+        // is no refused save to roll back here.
+        return true;
       },
     };
     // `version` is the change signal for the range and the block's live styles.

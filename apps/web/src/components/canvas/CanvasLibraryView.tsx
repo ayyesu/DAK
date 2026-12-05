@@ -256,7 +256,16 @@ export default function CanvasLibraryView() {
     () => (contextMenu ? createClientPointMenuAnchor(contextMenu.position) : null),
     [contextMenu],
   );
-  const [busy, setBusy] = useState(false);
+  // Per-resource busy ids: one row's slow action no longer disables every other row's menu.
+  const [busyIds, setBusyIds] = useState<ReadonlySet<string>>(new Set());
+  const setBusy = (id: string, on: boolean) =>
+    setBusyIds((current) => {
+      if (current.has(id) === on) return current;
+      const next = new Set(current);
+      if (on) next.add(id);
+      else next.delete(id);
+      return next;
+    });
   useEffect(() => {
     const timer = setTimeout(() => {
       setDebouncedSearch(search.trim());
@@ -344,16 +353,16 @@ export default function CanvasLibraryView() {
       title: failedTitle,
       description: cause instanceof Error ? cause.message : undefined,
     });
-  const action = async (failedTitle: string, run: () => Promise<unknown>) => {
-    if (busy) return;
-    setBusy(true);
+  const action = async (failedTitle: string, run: () => Promise<unknown>, resourceId?: string) => {
+    if (resourceId && busyIds.has(resourceId)) return;
+    if (resourceId) setBusy(resourceId, true);
     try {
       await run();
       await refreshList(client);
     } catch (cause) {
       reportFailure(failedTitle, cause);
     } finally {
-      setBusy(false);
+      if (resourceId) setBusy(resourceId, false);
     }
   };
   const update = (
@@ -361,27 +370,35 @@ export default function CanvasLibraryView() {
     failedTitle: string,
     fields: Omit<CanvasResourceUpdateInput, "id">,
   ) =>
-    void action(failedTitle, () => ensureNativeApi().canvas.update({ ...fields, id: resource.id }));
+    void action(
+      failedTitle,
+      () => ensureNativeApi().canvas.update({ ...fields, id: resource.id }),
+      resource.id,
+    );
   /** Archives a work or folder and offers Undo, as archiving a chat does. */
   const archive = (resource: Resource) =>
-    void action(t("workspace:canvasArchiveFailed", { title: resource.title }), async () => {
-      await ensureNativeApi().canvas.update({ id: resource.id, archived: true });
-      showCanvasArchiveUndo(client, {
-        id: resource.id,
-        message: t(
-          resource.kind === "folder"
-            ? "workspace:canvasFolderArchivedToast"
-            : "workspace:canvasArchivedToast",
-        ),
-        failedTitle: t("workspace:canvasOperationFailed"),
-      });
-    });
+    void action(
+      t("workspace:canvasArchiveFailed", { title: resource.title }),
+      async () => {
+        await ensureNativeApi().canvas.update({ id: resource.id, archived: true });
+        showCanvasArchiveUndo(client, {
+          id: resource.id,
+          message: t(
+            resource.kind === "folder"
+              ? "workspace:canvasFolderArchivedToast"
+              : "workspace:canvasArchivedToast",
+          ),
+          failedTitle: t("workspace:canvasOperationFailed"),
+        });
+      },
+      resource.id,
+    );
 
   /** Deletes the design the confirmation is open for; a failure keeps the dialog open. */
   const remove = async (workId: string) => {
-    if (busy || deleting?.id !== workId) return;
+    if (busyIds.has(workId) || deleting?.id !== workId) return;
     const work = deleting;
-    setBusy(true);
+    setBusy(workId, true);
     try {
       await ensureNativeApi().canvas.delete({ id: work.id });
       setDeleting(null);
@@ -393,7 +410,7 @@ export default function CanvasLibraryView() {
     } catch (cause) {
       reportFailure(t("workspace:canvasDeleteFailed", { title: work.title }), cause);
     } finally {
-      setBusy(false);
+      setBusy(workId, false);
     }
   };
 
@@ -405,8 +422,8 @@ export default function CanvasLibraryView() {
     resource: Resource,
     anchor?: ReturnType<typeof createClientPointMenuAnchor>,
   ) => {
-    // Every row action writes: none is offered while a write runs or the connection is down.
-    const locked = busy || connection.disconnected;
+    // Only this row's own write locks its menu; other rows stay actionable while it runs.
+    const locked = busyIds.has(resource.id) || connection.disconnected;
     const label = t("workspace:canvasActions", { title: resource.title });
     const moveFailed = t("workspace:canvasMoveFailed", { title: resource.title });
     const blockedByFolder = archived && !resource.archivedAt;
@@ -933,7 +950,7 @@ export default function CanvasLibraryView() {
         />
         <CanvasDeleteDialog
           work={deleting}
-          busy={busy}
+          busy={deleting !== null && busyIds.has(deleting.id)}
           disabled={connection.disconnected}
           onConfirm={(workId) => void remove(workId)}
           onClose={() => setDeleting(null)}

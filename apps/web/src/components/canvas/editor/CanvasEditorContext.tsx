@@ -73,8 +73,11 @@ export type CanvasEditorApi = {
   threadId: ThreadId | null;
   selection: readonly CanvasSelectionItem[];
   /**
-   * Selects, as an undo step. `record: false` leaves history alone (a gesture's
-   * intermediate state); `from` records the change from that selection instead of the current.
+   * Selects. A selection change made inside a batch (a command) is part of that batch's
+   * undo step, so undoing the command restores the selection it started from; a standalone
+   * click is not an undo step and never clears redo. `record: false` leaves history alone
+   * (a gesture's intermediate state); `from` records the change from that selection instead
+   * of the current.
    */
   select: (
     items: readonly CanvasSelectionItem[],
@@ -247,12 +250,43 @@ export function CanvasEditorProvider({
         : [],
     [frameById, indexes, page.id, storedSelection],
   );
+  const selectionSent = useRef("");
   const select = useCallback<CanvasEditorApi["select"]>(
     (items, options) => {
       const stored = useCanvasEditorStore.getState().selection[work.id];
       const before = options?.from ?? (stored?.pageId === page.id ? stored.items : []);
       setStoredSelection(work.id, page.id, items);
-      if (options?.record === false || readOnly) return;
+      // The chat beside this canvas learns the selection, so "this" in the next message
+      // resolves to it (server turn context + dak_canvas_read_selection). Fire-and-forget,
+      // deduplicated: marquee drags reselect continuously and must not spam the RPC.
+      if (threadId) {
+        const sentItems = items.slice(0, 50).map((item) => ({
+          frameId: item.frameId,
+          layerId: item.kind === "layer" ? item.layerId : null,
+        }));
+        const sentKey = JSON.stringify({ threadId, pageId: page.id, items: sentItems });
+        if (sentKey !== selectionSent.current) {
+          selectionSent.current = sentKey;
+          try {
+            void ensureNativeApi()
+              .canvas.setChatSelection({
+                threadId,
+                workId: work.id,
+                pageId: page.id,
+                items: sentItems,
+              })
+              .catch(() => {
+                selectionSent.current = "";
+              });
+          } catch {
+            /* No native API in this surface: selection simply stays local. */
+          }
+        }
+      }
+      // Standalone selection clicks are navigation, not edits: recording them made undo
+      // restore selections and destroyed redo on the next click. Only a command's batch
+      // records the selection it replaces, as part of that command's one undo step.
+      if (options?.record === false || readOnly || !recorder.inBatch) return;
       if (
         before.length === items.length &&
         before.every((item, at) => selectionKey(item) === selectionKey(items[at]!))
@@ -263,7 +297,7 @@ export function CanvasEditorProvider({
         redo: [{ kind: "selection", items }],
       });
     },
-    [page.id, readOnly, recorder, setStoredSelection, work.id],
+    [page.id, readOnly, recorder, setStoredSelection, threadId, work.id],
   );
   // A thread opened from another page's row opens once that page shows.
   const pendingComment = useRef<string | null>(null);
@@ -488,16 +522,14 @@ export function CanvasEditorProvider({
     [enqueue, fail, history, readOnly, send],
   );
 
-  /** Everything `task` changes through `run` becomes one undo step. */
+  /**
+   * Everything `task` changes through `run` becomes one undo step. Batches from this editor
+   * are serialized (see `CanvasHistoryRecorder.runExclusive`), so overlapping callers — held
+   * arrow nudges, a menu command during a gesture — never merge into one timing-dependent
+   * group; a batch nested inside another joins it.
+   */
   const batch = useCallback(
-    async <A,>(task: () => Promise<A>): Promise<A> => {
-      recorder.open();
-      try {
-        return await task();
-      } finally {
-        recorder.close();
-      }
-    },
+    <A,>(task: () => Promise<A>): Promise<A> => recorder.runExclusive(task),
     [recorder],
   );
 

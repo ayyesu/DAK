@@ -202,11 +202,17 @@ export function SelectionColorsSection({ model }: { model: InspectorModel }) {
           : { type: "set_styles", nodeId: item.layerId, styles: patch },
       );
     }
+    let saved = true;
     try {
       await editor.batch(async () => {
         for (const [frameId, operations] of byFrame)
-          await editor.run({ kind: "edit", frameId, operations });
+          if (!(await editor.run({ kind: "edit", frameId, operations }))) saved = false;
       });
+      // On a refused save, drop the live preview first: unfreezing below re-collects colors
+      // from the DOM, which must show the saved styles again, not the refused ones.
+      if (!saved)
+        for (const { item } of recolorPatches(group, to).values()) editor.discardPreview([item]);
+      return saved;
     } finally {
       setFrozen(null);
     }
@@ -225,7 +231,7 @@ export function SelectionColorsSection({ model }: { model: InspectorModel }) {
               disabled={model.readOnly}
               frameRoot={frameRootOf(model)}
               onPreview={(next) => preview(group, next)}
-              onCommit={(next) => void commit(group, next)}
+              onCommit={(next) => commit(group, next)}
             />
           </li>
         ))}

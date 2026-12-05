@@ -1,6 +1,7 @@
 import type { ThreadId } from "@dak/contracts";
 import { useQuery } from "~/lib/reactQueryShim";
 import { useCanvasNavigate as useNavigate } from "~/lib/canvasNavigate";
+import { buildThreadRouteParams } from "~/threadRoutes";
 import { canvasThreadRef } from "~/lib/canvasThreadRef";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "~/i18n";
@@ -266,7 +267,14 @@ export default function CanvasWorkView({
           tone="outline"
           onClick={() => {
             openCanvasPane(activeChat, work.id, page?.id);
-            void navigate({ to: "/$threadId", params: { threadId: activeChat } });
+            // Chats live at /$environmentId/$threadId; an env-less /$threadId route does
+            // not exist and lands on the not-found screen.
+            if (steerThreadRef)
+              void navigate({
+                to: "/$environmentId/$threadId",
+                params: buildThreadRouteParams(steerThreadRef),
+              });
+            else void navigate({ to: "/" });
           }}
         >
           <CollapseToPaneIcon />
