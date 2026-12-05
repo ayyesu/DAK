@@ -5,7 +5,7 @@ const sections = [
   ["introduction", "Introduction"],
   ["reporting", "Reporting security issues"],
   ["safe-harbor", "Responsible research and safe harbor"],
-  ["practices", "Our security practices"],
+  ["practices", "How DAK is built to be safe"],
   ["responsibilities", "Your responsibilities"],
   ["updates", "Updates to this policy"],
   ["contact", "Contact us"],
@@ -14,30 +14,27 @@ const sections = [
 
 <LegalPage
   title="Security Policy · DAK"
-  description="How to report security issues in DAK and how DAK approaches product security."
+  description="How to report security issues in DAK and how DAK is built to keep your code and credentials on your machine."
   heading="DAK Security Policy"
-  lede="Security is a shared responsibility. This policy explains how to report a vulnerability, how we protect DAK-operated services, and how you can secure the environments and providers you connect to DAK."
-  effectiveDate="2026-07-15"
-  lastUpdated="2026-07-15"
+  lede="Security is a shared responsibility. This policy explains how to report a vulnerability, how DAK is designed to protect your code and credentials, and how you can secure the machine and providers you run DAK with."
+  effectiveDate="2026-12-05"
+  lastUpdated="2026-12-05"
   sections={sections}
 >
   <section id="introduction">
     <p class="section-number">01</p>
     <h2>Introduction</h2>
     <p>
-      This Security Policy describes the vulnerability-reporting process and security practices for
-      the DAK desktop applications, the hosted application at{" "}<a
-        href="https://app.dak.codes">https://app.dak.codes</a
-      >, the optional DAK Connect service, and the DAK website at{" "}<a href="https://dak.codes"
-        >https://dak.codes</a
-      >.
+      This Security Policy describes the vulnerability-reporting process and security design for
+      the DAK software (desktop app, local server, and web client), the public source and releases
+      at <a href="https://github.com/ayyesu/DAK">github.com/ayyesu/DAK</a>, and the website at{" "}
+      <a href="https://dak.codes">https://dak.codes</a>.
     </p>
     <p>
-      DAK connects software running on your devices and in environments you control with
-      coding-agent harnesses and providers you choose. We secure the software and infrastructure
-      operated by DAK, but we do not control the security of your devices, environments,
-      repositories, networks, credentials, or third-party providers. Please review the shared
-      responsibilities below when assessing risk.
+      DAK runs on your machine and drives coding-agent tools you configure. The DAK software and
+      the website are ours to secure, but we do not control your devices, operating system,
+      networks, repositories, provider accounts, or the third-party agent tools you install. The
+      shared responsibilities below describe where the boundary sits.
     </p>
   </section>
 
@@ -45,13 +42,11 @@ const sections = [
     <p class="section-number">02</p>
     <h2>Reporting Security Issues</h2>
     <p>
-      If you believe you have found a security vulnerability affecting DAK or DAK-operated
-      infrastructure, email{" "}<a href="mailto:security@ping.gg">security@ping.gg</a>. Please do not
-      disclose the issue publicly until we have had a reasonable opportunity to investigate and
-      remediate it. The repository also publishes this process in{" "}<a
-        href="https://github.com/ayyesu/DAK/blob/main/.github/SECURITY.md"
-        >.github/SECURITY.md</a
-      >.
+      If you believe you have found a security vulnerability affecting DAK or the website, email{" "}
+      <a href="mailto:security@ping.gg">security@ping.gg</a>, the address the repository publishes
+      in <a href="https://github.com/ayyesu/DAK/blob/main/.github/SECURITY.md">.github/SECURITY.md</a>.
+      Please do not disclose the issue publicly until we have had a reasonable opportunity to
+      investigate and remediate it.
     </p>
     <p>Please include, when available:</p>
     <ul>
@@ -85,62 +80,53 @@ const sections = [
       <li>Access only the minimum information needed to demonstrate the issue;</li>
       <li>Avoid disrupting availability, degrading performance, or damaging or deleting data;</li>
       <li>Not use social engineering, phishing, physical attacks, or denial-of-service testing;</li>
-      <li>Not test third-party services or infrastructure outside DAK’s control; and</li>
+      <li>Not test third-party services or infrastructure outside DAK's control; and</li>
       <li>Give us reasonable time to address the issue before public disclosure.</li>
     </ul>
     <p>
       This safe harbor does not authorize violations of law or activity outside the scope of this
-      policy. Vulnerability rewards are not guaranteed and, if offered, are determined by DAK
-      in its discretion.
+      policy. Vulnerability rewards are not guaranteed and, if offered, are determined by DAK in
+      its discretion.
     </p>
   </section>
 
   <section id="practices">
     <p class="section-number">04</p>
-    <h2>Our Security Practices</h2>
-    <p>
-      We use administrative, technical, and organizational safeguards designed for the nature of DAK and the information processed by DAK-operated services. These practices include:
-    </p>
+    <h2>How DAK Is Built to Be Safe</h2>
     <ul>
       <li>
-        <strong>Data minimization.</strong> DAK is designed so coding-session content can remain
-        between your clients, your environment, and the harnesses and providers you configure. We
-        process information through DAK-operated infrastructure only when needed for a feature
-        you enable.
+        <strong>Local first.</strong> The DAK server runs on your machine and stores projects,
+        threads, settings, and checkpoints in a local data directory. Your code and prompts go to
+        the agent tools you configured, not to DAK-operated servers; current releases are built
+        without a hosted relay.
       </li>
       <li>
-        <strong>Encrypted transport.</strong> DAK-operated network services use encrypted
-        transport. Supported connection flows use scoped credentials and security controls designed
-        to reduce unauthorized reuse.
+        <strong>Scoped pairing tokens.</strong> Clients connect to your DAK server with pairing
+        tokens, and different connection types are granted different permission scopes, checked on
+        the server for every protected operation.
       </li>
       <li>
-        <strong>Credential protection.</strong> DAK uses platform-provided protected storage for
-        credentials and session tokens where supported. We design operational logging to avoid
-        collecting secrets that are not needed to operate or troubleshoot the Services.
+        <strong>Protected credential storage.</strong> The desktop app stores saved connection
+        credentials using the operating system's protected storage (Electron safe storage) where
+        available.
       </li>
       <li>
-        <strong>Public source.</strong> The server, clients, and provider adapters are in one public
-        repository, so you can review how DAK handles credentials, sessions, and provider output.
+        <strong>Telemetry without secrets.</strong> Product usage events exclude prompts, file
+        contents, authentication tokens, and conversation IDs by design, and can be turned off with{" "}
+        <code>DAK_TELEMETRY_ENABLED=false</code>.
       </li>
       <li>
-        <strong>Access controls.</strong> Access to production systems and operational data is limited
-        according to job responsibilities and protected using authentication and authorization
-        controls.
+        <strong>Public source.</strong> The server, clients, and provider adapters are in one
+        public repository, so you can review how DAK handles credentials, sessions, and provider
+        output before you run it.
       </li>
       <li>
-        <strong>Maintenance and monitoring.</strong> We monitor DAK-operated services for
-        reliability and security events, review dependencies, and deploy updates and mitigations as
-        appropriate.
-      </li>
-      <li>
-        <strong>Established providers.</strong> We use specialized providers for services such as
-        authentication, hosting, and application distribution and evaluate the controls relevant to
-        their role.
+        <strong>HTTPS website.</strong> dak.codes is served over HTTPS by its host.
       </li>
     </ul>
     <p>
-      No system is completely secure. These practices reduce risk but do not guarantee that the Site
-      or Services will be free from vulnerabilities or unauthorized access.
+      No system is completely secure. These design choices reduce risk but do not guarantee that
+      the software or website will be free from vulnerabilities or unauthorized access.
     </p>
   </section>
 
@@ -148,18 +134,19 @@ const sections = [
     <p class="section-number">05</p>
     <h2>Your Responsibilities</h2>
     <p>
-      Because you control much of the DAK execution path, you play an important role in securing
-      it. You are responsible for:
+      Because DAK runs with your permissions on your machine and drives agent tools that can run
+      commands and edit files, securing that machine is part of securing DAK. You are responsible
+      for:
     </p>
     <ul>
-      <li>Keeping DAK, your operating systems, and connected tools up to date;</li>
+      <li>Keeping DAK, your operating system, and connected tools up to date;</li>
       <li>Securing your devices, repositories, environments, networks, and backups;</li>
-      <li>Protecting account, provider, repository, and environment credentials;</li>
+      <li>Protecting pairing tokens and provider, repository, and environment credentials;</li>
       <li>Using multi-factor authentication where your identity and coding-agent providers support it;</li>
       <li>Granting providers and integrations only the permissions they need;</li>
       <li>Reviewing commands, source changes, and other agent output before applying or executing it;</li>
       <li>Removing lost or unused devices and revoking credentials you believe may be compromised; and</li>
-      <li>Following the security policies of your selected harnesses, providers, and infrastructure.</li>
+      <li>Following the security policies of your selected agent tools, providers, and infrastructure.</li>
     </ul>
     <p>
       Do not send passwords, API keys, access tokens, or private keys in a vulnerability report.
@@ -171,8 +158,8 @@ const sections = [
     <p class="section-number">06</p>
     <h2>Updates to This Policy</h2>
     <p>
-      We may update this Security Policy as DAK, our infrastructure, and security practices
-      evolve. We will post revisions at this URL and update the dates above. Material changes to the
+      We may update this Security Policy as DAK and its security design evolve. We will post
+      revisions at this URL and update the dates above. Material changes to the
       vulnerability-reporting process or safe-harbor terms will apply prospectively.
     </p>
   </section>
@@ -181,14 +168,13 @@ const sections = [
     <p class="section-number">07</p>
     <h2>Contact Us</h2>
     <p>
-      Report security issues or ask security-related questions at{" "}<a
-        href="mailto:security@ping.gg">security@ping.gg</a
-      >.
+      Report security issues or ask security-related questions at{" "}
+      <a href="mailto:security@ping.gg">security@ping.gg</a>.
     </p>
     <p>
-      For general legal questions, contact{" "}<a href="mailto:legal@t3.tools">legal@t3.tools</a>.
-      For privacy requests, contact{" "}<a href="mailto:privacy@t3.tools">privacy@t3.tools</a>.
+      For privacy or legal questions, contact us through the{" "}
+      <a href="https://github.com/ayyesu/DAK">public repository</a> instead of opening a public
+      issue with sensitive details; if a matter needs a private channel, we will arrange one.
     </p>
   </section>
 </LegalPage>
-

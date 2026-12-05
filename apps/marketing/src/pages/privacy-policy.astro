@@ -3,12 +3,12 @@ import LegalPage from "../components/LegalPage.astro";
 
 const sections = [
   ["introduction", "Introduction"],
-  ["information", "Personal information we collect"],
-  ["uses", "How we use your personal information"],
-  ["sharing", "How we share your personal information"],
-  ["choices", "Your choices regarding your personal information"],
-  ["security", "Security of your personal information"],
-  ["international", "International users"],
+  ["information", "What DAK processes and collects"],
+  ["uses", "How we use information"],
+  ["sharing", "How information is shared"],
+  ["choices", "Your choices"],
+  ["security", "Security"],
+  ["international", "Where information is processed"],
   ["children", "Children"],
   ["do-not-track", "Do Not Track"],
   ["updates", "Updates to this Privacy Policy"],
@@ -18,440 +18,263 @@ const sections = [
 
 <LegalPage
   title="Privacy Policy · DAK"
-  description="How DAK handles information when you use DAK, app.dak.codes, and dak.codes."
+  description="How DAK handles information: what stays on your machine, what telemetry leaves it, and your choices."
   heading="DAK Privacy Policy"
-  lede="This Privacy Policy describes how DAK collects, uses, and shares personal information when you use the DAK desktop and hosted web applications, visit the dak.codes marketing site, or use the optional DAK Connect service."
-  effectiveDate="2026-10-06"
-  lastUpdated="2026-10-06"
+  lede="DAK is open-source software that runs on your machine. This policy describes what DAK software processes locally, the limited product telemetry it sends by default, and what happens when you visit dak.codes."
+  effectiveDate="2026-12-05"
+  lastUpdated="2026-12-05"
   sections={sections}
 >
   <section id="introduction">
-          <p class="section-number">01</p>
-          <h2>Introduction</h2>
-          <p>
-            This Privacy Policy (the “Policy”) describes how DAK (“DAK,” “we,” or “us”) collects, uses, and shares personal information when you use the DAK desktop applications, the hosted DAK web application located at
-            {" "}<a href="https://app.dak.codes">https://app.dak.codes</a>, or the optional DAK Connect
-            service (together, the “Services”), or visit the DAK marketing website located at
-            {" "}<a href="https://dak.codes">https://dak.codes</a> (the “Site”). This Policy applies to
-            personal information we collect through the Site and the Services, as well as personal
-            information you provide to us directly.
-          </p>
-          <p>
-            By using the Site or the Services, you acknowledge the practices described in this
-            Policy. If you do not agree with this Policy, please do not use the Site or the Services.
-            This Policy does not govern third-party coding agents, artificial-intelligence providers,
-            identity providers, or environments that you choose to connect to DAK; those third
-            parties process information under their own terms and privacy policies.
-          </p>
-        </section>
+    <p class="section-number">01</p>
+    <h2>Introduction</h2>
+    <p>
+      DAK is open-source software (MIT License) that runs locally: a desktop app and a local
+      server (<code>npx dak</code>) that serves the web client and drives the coding-agent tools
+      you configure. This policy covers the DAK software, the marketing website at{" "}
+      <a href="https://dak.codes">https://dak.codes</a>, and the public repository and releases at{" "}
+      <a href="https://github.com/ayyesu/DAK">github.com/ayyesu/DAK</a>.
+    </p>
+    <p>
+      Current releases built from this repository do not include a DAK account system or a hosted
+      relay service. You do not create a DAK account to use the software, and clients pair directly
+      with your environment using a pairing token. The repository contains code for an optional
+      relay that an operator can self-host, but public releases are built without it.
+    </p>
+    <p>
+      This policy does not govern the coding agents and AI providers you choose to connect. When
+      you send prompts or files through DAK, they go to the tools you configured on your machine,
+      and those tools process information under their own terms and privacy policies.
+    </p>
+  </section>
 
-        <section id="information">
-          <p class="section-number">02</p>
-          <h2>Personal Information We Collect</h2>
+  <section id="information">
+    <p class="section-number">02</p>
+    <h2>What DAK Processes and Collects</h2>
 
-          <p>
-            We collect personal information about you in different ways depending on how you use
-            DAK and which optional features you enable.
-          </p>
+    <h3>Data stored on your machine</h3>
+    <p>
+      The DAK server runs on your machine and stores its working data locally, in DAK's local data
+      directory: projects you open, threads and messages, agent output, file changes and
+      checkpoints, settings, and saved connection details. The desktop app stores saved connection
+      credentials using the operating system's protected storage (Electron safe storage) where
+      available. The web client additionally keeps small amounts of state in your browser's local
+      storage, such as a client identifier, drafts, and preferences.
+    </p>
+    <p>
+      The maintainers of this repository do not receive this local data. It leaves your machine
+      only when a feature you use sends it somewhere: for example, prompts and files go to the
+      coding-agent tools you configured, and the product telemetry described below goes to PostHog.
+    </p>
 
-          <h3>Personal Information From Users of DAK</h3>
+    <h3>Product usage telemetry</h3>
+    <p>
+      By default, the DAK server sends anonymous product usage events to{" "}
+      <a href="https://posthog.com/privacy">PostHog</a>. These events cover:
+    </p>
+    <ul>
+      <li>
+        Completed provider turns: provider, model and reasoning effort when reported, runtime
+        mode, terminal status, duration, and main-agent token counts when the provider reports
+        them;
+      </li>
+      <li>
+        Client connections and activity: client surface, app version, operating system, device
+        type, browser (for the web client), and connection method;
+      </li>
+      <li>A server startup heartbeat: counts of projects and threads;</li>
+      <li>
+        ChatGPT sign-in flow outcomes: success, failure, expiry or cancellation, duration, and
+        counts of connected accounts (never account identifiers or credentials).
+      </li>
+    </ul>
+    <p>
+      Events are linked with a hashed identifier: a SHA-256 hash of your Codex account ID or
+      Claude user ID found on this machine, or, if neither exists, a random installation ID
+      generated and stored locally. Events do not include prompts, responses, file contents,
+      authentication tokens, conversation IDs, or raw provider output. You can turn telemetry off
+      entirely; see "Your Choices" below.
+    </p>
 
-          <p>
-            When you use DAK, we may collect the following categories of personal information:
-          </p>
-          <ul>
-            <li>
-              <strong>Account information.</strong> If you create or sign in to a DAK account, we
-              receive general identifiers and profile information from our authentication provider
-              and the identity provider you select. This may include your name, email address,
-              profile image, user ID, sign-in method, and authentication credentials or tokens.
-            </li>
-            <li>
-              <strong>Environment and device information.</strong> If you enable DAK Connect, we
-              process information needed to connect and secure your environments and devices,
-              including identifiers, labels you assign, public keys, connection endpoints,
-              credential hashes, connection status, app and operating-system versions, and
-              notification preferences.
-            </li>
-            <li>
-              <strong>Agent activity and notifications.</strong> If you enable notifications or Live
-              Activities, we process push tokens and limited activity information needed to provide
-              those features, such as project and thread titles, model name, status, and activity
-              headline.
-            </li>
-            <li>
-              <strong>Product usage data.</strong> By default, DAK sends product usage events to
-              PostHog, associated with a hashed account or installation identifier. Events include
-              the provider, model, reasoning effort, permission mode, turn result, duration, and
-              main-agent token totals when available. Events do not include prompts, responses, file
-              contents, authentication tokens, conversation IDs, raw provider events, or child-agent
-              output. You can turn this off at any time; see “Product Usage Data” under Your Choices
-              below.
-            </li>
-            <li>
-              <strong>Information you provide to us.</strong> We collect information that you choose
-              to provide when you request support, send feedback, or otherwise communicate with us.
-            </li>
-          </ul>
+    <h3>The marketing website</h3>
+    <p>
+      dak.codes is a static website hosted on Vercel. Like any web host, Vercel receives standard
+      request data for each visit, such as your IP address, browser user agent, the page requested,
+      and timestamps. The site's own code sets no cookies and loads no analytics or advertising
+      trackers.
+    </p>
 
-          <h3>Personal Information From Users of Our Site Generally</h3>
-          <p>
-            When you visit the Site or use online portions of the Services, we and our service
-            providers may automatically log online identifiers and internet-activity information,
-            including your Internet Protocol (IP) address, device and operating-system type, browser
-            or app type and version, pages viewed, access times, request timestamps, connection
-            events, latency, error details, and diagnostic traces. The amount of information we
-            collect depends on the Services you use and your device and browser settings.
-          </p>
-          <p>
-            We use operational and diagnostic information to provide, secure, maintain, and
-            troubleshoot the Services, not for targeted advertising.
-          </p>
+    <h3>Information you send us</h3>
+    <p>
+      If you contact the project through GitHub issues or discussions, or by email, we receive what
+      you choose to include in that message. Please do not include secrets or private code in
+      public issues.
+    </p>
+  </section>
 
-          <h3>Information We Get From Others</h3>
-          <p>
-            We may receive personal information from service providers that help us operate the
-            Services, such as authentication and identity providers, app stores, device-platform
-            providers, and coding-agent providers you choose to use. We may combine this information
-            with information we collect through the Site and the Services.
-          </p>
+  <section id="uses">
+    <p class="section-number">03</p>
+    <h2>How We Use Information</h2>
+    <ul>
+      <li>To run the local software and carry out the requests you make in it;</li>
+      <li>To send your prompts and files to the coding-agent tools you configured;</li>
+      <li>To understand, through the telemetry above, which providers and versions are used and where reliability problems occur;</li>
+      <li>To operate and secure dak.codes;</li>
+      <li>To respond to support requests and public reports you send us; and</li>
+      <li>To comply with applicable law.</li>
+    </ul>
 
-          <h3>Cookies and Local Storage</h3>
-          <p>
-            The Site and online portions of the Services may use cookies or similar technologies to
-            operate essential features, maintain sessions, remember preferences, and understand
-            whether the Services are functioning correctly. DAK also stores connection settings,
-            credentials, preferences, drafts, and cached thread, file, branch, and server metadata on
-            your device. Credentials and session tokens use platform-provided protected storage where
-            supported. Information stored only on your device is not collected by DAK unless it
-            is transmitted as part of a feature you use.
-          </p>
+    <h3>Training of AI Models</h3>
+    <p>
+      We do not use your prompts, source code, or agent output to train artificial-intelligence
+      models.
+    </p>
+  </section>
 
-          <h3>Device Permissions</h3>
-          <ul>
-            <li>
-              <strong>Camera.</strong> Used when you choose to scan a pairing QR code. Camera frames
-              are processed on your device.
-            </li>
-            <li>
-              <strong>Photos and files.</strong> Items you select are accessed only to preview them or
-              attach them to a request you initiate.
-            </li>
-            <li>
-              <strong>Notifications.</strong> Used only if you enable agent-status notifications or
-              Live Activities.
-            </li>
-            <li>
-              <strong>Local network.</strong> Used to discover or connect to DAK environments
-              accessible from your machine over the network.
-            </li>
-          </ul>
-        </section>
+  <section id="sharing">
+    <p class="section-number">04</p>
+    <h2>How Information Is Shared</h2>
+    <p>DAK software shares information only in these cases:</p>
+    <ul>
+      <li>
+        <strong>Providers you configure.</strong> Your prompts, selected files, and agent
+        instructions are sent to the coding-agent tools installed in your environment. Those
+        tools process data under their own terms.
+      </li>
+      <li>
+        <strong>PostHog.</strong> The anonymous product usage events described above. You can view{" "}
+        <a href="https://posthog.com/privacy">PostHog's privacy policy</a>.
+      </li>
+      <li>
+        <strong>Vercel.</strong> Hosts dak.codes and receives standard web request data. You can
+        view <a href="https://vercel.com/legal/privacy-notice">Vercel's privacy notice</a>.
+      </li>
+      <li>
+        <strong>GitHub.</strong> Hosts the public repository and release downloads. If you browse
+        GitHub, sign in, or file an issue, GitHub processes that activity under its own terms.
+      </li>
+      <li>
+        <strong>At your direction or as required by law.</strong> Information you choose to send us
+        (for example, in a support request), or disclosures required by legal process.
+      </li>
+    </ul>
+    <p>
+      We do not sell personal information and do not share information for targeted advertising.
+    </p>
+  </section>
 
-        <section id="uses">
-          <p class="section-number">03</p>
-          <h2>How We Use Your Personal Information</h2>
-          <p>
-            Subject to this Policy and applicable terms governing third-party applications and
-            services, we may use personal information for the following purposes:
-          </p>
-          <ul>
-            <li>To establish and verify your identity and authenticate your account;</li>
-            <li>To link and protect devices and environments and deliver optional notifications;</li>
-            <li>To process and fulfill requests you make through the Services;</li>
-            <li>To provide customer service and respond to support requests and feedback;</li>
-            <li>To communicate with you about the Services and your relationship with us;</li>
-            <li>To monitor reliability, prevent abuse, and investigate security incidents;</li>
-            <li>To comply with applicable law and enforce the terms governing the Services; and</li>
-            <li>
-              To analyze and improve DAK using product usage data and aggregated,
-              de-identified, or other anonymous operational information.
-            </li>
-          </ul>
+  <section id="choices">
+    <p class="section-number">05</p>
+    <h2>Your Choices</h2>
 
-          <h3>Training of AI Models</h3>
-          <p>
-            We do not use your personal information, source code, prompts, or agent responses to
-            train artificial-intelligence models.
-          </p>
+    <h3>Turn off product telemetry</h3>
+    <p>
+      Set the environment variable <code>DAK_TELEMETRY_ENABLED=false</code> where DAK runs (for
+      example, in your shell profile or the desktop app's environment) and restart DAK. No product
+      usage events are recorded or sent while it is set.
+    </p>
 
-          <h3>Compliance and Protection</h3>
-          <p>We may use personal information to:</p>
-          <ul>
-            <li>Comply with applicable laws, lawful requests, and legal process;</li>
-            <li>Protect the rights, privacy, safety, and property of DAK, our users, and others;</li>
-            <li>Audit our internal processes for legal, contractual, and policy compliance;</li>
-            <li>Enforce the terms and conditions that govern the Site and the Services; and</li>
-            <li>
-              Prevent, identify, investigate, and deter fraudulent, harmful, unauthorized,
-              unethical, or illegal activity, including cyberattacks and identity theft.
-            </li>
-          </ul>
-          <p>
-            We may also use personal information for other purposes consistent with this Policy or
-            explained to you when we collect the information.
-          </p>
-        </section>
+    <h3>Control local data</h3>
+    <p>
+      Local data stays on your machine until you remove it. You can disconnect environments from
+      DAK's Connections settings, sign out of provider tools with those tools' own commands, clear
+      the web client's site data in your browser, and delete DAK's local data directory to remove
+      its stored state from that machine.
+    </p>
 
-        <section id="sharing">
-          <p class="section-number">04</p>
-          <h2>How We Share Your Personal Information</h2>
-          <p>
-            We may disclose the categories of personal information described above to the following
-            categories of third parties:
-          </p>
+    <h3>Retention and deletion</h3>
+    <p>
+      Local data is retained only on your machine and for as long as you keep it. Telemetry events
+      are retained by PostHog under its policy. To ask about telemetry data associated with your
+      installation identifier, or to raise a privacy request, contact us through the{" "}
+      <a href="https://github.com/ayyesu/DAK">public repository</a>. Deleting local DAK data does
+      not delete information held by the coding-agent providers you configured; manage that data
+      with those providers.
+    </p>
 
-          <h3>Providers You Choose</h3>
-          <p>
-            At your direction, prompts, files, and related content are sent to coding agents and
-            artificial-intelligence providers configured in your environment. Because you bring and
-            configure your own coding-agent harness and provider, the applicable third parties vary.
-            Those providers process information under their own terms and privacy policies.
-          </p>
+    <h3>Your privacy rights</h3>
+    <p>
+      Depending on where you live, you may have rights to request access to, correction of,
+      deletion of, or a portable copy of personal information we hold, or to restrict or object to
+      certain processing. Because most DAK data never leaves your machine, most such requests are
+      answered by the local controls above. For anything we do hold, contact us through the public
+      repository and we will respond after verifying that the request is yours.
+    </p>
+  </section>
 
-          <h3>Third-Party Service Providers</h3>
-          <p>
-            We use third-party service providers to help provide the Services and operate our
-            business. Depending on the features you use, these providers may include:
-          </p>
-          <ul class="provider-list">
-            <li>
-              <strong>Clerk</strong> <em>(Clerk, Inc.)</em>.<br />
-              We use Clerk to provide account authentication.<br />
-              You can view Clerk's privacy policy here:{" "}<a href="https://clerk.com/legal/privacy"
-                >https://clerk.com/legal/privacy</a
-              >.
-            </li>
-            <li>
-              <strong>Cloudflare</strong> <em>(Cloudflare, Inc.)</em>.<br />
-              We use Cloudflare for networking, DAK Connect infrastructure, and content delivery.<br />
-              You can view Cloudflare's privacy policy here:{" "}<a
-                href="https://www.cloudflare.com/policies/privacy/"
-                >https://www.cloudflare.com/policies/privacy/</a
-              >.
-            </li>
-            <li>
-              <strong>PlanetScale</strong> <em>(PlanetScale, Inc.)</em>.<br />
-              We use PlanetScale to host the database that supports DAK Connect.<br />
-              You can view PlanetScale's privacy policy here:{" "}<a
-                href="https://planetscale.com/legal/privacy"
-                >https://planetscale.com/legal/privacy</a
-              >.
-            </li>
-            <li>
-              <strong>Vercel</strong> <em>(Vercel Inc.)</em>.<br />
-              We use Vercel to host and deploy the DAK Site.<br />
-              You can view Vercel's privacy notice here:{" "}<a
-                href="https://vercel.com/legal/privacy-notice"
-                >https://vercel.com/legal/privacy-notice</a
-              >.
-            </li>
-            <li>
-              <strong>PostHog</strong> <em>(PostHog, Inc.)</em>.<br />
-              We use PostHog to receive and analyze product usage data.<br />
-              You can view PostHog's privacy policy here:{" "}<a href="https://posthog.com/privacy"
-                >https://posthog.com/privacy</a
-              >.
-            </li>
-            <li>
-              <strong>Axiom</strong> <em>(Axiom, Inc.)</em>.<br />
-              We use Axiom for operational diagnostics that help us maintain and troubleshoot the
-              Services.<br />
-              You can view Axiom's privacy policy here:{" "}<a
-                href="https://axiom.co/docs/legal/privacy">https://axiom.co/docs/legal/privacy</a
-              >.
-            </li>
-            <li>
-              <strong>Apple</strong> <em>(Apple Inc.)</em>.<br />
-              We use Apple services for app distribution, optional authentication, and platform
-              notifications.<br />
-              You can view Apple's privacy policy here:{" "}<a
-                href="https://www.apple.com/legal/privacy/">https://www.apple.com/legal/privacy/</a
-              >.
-            </li>
-            <li>
-              <strong>Google</strong> <em>(Google LLC)</em>.<br />
-              We use Google services for app distribution and optional authentication.<br />
-              You can view Google's privacy policy here:{" "}<a
-                href="https://policies.google.com/privacy">https://policies.google.com/privacy</a
-              >.
-            </li>
-          </ul>
-          <p>
-            These providers process information for us under their own contractual and privacy
-            obligations.
-          </p>
+  <section id="security">
+    <p class="section-number">06</p>
+    <h2>Security</h2>
+    <p>
+      Clients connect to your DAK server with scoped pairing tokens; different connection types
+      are granted different scopes. The desktop app keeps saved connection credentials in the
+      operating system's protected storage where available. Product telemetry events exclude
+      prompts, file contents, tokens, and conversation IDs by design. dak.codes is served over
+      HTTPS by its host.
+    </p>
+    <p>
+      No software is completely secure, and the machine running DAK is yours to secure: anyone with
+      access to it, or to a client paired with it, can use DAK through that access. See the{" "}
+      <a href="/security-policy">Security Policy</a> for how to report vulnerabilities.
+    </p>
+  </section>
 
-          <h3>Affiliates and Professional Advisors</h3>
-          <p>
-            We may share personal information with our affiliates for purposes consistent with this
-            Policy and with lawyers, accountants, bankers, and other professional advisors in the
-            course of the services they provide to us.
-          </p>
+  <section id="international">
+    <p class="section-number">07</p>
+    <h2>Where Information Is Processed</h2>
+    <p>
+      DAK software runs on your own machine. Information leaves it only for the destinations above:
+      the coding-agent tools you configured, PostHog's hosted service (US region by default), and
+      standard web requests to dak.codes, the repository, and release downloads. Those providers
+      process requests in the regions they operate.
+    </p>
+  </section>
 
-          <h3>Corporate Restructuring</h3>
-          <p>
-            We may share some or all personal information in connection with or during negotiation of
-            a merger, financing, acquisition, reorganization, bankruptcy, dissolution, sale of
-            assets, or similar transaction. If another company acquires DAK or its assets, that
-            company may possess the personal information collected by us and assume the rights and
-            obligations described in this Policy.
-          </p>
+  <section id="children">
+    <p class="section-number">08</p>
+    <h2>Children</h2>
+    <p>
+      DAK is not intended for children under 13, and you must be at least 13 years old to use it.
+      We do not knowingly collect personal information from children under 13. If you believe a
+      child under 13 has sent us personal information, contact us through the public repository so
+      we can take appropriate action.
+    </p>
+  </section>
 
-          <h3>Legal and Safety Disclosures</h3>
-          <p>
-            We may disclose personal information if we believe in good faith that disclosure is
-            necessary to comply with law or legal process; protect or defend the rights, property, or
-            safety of DAK, users of the Site or the Services, or others; investigate or prevent
-            fraud, abuse, or unlawful activity; or enforce this Policy and the terms governing the
-            Services. We may also share personal information at your direction, with your consent, or
-            as described to you when the information is collected.
-          </p>
+  <section id="do-not-track">
+    <p class="section-number">09</p>
+    <h2>Do Not Track</h2>
+    <p>
+      Browser "Do Not Track" signals do not affect the server-side product telemetry described
+      above. To stop that telemetry, set <code>DAK_TELEMETRY_ENABLED=false</code>. The marketing
+      website loads no advertising or cross-site tracking, so there is nothing to opt out of there.
+    </p>
+  </section>
 
-          <h3>No Sale of Personal Information</h3>
-          <p>
-            We do not sell your personal information or share it for cross-context behavioral or
-            targeted advertising.
-          </p>
+  <section id="updates">
+    <p class="section-number">10</p>
+    <h2>Updates to This Privacy Policy</h2>
+    <p>
+      We may update this policy from time to time. If we make material changes, we will post the
+      revised policy at this URL and update the dates above. Changes take effect when the revised
+      policy is posted here.
+    </p>
+  </section>
 
-          <h3>Third-Party Websites and Services</h3>
-          <p>
-            The Site and the Services may contain links to third-party websites or services. When you
-            follow a third-party link or connect a third-party service, that third party may collect
-            personal information from you. We do not control and are not responsible for the privacy
-            practices or content of third parties.
-          </p>
-        </section>
-
-        <section id="choices">
-          <p class="section-number">05</p>
-          <h2>Your Choices Regarding Your Personal Information</h2>
-
-          <h3>Account and Connection Choices</h3>
-          <p>
-            You may use local or direct connections without signing in to a DAK account. You can
-            disconnect environments, sign out, disable optional notifications and Live Activities,
-            and clear local caches from Settings. You can grant or revoke camera, photo, local-network,
-            and notification permissions in your device settings.
-          </p>
-
-          <h3>Product Usage Data</h3>
-          <p>
-            To stop sending product usage data, set the environment variable{" "}
-            <code>DAK_TELEMETRY_ENABLED=false</code>{" "}where DAK runs, for example in your
-            shell profile, and restart DAK. This stops product events from being recorded or sent.
-          </p>
-
-          <h3>Cookies and Local Data</h3>
-          <p>
-            You can use your browser settings to stop accepting or to delete cookies, although some
-            portions of the Site or the Services may not function correctly as a result. Information
-            stored only on your device remains there until you clear it, remove the relevant
-            connection, or uninstall the app. The desktop and web apps provide cache controls in Settings.
-          </p>
-
-          <h3>Retention and Deletion</h3>
-          <p>
-            We retain account, environment-link, device-registration, notification, and security
-            information while your account or the relevant feature is active and for as long as
-            reasonably necessary to provide the Services, protect them from abuse, comply with law,
-            and resolve disputes. Operational diagnostic traces are retained for a limited period for
-            troubleshooting and security review. Some records may remain longer in backups or where
-            retention is required for security, fraud prevention, or legal compliance.
-          </p>
-          <p>
-            To request deletion of your DAK account and associated DAK Connect data, email{" "}<a
-              href="mailto:privacy@t3.tools">privacy@t3.tools</a
-            >{" "}from the email address associated with your account. We may need to verify your
-            identity. Deleting a DAK account does not delete information held by an environment or
-            coding-agent provider you control; contact those providers or delete that information
-            directly.
-          </p>
-
-          <h3>Your Privacy Rights</h3>
-          <p>
-            Depending on where you live, you may have rights to request access to, correction of,
-            deletion of, or a portable copy of your personal information, or to restrict or object
-            to certain processing. You may also have the right to appeal our response or complain to
-            a data-protection authority. We will honor applicable rights after verifying your
-            request.
-          </p>
-        </section>
-
-        <section id="security">
-          <p class="section-number">06</p>
-          <h2>Security of Your Personal Information</h2>
-          <p>
-            DAK is committed to protecting the security of your personal information. We use
-            administrative, technical, and organizational safeguards designed to protect personal
-            information from unauthorized access, use, or disclosure. These safeguards include
-            encrypted network transport, scoped and proof-bound access tokens for supported
-            connection flows, protected credential storage, and redaction of authorization headers
-            from relay diagnostics.
-          </p>
-          <p>
-            No method of transmission over the Internet or method of electronic storage is completely
-            secure. While we use reasonable efforts to protect personal information, we cannot
-            guarantee its absolute security. You are responsible for securing the environments,
-            coding-agent accounts, credentials, and networks that you connect to DAK.
-          </p>
-        </section>
-
-        <section id="international">
-          <p class="section-number">07</p>
-          <h2>International Users</h2>
-          <p>
-            The Site and the Services are provided from the United States and are governed by United
-            States law. If you use the Site or the Services from outside the United States, your
-            personal information may be transferred to and processed in the United States and other
-            countries where we or our service providers operate. Where required, we use lawful
-            safeguards for international transfers of personal information.
-          </p>
-        </section>
-
-        <section id="children">
-          <p class="section-number">08</p>
-          <h2>Children</h2>
-          <p>
-            The Site and the Services are not intended for children under 13 years of age, and you
-            must be at least 13 years old to use them. We do not knowingly collect, use, or disclose
-            personal information from children under 13. If you believe a child under 13 has provided
-            us with personal information, please contact us so that we can take appropriate action.
-          </p>
-        </section>
-
-        <section id="do-not-track">
-          <p class="section-number">09</p>
-          <h2>Do Not Track</h2>
-          <p>
-            We currently do not respond to browser “Do Not Track” signals. DAK does not use
-            personal information for cross-context behavioral or targeted advertising.
-          </p>
-        </section>
-
-        <section id="updates">
-          <p class="section-number">10</p>
-          <h2>Updates to This Privacy Policy</h2>
-          <p>
-            We reserve the right to update this Policy from time to time. If we make material changes,
-            we will post the revised Policy at this URL, update the “Last Updated” and “Effective Date”
-            above, and provide any additional notice required by law. Except as otherwise indicated,
-            changes become effective when the revised Policy is posted.
-          </p>
-        </section>
-
-        <section id="contact">
-          <p class="section-number">11</p>
-          <h2>Contact Us</h2>
-          <p>
-            If you have questions about this Policy or wish to make a privacy or deletion request,
-            please contact us at:
-          </p>
-          <address>
-            <strong>DAK</strong><br />
-            Public repository: <a href="https://github.com/ayyesu/DAK">github.com/ayyesu/DAK</a>
-          </address>
-          <a class="contact-link" href="mailto:privacy@t3.tools">privacy@t3.tools</a>
+  <section id="contact">
+    <p class="section-number">11</p>
+    <h2>Contact Us</h2>
+    <p>
+      Privacy questions and requests go through the public repository, so there is a written
+      record:
+    </p>
+    <address>
+      <strong>DAK</strong><br />
+      Public repository: <a href="https://github.com/ayyesu/DAK">github.com/ayyesu/DAK</a>
+    </address>
+    <p>
+      For security vulnerabilities, follow the process in the{" "}
+      <a href="/security-policy">Security Policy</a> instead of opening a public issue.
+    </p>
   </section>
 </LegalPage>
-
