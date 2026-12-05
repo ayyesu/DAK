@@ -4,6 +4,7 @@ import socialCard from "../assets/social-card.webp";
 import dakPortrait from "../assets/dak-portrait.png";
 import bricolageLatinUrl from "../assets/fonts/bricolage-grotesque-latin.woff2?url";
 import { CONTRIBUTING_URL, GITHUB_ISSUES_URL, GITHUB_REPOSITORY_URL } from "../lib/site";
+import { RELEASES_URL } from "../lib/releases";
 import "../styles/fonts.css";
 
 interface Props {
@@ -89,9 +90,7 @@ const relativeAsset = (src: string) => `${assetPrefix}${src.replace(/^\//, "")}`
       <nav class="nav">
         <div class="nav-inner">
           <a href="/" class="nav-brand" aria-label="DAK home">
-            <img src="/apple-touch-icon.png" alt="" width="22" height="22" class="nav-brand-mark" />
-            <span class="nav-brand-name">DAK</span>
-            <span class="nav-beta">BETA</span>
+            <img src="/apple-touch-icon.png" alt="" width="26" height="26" class="nav-brand-mark" />
           </a>
           <div class="nav-center">
             <a class="nav-link" href="/#features"
@@ -99,7 +98,7 @@ const relativeAsset = (src: string) => `${assetPrefix}${src.replace(/^\//, "")}`
             >
             <a class="nav-link" href="/#providers">Providers</a>
             <a class="nav-link" href="/#open-source">Open source</a>
-            <a class="nav-link" href="https://github.com/ayyesu/DAK/releases" target="_blank" rel="noreferrer">Changelog</a>
+            <a class="nav-link" href={RELEASES_URL} target="_blank" rel="noreferrer">Changelog</a>
             <a class="nav-link" href="/download">Download</a>
           </div>
           <div class="nav-right">
@@ -128,7 +127,7 @@ const relativeAsset = (src: string) => `${assetPrefix}${src.replace(/^\//, "")}`
             <li><a href="/#install" data-search="install download setup get started">Install</a></li>
             <li><a href="/#open-source" data-search="open source mit license github contribute">Open source</a></li>
             <li><a href="/download" data-search="download mac windows linux">Download</a></li>
-            <li><a href="https://github.com/ayyesu/DAK/releases" target="_blank" rel="noreferrer" data-search="changelog releases updates">Changelog</a></li>
+            <li><a href={RELEASES_URL} target="_blank" rel="noreferrer" data-search="changelog releases updates">Changelog</a></li>
             <li><a href="https://github.com/ayyesu/DAK" target="_blank" rel="noreferrer" data-search="github repository source code">GitHub repository</a></li>
           </ul>
           <p class="search-empty" id="site-search-empty" hidden>No results</p>
@@ -442,18 +441,7 @@ const relativeAsset = (src: string) => `${assetPrefix}${src.replace(/^\//, "")}`
     overflow: hidden;
   }
 
-  /* Shared navbar pieces (also used by the homepage top bar). */
-  .nav-beta {
-    margin-left: 8px;
-    padding: 1.5px 6px;
-    border: 1px solid var(--border-strong);
-    border-radius: 999px;
-    font-size: 9px;
-    font-weight: 700;
-    letter-spacing: 0.08em;
-    color: var(--fg-muted);
-    line-height: 1.4;
-  }
+  /* Shared navbar pieces (also used by the homepage navbar). */
 
   .nav-center {
     position: absolute;
@@ -683,13 +671,6 @@ const relativeAsset = (src: string) => `${assetPrefix}${src.replace(/^\//, "")}`
 
   .nav-brand-mark { border-radius: 6px; }
 
-  .nav-brand-name {
-    font-size: 16px;
-    font-weight: 650;
-    letter-spacing: -0.025em;
-    line-height: 1;
-  }
-
   .nav-right {
     display: inline-flex;
     align-items: center;
@@ -708,6 +689,12 @@ const relativeAsset = (src: string) => `${assetPrefix}${src.replace(/^\//, "")}`
 
   .nav-link:hover {
     color: var(--fg);
+  }
+
+  /* Homepage scrollspy marks the section being read. */
+  .nav-link.is-active {
+    color: var(--fg);
+    font-weight: 600;
   }
 
   .nav-stars {

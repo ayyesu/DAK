@@ -104,28 +104,28 @@ const contribute = [
   description="DAK is a free, open source desktop app for running Codex, Claude Code, Cursor, Grok, OpenCode, and Antigravity in one window."
 >
   <div class="app">
-    <header class="topbar">
-      <a href="#overview" class="nav-brand" aria-label="DAK home">
-        <img src="/apple-touch-icon.png" alt="" width="22" height="22" class="nav-brand-mark" />
-        <span class="nav-brand-name">DAK</span>
-        <span class="nav-beta">BETA</span>
-      </a>
-      <nav class="topnav" aria-label="Sections">
-        <a class="topnav-link" href="#features"
-          >Product <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg></a
-        >
-        <a class="topnav-link" href="#providers">Providers</a>
-        <a class="topnav-link" href="#open-source">Open source</a>
-        <a class="topnav-link" href="https://github.com/ayyesu/DAK/releases" target="_blank" rel="noreferrer">Changelog</a>
-        <a class="topnav-link" href="/download">Download</a>
-      </nav>
-      <div class="topbar-actions">
-        <button class="nav-search" type="button" data-open-search aria-label="Search DAK">
-          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7" /><path d="m21 21-4.3-4.3" /></svg>
-          <span class="nav-search-label">Search</span>
-          <kbd>⌘K</kbd>
-        </button>
-        <a class="btn btn--sm" href="/download">Get started</a>
+    <header class="nav">
+      <div class="nav-inner">
+        <a href="#overview" class="nav-brand" aria-label="DAK home">
+          <img src="/apple-touch-icon.png" alt="" width="26" height="26" class="nav-brand-mark" />
+        </a>
+        <nav class="nav-center" aria-label="Sections">
+          <a class="nav-link" href="#features"
+            >Product <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg></a
+          >
+          <a class="nav-link" href="#providers">Providers</a>
+          <a class="nav-link" href="#open-source">Open source</a>
+          <a class="nav-link" href={RELEASES_URL} target="_blank" rel="noreferrer">Changelog</a>
+          <a class="nav-link" href="/download">Download</a>
+        </nav>
+        <div class="nav-right">
+          <button class="nav-search" type="button" data-open-search aria-label="Search DAK">
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7" /><path d="m21 21-4.3-4.3" /></svg>
+            <span class="nav-search-label">Search</span>
+            <kbd>⌘K</kbd>
+          </button>
+          <a class="btn btn-primary nav-cta" href="/download">Get started</a>
+        </div>
       </div>
     </header>
 
@@ -564,7 +564,7 @@ const contribute = [
   }
 
   // The top nav marks the section you are reading.
-  const navItems = Array.from(document.querySelectorAll<HTMLAnchorElement>(".topnav-link"));
+  const navItems = Array.from(document.querySelectorAll<HTMLAnchorElement>(".nav-center .nav-link"));
   if (navItems.length > 0 && "IntersectionObserver" in window) {
     const setActive = (id: string) => {
       navItems.forEach((item) =>
@@ -776,64 +776,14 @@ const contribute = [
     min-height: 100svh;
   }
 
-  /* ── Top bar ──────────────────────────────────────────── */
-  .topbar {
-    position: fixed;
-    inset: 0 0 auto 0;
-    height: 54px;
-    z-index: 40;
-    display: flex;
-    align-items: center;
-    gap: 20px;
-    padding: 0 clamp(16px, 4vw, 40px);
-    background: var(--chrome);
-    backdrop-filter: blur(24px) saturate(150%);
-    -webkit-backdrop-filter: blur(24px) saturate(150%);
-    border-bottom: 1px solid var(--line);
-  }
-
-  .topbar-name {
-    font-family: var(--font-sans);
-    font-size: 16px;
-    font-weight: 600;
-    letter-spacing: -0.02em;
-  }
-
-  /* The nav is centred on the viewport, not on the gap the brand and the
-     button leave behind, so it does not drift as the button label changes. */
-  .topnav {
-    position: absolute;
-    left: 50%;
-    transform: translateX(-50%);
-    display: flex;
-    align-items: center;
-    gap: 4px;
-  }
-
-  .topnav-link {
-    padding: 6px 11px;
-    border-radius: var(--ctl-r);
-    font-size: 13px;
-    color: var(--ink-2);
-    transition: color 0.18s ease, background 0.18s ease;
-  }
-
-  .topnav-link:hover { background: rgb(255 255 255 / 8%); color: var(--ink); }
-
-  .topnav-link.is-active {
-    background: rgb(255 255 255 / 10%);
-    color: var(--blue);
-    font-weight: 500;
-  }
-
-  /* Right-side actions pin to the edge; the centred nav hides before it
-     could run underneath them (see the 1150px breakpoint below). */
+  /* The navbar is the shared Layout .nav (logo only, centred links,
+     search, Get started); the sticky bar sits in flow above the pane. */
 
   /* ── Pane ─────────────────────────────────────────────── */
   .pane {
     width: 100%;
     max-width: 1240px;
-    margin: 54px auto 0;
+    margin: 0 auto;
     padding: 0 clamp(20px, 5vw, 56px);
   }
 
@@ -1971,30 +1921,10 @@ const contribute = [
   }
 
 
-  .topnav-link {
-    display: inline-flex;
-    align-items: center;
-    gap: 4px;
-  }
-
   /* A failed image sits on the dark stage instead of flashing a white box. */
   .shot img,
   .showcase-shot img {
     background: #111111;
-  }
-
-  .topbar-actions {
-    display: inline-flex;
-    align-items: center;
-    gap: 10px;
-    margin-left: auto;
-    flex: none;
-  }
-
-  .topbar-actions .btn {
-    border-radius: 999px;
-    padding: 0 15px;
-    font-weight: 600;
   }
 
   .agent-note {
@@ -2104,12 +2034,6 @@ const contribute = [
   }
 
   /* ── Narrow ───────────────────────────────────────────── */
-  /* Below this width the centred nav would run underneath the brand or the
-     right-side actions, so it gives way first. */
-  @media (max-width: 1150px) {
-    .topnav { display: none; }
-  }
-
   @media (max-width: 900px) {
 
     .features { grid-template-columns: repeat(2, minmax(0, 1fr)); }
