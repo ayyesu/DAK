@@ -54,6 +54,10 @@ import {
   type DakMcpToolPresentation,
 } from "@dak/shared/dakMcpToolPresentation";
 import { compactDynamicToolOutput } from "@dak/shared/toolOutput";
+import {
+  canvasPreviewReferencesEqual,
+  type CanvasPreviewReference,
+} from "@dak/shared/canvasPreview";
 import { htmlRenderReferencesEqual, type HtmlRenderReference } from "@dak/shared/htmlRender";
 import { mcpAppReferencesEqual, type McpAppReference } from "@dak/shared/mcpApp";
 import { dynamicToolTitle } from "@dak/shared/toolActivity";
@@ -73,7 +77,8 @@ function timelineEntryRunId(entry: TimelineEntry): RunId | null {
   if (entry.kind === "proposed-plan") {
     return entry.proposedPlan.runId;
   }
-  if (entry.kind === "html-render" || entry.kind === "mcp-app") return entry.runId;
+  if (entry.kind === "html-render" || entry.kind === "canvas-preview" || entry.kind === "mcp-app")
+    return entry.runId;
   return entry.kind === "work" ? (entry.entry.runId ?? null) : null;
 }
 
@@ -642,6 +647,12 @@ type MessagesTimelineRowContent =
       htmlRender: HtmlRenderReference;
     }
   | {
+      kind: "canvas-preview";
+      id: string;
+      createdAt: string;
+      canvasPreview: CanvasPreviewReference;
+    }
+  | {
       kind: "mcp-app";
       id: string;
       createdAt: string;
@@ -773,6 +784,7 @@ function deriveSupersededAttemptFolds(
       (entry.kind === "message" && entry.message.role === "user") ||
       // A published page stays visible, as it does when its turn folds.
       entry.kind === "html-render" ||
+      entry.kind === "canvas-preview" ||
       entry.kind === "mcp-app" ||
       timelineEntryIsPersistentResourceCard(entry) ||
       // A steer supersedes the attempt but leaves its children running.
@@ -1736,6 +1748,16 @@ export function deriveMessagesTimelineRows(input: {
       continue;
     }
 
+    if (timelineEntry.kind === "canvas-preview") {
+      nextRows.push({
+        kind: "canvas-preview",
+        id: timelineEntry.id,
+        createdAt: timelineEntry.createdAt,
+        canvasPreview: timelineEntry.canvasPreview,
+      });
+      continue;
+    }
+
     if (timelineEntry.kind === "mcp-app") {
       nextRows.push({
         kind: "mcp-app",
@@ -2172,6 +2194,15 @@ function isRowUnchanged(a: MessagesTimelineRow, b: MessagesTimelineRow): boolean
       // Entries rebuild on any tool update; an equal page must keep its mounted frame.
       const bh = b as typeof a;
       return a.createdAt === bh.createdAt && htmlRenderReferencesEqual(a.htmlRender, bh.htmlRender);
+    }
+
+    case "canvas-preview": {
+      // Same reason: an equal preview must keep its mounted card and thumbnail.
+      const bc = b as typeof a;
+      return (
+        a.createdAt === bc.createdAt &&
+        canvasPreviewReferencesEqual(a.canvasPreview, bc.canvasPreview)
+      );
     }
 
     case "mcp-app": {

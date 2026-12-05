@@ -22,10 +22,15 @@ import {
   formatReadToolLabel,
   formatSearchToolLabel,
 } from "@dak/shared/toolActivity";
+import type { CanvasPreviewReference } from "@dak/shared/canvasPreview";
 import type { HtmlRenderReference } from "@dak/shared/htmlRender";
 import { turnItemDetailRevision } from "@dak/client-runtime/work-log/item-detail";
 import type { McpAppReference } from "@dak/shared/mcpApp";
-import { htmlRenderFromToolItem, mcpAppFromToolItem } from "@dak/shared/toolOutput";
+import {
+  canvasPreviewFromToolItem,
+  htmlRenderFromToolItem,
+  mcpAppFromToolItem,
+} from "@dak/shared/toolOutput";
 import {
   contextCompactionLabel,
   workEntryIndicatesToolFailure,
@@ -143,6 +148,14 @@ export type TimelineEntry = (
       readonly createdAt: string;
       readonly runId: RunId | null;
       readonly htmlRender: HtmlRenderReference;
+    }
+  | {
+      /** A design frame a completed `dak_canvas_preview` call showed, where it happened. */
+      readonly id: string;
+      readonly kind: "canvas-preview";
+      readonly createdAt: string;
+      readonly runId: RunId | null;
+      readonly canvasPreview: CanvasPreviewReference;
     }
   | {
       /** An MCP App a completed tool call captured, hosted where the call happened. */
@@ -725,6 +738,22 @@ export function deriveTimelineEntriesFromVisibleTurnItems(
         createdAt,
         runId: item.runId,
         htmlRender,
+        ...attemptMetadata,
+      });
+      continue;
+    }
+
+    const canvasPreview =
+      item.type === "dynamic_tool" && item.status === "completed"
+        ? canvasPreviewFromToolItem(item)
+        : undefined;
+    if (canvasPreview !== undefined) {
+      entries.push({
+        id: item.id,
+        kind: "canvas-preview",
+        createdAt,
+        runId: item.runId,
+        canvasPreview,
         ...attemptMetadata,
       });
       continue;

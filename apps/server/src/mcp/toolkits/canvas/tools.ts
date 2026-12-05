@@ -249,6 +249,29 @@ export const CanvasScreenshotTool = Tool.make("dak_canvas_screenshot", {
 
 export type CanvasScreenshotInput = Tool.Parameters<typeof CanvasScreenshotTool>;
 
+const PreviewTool = Tool.make("dak_canvas_preview", {
+  ...shared,
+  description:
+    "Show a design frame as a live preview card in this chat, above your reply, so the reader can open the design itself beside the chat or full-screen. Call it when a design or a meaningful stage is ready to look at. Omit frameId for the page's cover or first frame. Do not describe the card in your reply; add only what it doesn't say.",
+  parameters: Schema.Struct({
+    workId: CanvasId,
+    pageId: Schema.optional(CanvasId),
+    frameId: Schema.optional(DesignFrameId),
+  }),
+  success: Schema.Struct({
+    canvasPreview: Schema.Struct({
+      workId: CanvasId,
+      pageId: CanvasId,
+      frameId: DesignFrameId,
+      title: Schema.String,
+      frameTitle: Schema.String,
+      width: Schema.Int,
+      height: Schema.Int,
+    }),
+    message: Schema.String,
+  }),
+}).annotate(Tool.Destructive, true);
+
 export const CanvasToolkit = Toolkit.make(
   GuideTool,
   ListTool,
@@ -271,6 +294,7 @@ export const CanvasToolkit = Toolkit.make(
   FontCatalogTool,
   AddFontTool,
   ReadSelectionTool,
+  PreviewTool,
 );
 
 export const CanvasScreenshotToolkit = Toolkit.make(CanvasScreenshotTool);

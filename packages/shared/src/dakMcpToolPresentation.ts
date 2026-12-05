@@ -392,6 +392,7 @@ const DAK_MCP_TOOLS: Readonly<Record<string, DakMcpToolDefinition>> = {
     "canvas-inspect",
   ),
   dak_canvas_inspect: tool(["Inspect", "Inspecting", "Inspected", "a design"], "canvas-inspect"),
+  dak_canvas_preview: tool(["Preview", "Previewing", "Previewed", "a design"], "canvas-screenshot"),
   dak_canvas_screenshot: tool(
     ["Screenshot", "Screenshotting", "Screenshotted", "a design"],
     "canvas-screenshot",
