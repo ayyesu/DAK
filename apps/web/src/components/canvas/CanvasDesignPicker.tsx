@@ -75,16 +75,30 @@ export function CanvasDesignPicker({
   projectId,
   projectName,
 }: CanvasDesignPickerProps) {
+  // The picker lives as long as its chat does. Its list is not loaded until the first time it
+  // opens (every chat would otherwise fetch up to 100 designs it may never show), and is
+  // refreshed every time after, since designs come and go (and are deleted) meanwhile.
+  const [subscribed, setSubscribed] = useState(open);
   const query = useEnvironmentQuery(
     useMemo(
       () =>
-        canvasEnvironment.list({
-          environmentId: threadRef.environmentId,
-          input: { projectId, limit: 100 },
-        }),
-      [projectId, threadRef.environmentId],
+        subscribed
+          ? canvasEnvironment.list({
+              environmentId: threadRef.environmentId,
+              input: { projectId, limit: 100 },
+            })
+          : null,
+      [subscribed, projectId, threadRef.environmentId],
     ),
   );
+  const refreshRef = useRef(query.refresh);
+  refreshRef.current = query.refresh;
+  useEffect(() => {
+    if (!open) return;
+    if (subscribed) refreshRef.current();
+    else setSubscribed(true);
+    // oxlint-disable-next-line react/exhaustive-effect-dependencies -- Runs when the picker opens; the first open subscribes (and so loads), later ones refresh.
+  }, [open]);
   const works = query.data?.works ?? [];
   const { t } = useTranslation();
   const navigate = useNavigate();

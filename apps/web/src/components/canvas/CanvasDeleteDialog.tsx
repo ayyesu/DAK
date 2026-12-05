@@ -21,12 +21,15 @@ import { useActiveAgentPages } from "./canvasStores";
 export function CanvasDeleteDialog({
   work,
   busy,
+  disabled = false,
   onConfirm,
   onClose,
 }: {
   /** The design to delete; null keeps the dialog closed. */
   work: Pick<CanvasWorkSummary, "id" | "title" | "pageCount" | "archivedAt"> | null;
   busy: boolean;
+  /** Deleting is unavailable (the connection is down); the dialog still opens and closes. */
+  disabled?: boolean;
   onConfirm: (workId: string) => void;
   onClose: () => void;
 }) {
@@ -61,7 +64,7 @@ export function CanvasDeleteDialog({
           </AlertDialogClose>
           <Button
             variant="destructive"
-            disabled={busy || work === null}
+            disabled={busy || disabled || work === null}
             data-canvas-delete-confirm=""
             onClick={() => work && onConfirm(work.id)}
           >

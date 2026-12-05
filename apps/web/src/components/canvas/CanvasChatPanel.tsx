@@ -25,6 +25,8 @@ import { useWorkspacePathsStore } from "~/workspacePathsStore";
 import { ComposerPickerMenuPopup } from "../chat/ComposerPickerMenuPopup";
 import { SidechatDockPane } from "../chat/SidechatDockPane";
 import { useCanvasSidechatStore } from "./canvasSidechatStore";
+import { useAgentActivity } from "./canvasStores";
+import { CanvasAgentIndicator } from "./editor/CanvasAgentActivity";
 import { Button } from "../ui/button";
 import { IconButton } from "../ui/icon-button";
 import { Menu, MenuItem, MenuTrigger } from "../ui/menu";
@@ -131,17 +133,22 @@ export function CanvasChatPanel({
     if (latest) selectChat(latest);
     else void createRef.current();
   });
-  const [ready, setReady] = useState<string | null>(null);
+  /**
+   * The chat linked to this design. It stays mounted when the page changes (the agent being
+   * followed to another page, say): the link follows the page in the background instead of
+   * replacing the chat with "Linking…" and losing its composer and scroll.
+   */
+  const [ready, setReady] = useState<ThreadId | null>(null);
+  const { threads: workingThreads } = useAgentActivity(work.id);
   const [retry, setRetry] = useState(0);
   useEffect(() => {
     if (!activeThread || readOnly || !activeExists) return;
     let stale = false;
-    setReady(null);
     setError(null);
     void ensureNativeApi()
       .canvas.bindChat({ workId: work.id, pageId, threadId: activeThread })
       .then(() => {
-        if (!stale) setReady(`${activeThread}:${pageId}`);
+        if (!stale) setReady(activeThread);
       })
       .catch((cause: unknown) => {
         if (!stale)
@@ -179,6 +186,10 @@ export function CanvasChatPanel({
             <span className="truncate">
               {activeThread ? title(activeThread) : t("workspace:canvasChats")}
             </span>
+            <CanvasAgentIndicator
+              active={activeThread !== null && workingThreads.includes(activeThread)}
+              scope="work"
+            />
             <ChevronDownIcon className="size-3" />
           </MenuTrigger>
           <ComposerPickerMenuPopup align="start">
@@ -189,6 +200,10 @@ export function CanvasChatPanel({
                 <MenuItem key={chat.threadId} onClick={() => selectChat(chat.threadId)}>
                   <span className="flex min-w-0 items-center gap-2">
                     <span className="truncate">{title(chat.threadId)}</span>
+                    <CanvasAgentIndicator
+                      active={workingThreads.includes(chat.threadId)}
+                      scope="work"
+                    />
                     {isActive ? (
                       <Tick02Icon className="size-3.5 shrink-0 text-muted-foreground" />
                     ) : null}
@@ -215,7 +230,7 @@ export function CanvasChatPanel({
             {t("workspace:designRetry")}
           </Button>
         </div>
-      ) : pane && ready === `${pane.threadId}:${pageId}` ? (
+      ) : pane && ready === pane.threadId ? (
         // The pane fills the room under the thread bar, not the whole panel: its `h-full`
         // would otherwise overflow by the bar's height and push the composer out of view.
         <div className="min-h-0 flex-1 overflow-hidden">
