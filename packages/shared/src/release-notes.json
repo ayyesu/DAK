@@ -1,5 +1,35 @@
 [
   {
+    "version": "0.14.0",
+    "highlights": [
+      {
+        "kind": "feature",
+        "title": "Design in chat, where you can open it",
+        "description": "Ask for a design and it goes to the Design canvas — preview it right in the thread and open it beside the chat or full-screen."
+      },
+      {
+        "kind": "feature",
+        "title": "A calmer Settings, and project setup in one dialog",
+        "description": "Settings are grouped by task with legacy controls removed and duplicates merged. Creating a project is now one dialog: new Git repo, existing folder, or clone."
+      },
+      {
+        "kind": "feature",
+        "title": "See what's new before you update",
+        "description": "Installing an update now opens a fresh modal with the new version's highlights, in your theme, before anything restarts."
+      },
+      {
+        "kind": "improvement",
+        "title": "Goals that know when to stop",
+        "description": "A goal on an unsupported model now stops with the reason instead of retrying forever — fix the model in the goal editor and resume. Deleting a goal's thread no longer brings it back."
+      },
+      {
+        "kind": "fix",
+        "title": "The canvas agent loop, wired up",
+        "description": "Agent activity, screenshots, turn history, comments and locked frames all behave as documented across providers and clients."
+      }
+    ]
+  },
+  {
     "version": "0.13.0",
     "highlights": [
       {
