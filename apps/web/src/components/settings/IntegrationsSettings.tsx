@@ -1518,35 +1518,28 @@ function BrowserProfilesSetting({ disabled }: { readonly disabled: boolean }) {
 }
 
 export function IntegrationsSettingsPanel() {
-  // Client-local preview defaults are editable only where the preview exists.
+  // Client-local preview defaults exist only where the preview exists (desktop).
+  // On the web they were eight inert disabled rows, so the section is hidden there
+  // instead of furniture; agent browser access above still applies.
   const previewDefaultsDisabled = !isElectron;
-  const previewDefaults = (
-    <>
-      <BrowserProfilesSetting disabled={previewDefaultsDisabled} />
-      <BrowserViewportSetting disabled={previewDefaultsDisabled} />
-      <BrowserZoomSetting disabled={previewDefaultsDisabled} />
-      <BrowserAppearanceSetting disabled={previewDefaultsDisabled} />
-      <BrowserRecordingFrameRateSetting disabled={previewDefaultsDisabled} />
-      <BrowserRecordingInputSettings disabled={previewDefaultsDisabled} />
-      <BrowserLinkTargetSetting disabled={previewDefaultsDisabled} />
-      <BrowserAutoShowFloatingPreviewSetting disabled={previewDefaultsDisabled} />
-    </>
-  );
 
   return (
     <SettingsPageContainer>
       {/* Server-authoritative agent access is scoped by the header selection;
           the preview defaults below are device-local and ignore it. */}
       <ProjectDefaultsSettings category="integrations" />
-      <SettingsSection id="browser" title="Browser">
-        {previewDefaultsDisabled ? (
-          <SettingsUnavailableGroup message="Only available in the desktop app.">
-            {previewDefaults}
-          </SettingsUnavailableGroup>
-        ) : (
-          previewDefaults
-        )}
-      </SettingsSection>
+      {!previewDefaultsDisabled ? (
+        <SettingsSection id="browser" title="Browser">
+          <BrowserProfilesSetting disabled={false} />
+          <BrowserViewportSetting disabled={false} />
+          <BrowserZoomSetting disabled={false} />
+          <BrowserAppearanceSetting disabled={false} />
+          <BrowserRecordingFrameRateSetting disabled={false} />
+          <BrowserRecordingInputSettings disabled={false} />
+          <BrowserLinkTargetSetting disabled={false} />
+          <BrowserAutoShowFloatingPreviewSetting disabled={false} />
+        </SettingsSection>
+      ) : null}
       <DeviceIntegrationSettings />
       <McpConnectorsSettings />
     </SettingsPageContainer>

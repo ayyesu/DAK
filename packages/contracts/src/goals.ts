@@ -322,6 +322,11 @@ export const GoalUpdateInput = Schema.Struct({
     },
   ),
   acceptanceCriteria: Schema.optional(GoalAcceptanceCriteria),
+  /** Replace the model the goal's turns run on (e.g. after a provider refuses the old one). */
+  modelSelection: Schema.optional(ModelSelection).annotate({
+    description:
+      "Replace the goal's model selection. Also clears any provider wait, so resume retries on the new model at once.",
+  }),
 });
 export type GoalUpdateInput = typeof GoalUpdateInput.Type;
 

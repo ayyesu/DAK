@@ -7,6 +7,7 @@ import type {
   GoalMutationResult,
   GoalSummary,
   ModelSelection,
+  OrchestrationV2ProviderFailure,
   OrchestrationV2ThreadProjection,
   ProjectId,
   RunId,
@@ -97,6 +98,8 @@ type TurnStep =
        * parks the goal; anything else is the agent's own obstacle.
        */
       readonly failureClass?: "usage_limit" | "provider_error" | "transport_error" | "unknown";
+      readonly failureMessage?: string;
+      readonly failureRetryable?: boolean | null;
     }
   | { readonly kind: "timeout" }
   | { readonly kind: "waitError"; readonly error: "thread" | "run" | "archived" };
@@ -133,7 +136,7 @@ interface GoalScript {
       readonly class: "usage_limit" | "provider_error" | "transport_error" | "unknown";
       readonly message: string;
       readonly code: null;
-      readonly retryable: null;
+      readonly retryable: boolean | null;
     };
   }>;
   readonly holdWaitAt: number | null;
@@ -189,9 +192,9 @@ function makeScript(options: ScriptOptions = {}): GoalScript {
           ordinal: 0,
           failure: {
             class: step.failureClass,
-            message: "the provider is not signed in",
+            message: step.failureMessage ?? "the provider is not signed in",
             code: null,
-            retryable: null,
+            retryable: step.failureRetryable ?? null,
           },
         });
       }
@@ -796,12 +799,9 @@ it.effect("a turn in flight stamps turnStartedAt and heartbeats subscribers", ()
     expect(final.turnStartedAt).toBeNull();
   }).pipe(Effect.provide(scriptedLayer(script)));
 });
-it.effect("a thread deleted at dispatch relaunches instead of stalling the goal", () => {
+it.effect("a thread deleted at dispatch cancels the goal instead of resurrecting it", () => {
   const script = makeScript({
-    steps: [
-      { kind: "completed", reply: planReport },
-      { kind: "completed", reply: needsInputReport },
-    ],
+    steps: [{ kind: "completed", reply: planReport }],
     failNextSendWith: "thread",
   });
   return Effect.gen(function* () {
@@ -811,40 +811,51 @@ it.effect("a thread deleted at dispatch relaunches instead of stalling the goal"
     const final = yield* awaitGoalState(
       service.subscribeList({}),
       created.goal.id,
-      (goal) => goal.status === "needs_input",
+      (goal) => goal.status === "cancelled",
     );
-    // The failed send cleared the dead thread; the retry launched a new one.
-    expect(final.threadId).toBe(ThreadId.make("thread:2"));
+    expect(final.threadId).toBeNull();
     const full = yield* service.get({ id: created.goal.id });
     expect(full.goal.activities.map((activity) => activity.summary)).toContain(
-      "The goal's thread was deleted; starting a new one",
+      "The goal's thread was deleted",
     );
+    // No replacement thread was launched after the deletion.
+    expect(script.launchCount).toBe(1);
   }).pipe(Effect.provide(scriptedLayer(script)));
 });
-it.effect("an archived thread starts a new one instead of blocking the goal", () => {
+it.effect("an archived thread fails the goal until resumed into a new thread", () => {
   const script = makeScript({
     steps: [
       { kind: "waitError", error: "archived" },
       { kind: "completed", reply: planReport },
       { kind: "completed", reply: taskDoneReport },
+      { kind: "completed", reply: verifyReport },
     ],
   });
   return Effect.gen(function* () {
     const service = yield* GoalService.GoalService;
     const created = yield* service.create(createInput());
 
-    // The archived thread is dropped and a fresh one is launched, so the goal
-    // keeps going without the user doing anything.
-    const final = yield* awaitGoalState(
+    // Archiving the thread stops the goal with the reason; nothing relaunches
+    // unasked. Resume is the explicit way back, in a fresh thread.
+    const failed = yield* awaitGoalState(
       service.subscribeList({}),
       created.goal.id,
-      (goal) => goal.status === "running" && goal.threadId === ThreadId.make("thread:2"),
+      (goal) => goal.status === "failed",
     );
-    expect(final.threadId).toBe(ThreadId.make("thread:2"));
+    expect(failed.threadId).toBeNull();
+    expect(failed.failureReason).toContain("archived");
     const full = yield* service.get({ id: created.goal.id });
     expect(full.goal.activities.map((activity) => activity.summary)).toContain(
-      "The goal's thread was archived; starting a new one",
+      "The goal's thread was archived",
     );
+
+    yield* service.resume({ id: created.goal.id });
+    const done = yield* awaitGoalState(
+      service.subscribeList({}),
+      created.goal.id,
+      (goal) => goal.status === "completed",
+    );
+    expect(done.threadId).toBe(ThreadId.make("thread:2"));
   }).pipe(Effect.provide(scriptedLayer(script)));
 });
 it.effect("a failed run recovers the task instead of failing the goal", () => {
@@ -873,6 +884,56 @@ it.effect("a failed run recovers the task instead of failing the goal", () => {
     expect(full.goal.activities.map((activity) => activity.summary)).toContain(
       "The turn did not complete: Do the thing",
     );
+  }).pipe(Effect.provide(scriptedLayer(script)));
+});
+it("classifies deterministic provider failures that no retry can fix", () => {
+  const failure = (over: Partial<OrchestrationV2ProviderFailure>) =>
+    ({
+      class: "provider_error",
+      message: "boom",
+      code: null,
+      retryable: null,
+      ...over,
+    }) as OrchestrationV2ProviderFailure;
+  expect(GoalService.isDeterministicProviderFailure(failure({ retryable: false }))).toBe(true);
+  expect(
+    GoalService.isDeterministicProviderFailure(
+      failure({ message: "Model 'gpt-x' not found for this provider" }),
+    ),
+  ).toBe(true);
+  expect(
+    GoalService.isDeterministicProviderFailure(
+      failure({ message: "the provider is not signed in" }),
+    ),
+  ).toBe(false);
+  expect(GoalService.isDeterministicProviderFailure(failure({ retryable: true }))).toBe(false);
+});
+it.effect("an unsupported model fails the goal at once instead of parking forever", () => {
+  const script = makeScript({
+    steps: [
+      { kind: "completed", reply: planReport },
+      {
+        kind: "run",
+        status: "failed",
+        failureClass: "provider_error",
+        failureMessage: "Model 'gpt-x' not found for this provider",
+      },
+    ],
+  });
+  return Effect.gen(function* () {
+    const service = yield* GoalService.GoalService;
+    const created = yield* service.create(createInput());
+
+    const failed = yield* awaitGoalState(
+      service.subscribeList({}),
+      created.goal.id,
+      (goal) => goal.status === "failed",
+    );
+    expect(failed.failureReason).toContain("not found");
+    expect(failed.failureReason).toContain("Change the goal's model");
+    expect(failed.waitingReason).toBeNull();
+    // Plan + exactly one failed task turn were dispatched: no park/retry loop.
+    expect(script.sentTexts.length).toBe(2);
   }).pipe(Effect.provide(scriptedLayer(script)));
 });
 it.effect("a provider failure parks the goal and the sweep puts it back to work", () => {

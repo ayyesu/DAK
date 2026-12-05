@@ -226,7 +226,7 @@ async function mountImport(remote = false) {
     );
   });
   await click("Continue");
-  await click("Continue");
+  await click("Skip for now");
   expect(text(renderer!.root)).toContain("Choose your projects");
 }
 

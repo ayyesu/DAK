@@ -10,6 +10,7 @@ import {
   type KeyboardEvent,
 } from "react";
 import {
+  ActivityIcon,
   ArchiveIcon,
   BlocksIcon,
   BotIcon,
@@ -21,6 +22,7 @@ import {
   KeyboardIcon,
   Link2Icon,
   PaletteIcon,
+  ScaleIcon,
   SearchIcon,
   Settings2Icon,
   XIcon,
@@ -43,7 +45,7 @@ import { SidebarUtilityMenu } from "../sidebar/SidebarChrome";
 import { scrollToSettingsTarget } from "./settingsLayout";
 import {
   searchSettings,
-  isSettingsOverviewVisible,
+  SETTINGS_NAV_GROUPS,
   SETTINGS_SECTION_LABELS,
   type SettingsPath,
   type SettingsSearchItem,
@@ -89,6 +91,8 @@ const SETTINGS_SECTION_ICONS: Readonly<
   "/settings/storage": HardDriveIcon,
   "/settings/connections": Link2Icon,
   "/settings/archived": ArchiveIcon,
+  "/settings/diagnostics": ActivityIcon,
+  "/settings/open-source-licenses": ScaleIcon,
 };
 
 const SETTINGS_NAV_ITEMS: ReadonlyArray<{
@@ -111,9 +115,9 @@ export function SettingsSidebarNav({ pathname }: { pathname: string }) {
   const currentHash = useLocation({ select: (location) => location.hash });
   const currentSearch = useLocation({ select: (location) => location.search });
   const scopeSearch = useMemo(() => validateSettingsScopeSearch(currentSearch), [currentSearch]);
-  const navItems = SETTINGS_NAV_ITEMS.filter(
-    (item) => item.to !== "/settings/projects" || isSettingsOverviewVisible(scopeSearch),
-  );
+  // Projects is always listed: its page now carries its own picker, so arriving
+  // without a scoped project is a choice, not a dead end.
+  const navItemFor = (to: SettingsPath) => SETTINGS_NAV_ITEMS.find((item) => item.to === to)!;
   const { isMobile, setOpenMobile, open, setOpen } = useSidebar();
   const searchInputRef = useRef<HTMLInputElement>(null);
   const [query, setQuery] = useState("");
@@ -322,29 +326,31 @@ export function SettingsSidebarNav({ pathname }: { pathname: string }) {
                 ))}
               </SidebarMenu>
             ) : (
-              <SidebarMenu>
-                {navItems.map((item) => {
-                  const Icon = item.icon;
-                  const isGeneralDetailPage =
-                    item.to === "/settings/general" &&
-                    pathname === "/settings/open-source-licenses";
-                  const isActive =
-                    isGeneralDetailPage ||
-                    pathname === item.to ||
-                    pathname.startsWith(`${item.to}/`);
-                  return (
-                    <SidebarMenuItem key={item.to}>
-                      <SidebarMenuButton
-                        isActive={isActive}
-                        onClick={() => handleSectionClick(item.to)}
-                      >
-                        <Icon />
-                        <span className="truncate">{item.label}</span>
-                      </SidebarMenuButton>
-                    </SidebarMenuItem>
-                  );
-                })}
-              </SidebarMenu>
+              SETTINGS_NAV_GROUPS.map((group) => (
+                <div key={group.title} className="flex flex-col gap-0.5">
+                  <p className="px-2 pt-2 pb-0.5 text-2xs font-medium tracking-wide text-sidebar-muted-foreground/70 uppercase">
+                    {group.title}
+                  </p>
+                  <SidebarMenu>
+                    {group.paths.map((to) => {
+                      const item = navItemFor(to);
+                      const Icon = item.icon;
+                      const isActive = pathname === to || pathname.startsWith(`${to}/`);
+                      return (
+                        <SidebarMenuItem key={item.to}>
+                          <SidebarMenuButton
+                            isActive={isActive}
+                            onClick={() => handleSectionClick(item.to)}
+                          >
+                            <Icon />
+                            <span className="truncate">{item.label}</span>
+                          </SidebarMenuButton>
+                        </SidebarMenuItem>
+                      );
+                    })}
+                  </SidebarMenu>
+                </div>
+              ))
             )}
           </div>
         </SidebarGroup>

@@ -441,7 +441,12 @@ describe("settings search targets", () => {
     const streaming = getSettingsSearchTargetScope("response-streaming")!;
     expect(streaming.scope).toBe("project-defaults");
     expect(isSettingsSearchScopeAvailable(streaming.scope, "project")).toBe(true);
+    // The legacy feature toggles left the catalog with the fold that hosted them.
     for (const id of ["legacy-plan-mode", "legacy-context-window-indicator", "legacy-sidebar"]) {
+      expect(getSettingsSearchTargetScope(id)).toBeNull();
+    }
+    // Diagnostics and licenses are their own pages now, reachable at any scope.
+    for (const id of ["diagnostics", "open-source-licenses"]) {
       expect(getSettingsSearchTargetScope(id)!.scope).toBeNull();
     }
   });

@@ -671,6 +671,19 @@ function AgentsStep({
   readonly onContinue: () => void;
 }) {
   const { environments } = useEnvironments();
+  const [readyByEnvironment, setReadyByEnvironment] = useState<ReadonlySet<EnvironmentId>>(
+    new Set(),
+  );
+  const reportReadiness = useCallback((environmentId: EnvironmentId, ready: boolean) => {
+    setReadyByEnvironment((current) => {
+      if (current.has(environmentId) === ready) return current;
+      const next = new Set(current);
+      if (ready) next.add(environmentId);
+      else next.delete(environmentId);
+      return next;
+    });
+  }, []);
+  const anyReady = environmentIds.some((environmentId) => readyByEnvironment.has(environmentId));
   return (
     <StepShell
       title="Connect your agents"
@@ -686,15 +699,26 @@ function AgentsStep({
                 environments.find((environment) => environment.environmentId === environmentId)
                   ?.label ?? "Computer"
               }
+              onReadinessChange={reportReadiness}
             />
           ))}
         </div>
       </ScrollArea>
-      <div className="mt-6 flex justify-end">
-        <Button autoFocus onClick={onContinue}>
-          Continue
-          <ArrowRightIcon className="size-3.5" />
-        </Button>
+      <div className="mt-6 flex items-center justify-between gap-3">
+        <p className="text-sm text-muted-foreground">
+          {anyReady
+            ? "An agent is ready."
+            : "Connect at least one agent to continue — or skip and add one later in Settings."}
+        </p>
+        <div className="flex shrink-0 items-center gap-2">
+          <Button variant="ghost" onClick={onContinue}>
+            Skip for now
+          </Button>
+          <Button autoFocus disabled={!anyReady} onClick={onContinue}>
+            Continue
+            <ArrowRightIcon className="size-3.5" />
+          </Button>
+        </div>
       </div>
     </StepShell>
   );
@@ -703,9 +727,11 @@ function AgentsStep({
 function ConnectedAgentsStep({
   environmentId,
   machineLabel,
+  onReadinessChange,
 }: {
   readonly environmentId: EnvironmentId;
   readonly machineLabel: string;
+  readonly onReadinessChange?: (environmentId: EnvironmentId, ready: boolean) => void;
 }) {
   const providers = useAtomValue(serverEnvironment.providersValueAtom(environmentId));
   const refreshProviders = useAtomCommand(serverEnvironment.refreshProviders, {
@@ -728,6 +754,13 @@ function ConnectedAgentsStep({
   }, [environmentId, refreshProviders]);
 
   const byDriver = useMemo(() => selectOnboardingProvidersByDriver(providers), [providers]);
+  const anyReady = useMemo(
+    () => (providers ?? []).some((provider) => getOnboardingProviderState(provider) === "ready"),
+    [providers],
+  );
+  useEffect(() => {
+    onReadinessChange?.(environmentId, anyReady);
+  }, [anyReady, environmentId, onReadinessChange]);
 
   const primaryAgents = PRIMARY_AGENT_DRIVERS.flatMap((driver) => {
     const instances =

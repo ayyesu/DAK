@@ -23,7 +23,9 @@ export type SettingsPath =
   | "/settings/source-control"
   | "/settings/storage"
   | "/settings/connections"
-  | "/settings/archived";
+  | "/settings/archived"
+  | "/settings/diagnostics"
+  | "/settings/open-source-licenses";
 
 /**
  * Where a setting can be edited. Device-local rows have no scope: they render
@@ -68,12 +70,16 @@ export interface SettingsSearchItem {
    */
   readonly secondary?: boolean;
   readonly requiresThreadAutoSettlement?: boolean;
+  // Its section only renders with at least two environments (load balancing,
+  // GitHub sharing), so a result must not land on a section that is not there.
+  readonly requiresMultipleEnvironments?: boolean;
 }
 
 export interface SettingsSearchAvailability {
   readonly localEnvironmentDisabled?: boolean;
   readonly hasCloudPublicConfig: boolean;
   readonly hasEnvironment: boolean;
+  readonly hasMultipleEnvironments?: boolean;
   readonly hasProviderSettingsEnvironment: boolean;
   readonly hasMacProviderSettingsEnvironment: boolean;
   readonly canManageLocalBackend: boolean;
@@ -87,19 +93,54 @@ export interface SettingsSearchAvailability {
  * subtitles both render from this record, so each label exists once.
  */
 export const SETTINGS_SECTION_LABELS: Readonly<Record<SettingsPath, string>> = {
-  "/settings/projects": "Project",
+  "/settings/projects": "Projects",
   "/settings/general": "General",
   "/settings/appearance": "Appearance",
   "/settings/keybindings": "Keybindings",
-  "/settings/snap-shot": "SnapShots",
-  "/settings/providers": "Providers",
+  "/settings/snap-shot": "Snapshots",
+  "/settings/providers": "Providers & models",
   "/settings/integrations": "Integrations",
-  "/settings/scheduled-tasks": "Scheduled Tasks",
-  "/settings/source-control": "Source Control",
-  "/settings/storage": "Storage",
+  "/settings/scheduled-tasks": "Scheduled tasks",
+  "/settings/source-control": "Source control",
+  "/settings/storage": "Storage & background",
   "/settings/connections": "Connections",
-  "/settings/archived": "Archive",
+  "/settings/archived": "Archived threads",
+  "/settings/diagnostics": "Diagnostics",
+  "/settings/open-source-licenses": "Licenses",
 };
+
+/** Nav groups, in display order: settings by task, not by implementation area. */
+export const SETTINGS_NAV_GROUPS: ReadonlyArray<{
+  readonly title: string;
+  readonly paths: ReadonlyArray<SettingsPath>;
+}> = [
+  {
+    title: "Workspace",
+    paths: [
+      "/settings/projects",
+      "/settings/general",
+      "/settings/appearance",
+      "/settings/keybindings",
+    ],
+  },
+  {
+    title: "Agents & automation",
+    paths: ["/settings/providers", "/settings/scheduled-tasks", "/settings/snap-shot"],
+  },
+  {
+    title: "Code & machines",
+    paths: ["/settings/source-control", "/settings/integrations", "/settings/connections"],
+  },
+  {
+    title: "Data & support",
+    paths: [
+      "/settings/storage",
+      "/settings/archived",
+      "/settings/diagnostics",
+      "/settings/open-source-licenses",
+    ],
+  },
+];
 
 /** Anchor id of the first row bound to `command` on the Keybindings page. */
 export function keybindingSearchAnchorId<Command extends KeybindingCommand>(command: Command) {
@@ -537,31 +578,13 @@ export const SETTINGS_SEARCH_ITEMS = [
   {
     id: "diagnostics",
     title: "Diagnostics",
-    to: "/settings/general",
+    to: "/settings/diagnostics",
     searchTerms: ["logs traces processes resource history failures spans cpu memory"],
   },
   {
     id: "open-source-licenses",
     title: "Open source licenses",
-    to: "/settings/general",
-  },
-  {
-    id: "legacy-plan-mode",
-    title: "Plan mode (legacy)",
-    to: "/settings/general",
-    searchTerms: ["build plan composer old"],
-  },
-  {
-    id: "legacy-context-window-indicator",
-    title: "Context window indicator (legacy)",
-    to: "/settings/general",
-    searchTerms: ["composer meter usage tokens circle old"],
-  },
-  {
-    id: "legacy-sidebar",
-    title: "Sidebar (legacy)",
-    to: "/settings/general",
-    searchTerms: ["project thread tree old flat list"],
+    to: "/settings/open-source-licenses",
   },
   {
     id: "keybindings",
@@ -572,7 +595,7 @@ export const SETTINGS_SEARCH_ITEMS = [
   ...KEYBINDING_SEARCH_ITEMS,
   {
     id: "snap-shot-enabled",
-    title: "SnapShots",
+    title: "Snapshots",
     searchTerms: ["window capture screenshot"],
     to: "/settings/snap-shot",
   },
@@ -932,6 +955,7 @@ export const SETTINGS_SEARCH_ITEMS = [
     id: "load-balancing",
     title: "Load balancing",
     to: "/settings/connections",
+    requiresMultipleEnvironments: true,
     searchTerms: [
       "automatic machine environment resources cpu memory capacity preference weight shared projects",
     ],
@@ -940,7 +964,21 @@ export const SETTINGS_SEARCH_ITEMS = [
     id: "github-routing",
     title: "GitHub sharing",
     to: "/settings/connections",
+    requiresMultipleEnvironments: true,
     searchTerms: ["pull request trusted environments shared credentials permissions read actions"],
+  },
+  {
+    id: "scheduled-tasks",
+    title: "Scheduled tasks",
+    to: "/settings/scheduled-tasks",
+    searchTerms: ["cron timer automation recurring prompt schedule"],
+  },
+  {
+    id: "scheduled-tasks-new",
+    title: "New scheduled task",
+    to: "/settings/scheduled-tasks",
+    targetId: "scheduled-tasks",
+    searchTerms: ["create task webhook interval at a time every minutes endpoint"],
   },
   {
     id: "archive",
@@ -969,6 +1007,8 @@ const SETTINGS_CATEGORY_SCOPES: Readonly<Record<SettingsPath, SettingsSearchScop
   "/settings/connections": "connections",
   "/settings/scheduled-tasks": null,
   "/settings/archived": "project-defaults",
+  "/settings/diagnostics": null,
+  "/settings/open-source-licenses": null,
 };
 
 /** Search keeps the selected target. A missing row can explain its owning scope instead. */
@@ -1088,6 +1128,7 @@ export function filterAvailableSettingsSearchItems(
       (!item.localEnvironmentOnly || !availability.localEnvironmentDisabled) &&
       (!item.wslAvailableOnly || availability.isWslSettingsRowVisible) &&
       (!item.requiresThreadAutoSettlement || availability.hasThreadAutoSettlement) &&
+      (!item.requiresMultipleEnvironments || availability.hasMultipleEnvironments) &&
       (!item.managedTunnelOnly || availability.managedTunnelActive === true),
   );
 }
