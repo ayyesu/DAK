@@ -8,7 +8,9 @@ import {
   type EnvironmentId,
   type GoalProof,
   type GoalSummary,
+  type ModelSelection,
   type ProjectId,
+  type ProviderInstanceId,
   type RunId,
   type ThreadId,
 } from "@dak/contracts";
@@ -35,6 +37,15 @@ import {
 import { useEffect, useMemo, useState } from "react";
 
 import { useNowMinute } from "../../hooks/useNowMinute";
+import { useEnvironmentSettings } from "../../hooks/useSettings";
+import { getAppModelOptionsForInstance, type AppModelOption } from "../../modelSelection";
+import {
+  applyProviderInstanceSettings,
+  deriveProviderInstanceEntries,
+  sortProviderInstanceEntries,
+  type ProviderInstanceEntry,
+} from "../../providerInstances";
+import { createModelSelection } from "@dak/shared/model";
 import { cn } from "../../lib/utils";
 import { buildThreadRouteParams } from "../../threadRoutes";
 import { useEnvironmentQuery } from "../../state/query";
@@ -62,6 +73,7 @@ import { GoalCriterionIcon, GoalTaskIcon, TONE_BAR, TONE_PILL } from "./goalVisu
 import { GoalChangedFiles } from "./GoalChangedFiles";
 import { goalChangedFiles } from "./GoalChanges.logic";
 import { GoalWorkView } from "./GoalWorkView";
+import { ProviderModelPicker } from "./ProviderModelPicker";
 import { SteerAgentInput } from "./SteerAgentInput";
 import {
   canCancelGoal,
@@ -212,6 +224,34 @@ function GoalCard(props: {
   const navigate = useNavigate();
   const [collapsedState, setCollapsedState] = useState(() => props.compact);
   const [editText, setEditText] = useState<string | null>(null);
+  const [editModel, setEditModel] = useState<ModelSelection | null>(null);
+  const providerStatuses = useAtomValue(serverEnvironment.providersValueAtom(environmentId));
+  const unifiedSettings = useEnvironmentSettings(environmentId);
+  const modelInstanceEntries = useMemo<ReadonlyArray<ProviderInstanceEntry>>(
+    () =>
+      sortProviderInstanceEntries(
+        applyProviderInstanceSettings(
+          deriveProviderInstanceEntries(providerStatuses ?? []),
+          unifiedSettings,
+        ),
+      ),
+    [providerStatuses, unifiedSettings],
+  );
+  const modelOptionsByInstance = useMemo<
+    ReadonlyMap<ProviderInstanceId, ReadonlyArray<AppModelOption>>
+  >(() => {
+    const out = new Map<ProviderInstanceId, ReadonlyArray<AppModelOption>>();
+    for (const entry of modelInstanceEntries)
+      out.set(
+        entry.instanceId,
+        getAppModelOptionsForInstance(
+          unifiedSettings,
+          entry,
+          entry.instanceId === editModel?.instanceId ? editModel.model : null,
+        ),
+      );
+    return out;
+  }, [editModel, modelInstanceEntries, unifiedSettings]);
   const [answerText, setAnswerText] = useState("");
   const [cancelOpen, setCancelOpen] = useState(false);
   // The goal's work is read on demand: the card keeps the status, and the eye
@@ -276,9 +316,17 @@ function GoalCard(props: {
   // same sentence twice reads like a bug.
   const reasonBox =
     goal.status === "failed" && goal.failureReason !== null
-      ? { text: goal.failureReason, tone: "danger" as const }
+      ? {
+          text: goal.failureReason,
+          tone: "danger" as const,
+          hint: "The plan and completed work are kept. Change the model in Edit, then Resume.",
+        }
       : goal.status === "waiting_provider" && goal.waitingReason !== null
-        ? { text: goal.waitingReason, tone: "attention" as const }
+        ? {
+            text: goal.waitingReason,
+            tone: "attention" as const,
+            hint: "DAK keeps retrying for a while, then stops and explains here. Pause stops it now.",
+          }
         : null;
 
   // The agent's question is asked of the user, so it shows whether the goal
@@ -474,7 +522,10 @@ function GoalCard(props: {
               reasonBox.tone === "danger" ? "text-destructive" : "text-warning",
             )}
           />
-          <p className="line-clamp-3 min-w-0 text-xs leading-5 text-foreground">{reasonBox.text}</p>
+          <div className="min-w-0">
+            <p className="line-clamp-3 text-xs leading-5 text-foreground">{reasonBox.text}</p>
+            <p className="mt-0.5 text-2xs leading-4 text-muted-foreground">{reasonBox.hint}</p>
+          </div>
         </div>
       )}
 
@@ -748,8 +799,31 @@ function GoalCard(props: {
                   <p className="mt-1 text-2xs text-muted-foreground">
                     Completed work is kept; the agent revises what remains.
                   </p>
+                  {editModel !== null && modelInstanceEntries.length > 0 ? (
+                    <div className="mt-2 flex items-center justify-between gap-2">
+                      <span className="text-xs font-medium">Model</span>
+                      <ProviderModelPicker
+                        activeInstanceId={editModel.instanceId}
+                        model={editModel.model}
+                        lockedProvider={null}
+                        instanceEntries={modelInstanceEntries}
+                        modelOptionsByInstance={modelOptionsByInstance}
+                        disabled={!canOperate || busy}
+                        onInstanceModelChange={(instanceId, model) =>
+                          setEditModel(createModelSelection(instanceId, model))
+                        }
+                      />
+                    </div>
+                  ) : null}
                   <div className="mt-1.5 flex justify-end gap-1.5">
-                    <Button size="xs" variant="ghost" onClick={() => setEditText(null)}>
+                    <Button
+                      size="xs"
+                      variant="ghost"
+                      onClick={() => {
+                        setEditText(null);
+                        setEditModel(null);
+                      }}
+                    >
                       Cancel
                     </Button>
                     {!canPauseGoal(goal.status) ? (
@@ -763,7 +837,11 @@ function GoalCard(props: {
                             () =>
                               updateGoal({
                                 environmentId,
-                                input: { id: goal.id, objective: editText.trim() },
+                                input: {
+                                  id: goal.id,
+                                  objective: editText.trim(),
+                                  ...(editModel ? { modelSelection: editModel } : {}),
+                                },
                               }),
                             () => {
                               setEditText(null);
@@ -786,7 +864,11 @@ function GoalCard(props: {
                           () =>
                             updateGoal({
                               environmentId,
-                              input: { id: goal.id, objective: editText.trim() },
+                              input: {
+                                id: goal.id,
+                                objective: editText.trim(),
+                                ...(editModel ? { modelSelection: editModel } : {}),
+                              },
                             }),
                           () => setEditText(null),
                         )
@@ -831,7 +913,7 @@ function GoalCard(props: {
           {canResumeGoal(goal.status) ? (
             <Button
               size="xs"
-              variant="ghost"
+              variant={goal.status === "failed" ? "default" : "ghost"}
               disabled={!canOperate || busy}
               onClick={() =>
                 void run("Could not resume the goal", () =>
@@ -840,7 +922,11 @@ function GoalCard(props: {
               }
             >
               <PlayIcon aria-hidden className="size-3.5" />
-              Resume
+              {goal.status === "failed"
+                ? "Resume goal"
+                : goal.status === "waiting_provider"
+                  ? "Retry now"
+                  : "Resume"}
             </Button>
           ) : null}
           {canEditGoal(goal.status) && editText === null ? (
@@ -858,6 +944,7 @@ function GoalCard(props: {
                       // has to bring the card back.
                       setCollapsedState(false);
                       setEditText(goalDetail?.objective ?? "");
+                      setEditModel(goalDetail?.modelSelection ?? null);
                     }}
                   />
                 }
