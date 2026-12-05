@@ -1,10 +1,9 @@
 import type { DesktopUpdateActionResult, DesktopUpdateState } from "@dak/contracts";
 import { useCallback, useMemo, useState } from "react";
 
-import { ensureLocalApi } from "~/localApi";
+import { confirmDesktopUpdate } from "./desktopUpdateReleaseModal";
 import {
   getDesktopUpdateActionError,
-  getDesktopUpdateInstallConfirmationMessage,
   shouldToastDesktopUpdateActionResult,
 } from "./desktopUpdate.logic";
 import { stackedThreadToast, toastManager } from "./ui/toast";
@@ -71,21 +70,9 @@ export function useDesktopUpdateActions(): DesktopUpdateActions {
     // should not read as idle while it is up.
     setIsPending(true);
     try {
-      let confirmed = false;
-      try {
-        confirmed = await ensureLocalApi().dialogs.confirm(
-          getDesktopUpdateInstallConfirmationMessage(state),
-        );
-      } catch (error) {
-        toastManager.add(
-          stackedThreadToast({
-            type: "error",
-            title: "Could not confirm update",
-            description: error instanceof Error ? error.message : "Update confirmation failed.",
-          }),
-        );
-        return false;
-      }
+      // The what's-new modal is the confirmation: it explains the version before
+      // the restart the install triggers.
+      const confirmed = await confirmDesktopUpdate(state);
       if (!confirmed) return false;
 
       try {

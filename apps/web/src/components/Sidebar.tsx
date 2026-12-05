@@ -10,6 +10,7 @@ import {
 } from "./chat/threadContextDrag";
 import { discardComposerDraft } from "../lib/discardComposerDraft";
 import { CreateProjectDialogHost, openCreateProjectDialog } from "./projects/CreateProjectDialog";
+import { DesktopUpdateReleaseModalHost } from "./desktopUpdateReleaseModal";
 import { requestCustomSnooze } from "./CustomSnoozeDialog";
 import { useSupportsMultiplePullRequests } from "~/hooks/useSupportsMultiplePullRequests";
 import { resolveThreadCurrentPullRequestLink } from "@dak/shared/threadPullRequests";
@@ -5651,6 +5652,7 @@ export default function Sidebar() {
       </SidebarContent>
       <SidebarChromeFooter />
       <CreateProjectDialogHost />
+      <DesktopUpdateReleaseModalHost />
     </>
   );
 }
