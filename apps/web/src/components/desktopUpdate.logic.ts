@@ -2,7 +2,9 @@ import type { DesktopUpdateActionResult, DesktopUpdateState } from "@dak/contrac
 
 export type DesktopUpdateButtonAction = "download" | "install" | "none";
 
-const DESKTOP_RELEASE_HISTORY_URL = "https://github.com/ayyesu/DAK/releases";
+// Releases (and the changelog) are published to the public dak-releases
+// mirror; ayyesu/DAK itself is not publicly readable.
+const DESKTOP_RELEASE_HISTORY_URL = "https://github.com/ayyesu/dak-releases/releases";
 const DESKTOP_RELEASE_TAG_URL = `${DESKTOP_RELEASE_HISTORY_URL}/tag`;
 
 /**
