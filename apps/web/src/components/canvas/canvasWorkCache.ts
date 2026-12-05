@@ -122,6 +122,10 @@ export function applyCanvasFrameDelta(
   };
 }
 
+/** Whether a load failed because the design no longer exists (it was deleted, maybe elsewhere). */
+export const isCanvasNotFoundError = (error: unknown) =>
+  error instanceof Error && error.message.includes("Design not found");
+
 /** A failed refetch is tried again after these delays, then left to the next event. */
 const REFETCH_RETRY_DELAYS_MS = [500, 2_000, 6_000] as const;
 

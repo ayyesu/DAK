@@ -36,6 +36,7 @@ import {
   canvasQueryKey,
   canvasWorkQueryOptions,
   canvasWritesInFlight,
+  isCanvasNotFoundError,
   subscribeCanvasWrites,
 } from "./canvasWorkCache";
 import { useCanvasLibrary } from "./useCanvasLibrary";
@@ -131,7 +132,9 @@ export function askInChat(threadId: ThreadId, prompt: string) {
 export function useCanvasWork(workId: string) {
   const connection = useCanvasLibrary();
   const query = useQuery({ ...canvasWorkQueryOptions(workId), enabled: connection.supported });
-  return { connection, query };
+  // A design deleted elsewhere keeps its cached copy; showing that would fail every save.
+  const deleted = query.isError && isCanvasNotFoundError(query.error);
+  return { connection, query: deleted ? { ...query, data: undefined } : query, deleted };
 }
 
 /**
@@ -263,13 +266,26 @@ export function CanvasHeaderStatus({
 export function CanvasStatus({
   connection,
   error,
+  deleted = false,
   onRetry,
 }: {
   connection: ReturnType<typeof useCanvasLibrary>;
   error: boolean;
+  /** The design no longer exists: nothing to retry. */
+  deleted?: boolean;
   onRetry?: (() => void) | undefined;
 }) {
   const { t } = useTranslation();
+  if (deleted)
+    return (
+      <p
+        className="m-auto p-6 text-center text-ui text-muted-foreground"
+        role="status"
+        data-canvas-deleted=""
+      >
+        {t("workspace:designDeleted")}
+      </p>
+    );
   if (error && onRetry)
     return (
       <div

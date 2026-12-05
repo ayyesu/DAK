@@ -96,7 +96,7 @@ export default function CanvasWorkView({
 }) {
   const { t } = useTranslation();
   const navigate = useNavigate();
-  const { connection, query } = useCanvasWork(workId);
+  const { connection, query, deleted } = useCanvasWork(workId);
   const work = query.data;
   const [organizing, setOrganizing] = useState(false);
   const [renamingWork, setRenamingWork] = useState(false);
@@ -393,6 +393,7 @@ export default function CanvasWorkView({
               <CanvasStatus
                 connection={connection}
                 error={query.isError && !query.isFetching}
+                deleted={deleted}
                 onRetry={() => void query.refetch()}
               />
             </>

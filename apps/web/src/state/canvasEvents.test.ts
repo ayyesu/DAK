@@ -48,3 +48,22 @@ describe("canvas event batches", () => {
     ]);
   });
 });
+
+describe("takeNewCanvasEvents overflow", () => {
+  it("asks for a full refresh when more arrived than the batch remembers", () => {
+    let batch = emptyCanvasEventBatch(1);
+    for (let index = 0; index < CANVAS_EVENT_BUFFER + 10; index++)
+      batch = appendCanvasEvent(batch, { type: "changed" } as CanvasStreamEvent);
+    const taken = takeNewCanvasEvents(batch, { epoch: 1, seq: 0 });
+
+    expect(taken.events[0]).toEqual({ type: "changed" });
+    expect(taken.events).toHaveLength(CANVAS_EVENT_BUFFER + 1);
+  });
+
+  it("does not ask for one when nothing was lost", () => {
+    let batch = emptyCanvasEventBatch(1);
+    for (let index = 0; index < 5; index++)
+      batch = appendCanvasEvent(batch, { type: "changed" } as CanvasStreamEvent);
+    expect(takeNewCanvasEvents(batch, { epoch: 1, seq: 2 }).events).toHaveLength(3);
+  });
+});

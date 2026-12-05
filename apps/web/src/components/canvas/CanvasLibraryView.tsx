@@ -57,6 +57,7 @@ import { SearchInput } from "../ui/search-input";
 import { Skeleton } from "../ui/skeleton";
 import { toastManager } from "../ui/toast";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
+import { CanvasDeleteDialog } from "./CanvasDeleteDialog";
 import { CanvasResourceDialog, type CanvasResourceFields } from "./CanvasResourceDialog";
 import { showCanvasArchiveUndo } from "./canvasPane";
 import { useActiveAgentPages } from "./canvasStores";
@@ -245,6 +246,8 @@ export default function CanvasLibraryView() {
   const [dialog, setDialog] = useState<DialogState | null>(null);
   const [renaming, setRenaming] = useState<Resource | null>(null);
   const [renameOpen, setRenameOpen] = useState(false);
+  /** The design its Delete confirmation is open for. */
+  const [deleting, setDeleting] = useState<CanvasWorkSummary | null>(null);
   const [contextMenu, setContextMenu] = useState<{
     resource: Resource;
     position: { x: number; y: number };
@@ -373,6 +376,26 @@ export default function CanvasLibraryView() {
         failedTitle: t("workspace:canvasOperationFailed"),
       });
     });
+
+  /** Deletes the design the confirmation is open for; a failure keeps the dialog open. */
+  const remove = async (workId: string) => {
+    if (busy || deleting?.id !== workId) return;
+    const work = deleting;
+    setBusy(true);
+    try {
+      await ensureNativeApi().canvas.delete({ id: work.id });
+      setDeleting(null);
+      toastManager.add({
+        type: "success",
+        title: t("workspace:canvasDeletedToast", { title: work.title }),
+      });
+      await refreshList(client);
+    } catch (cause) {
+      reportFailure(t("workspace:canvasDeleteFailed", { title: work.title }), cause);
+    } finally {
+      setBusy(false);
+    }
+  };
 
   /**
    * A work's or folder's menu: behind its "…" button, or at `anchor`, where a right-click on its
@@ -504,6 +527,16 @@ export default function CanvasLibraryView() {
                 ? t("workspace:canvasRestore")
                 : t("workspace:canvasArchive")}
           </MenuItem>
+          {resource.kind === "work" && (
+            <MenuItem
+              variant="destructive"
+              disabled={busy}
+              data-canvas-delete=""
+              onClick={() => setDeleting(resource)}
+            >
+              {t("workspace:canvasDelete")}
+            </MenuItem>
+          )}
         </ComposerPickerMenuPopup>
       </Menu>
     );
@@ -895,6 +928,12 @@ export default function CanvasLibraryView() {
             }
             await refreshList(client);
           }}
+        />
+        <CanvasDeleteDialog
+          work={deleting}
+          busy={busy}
+          onConfirm={(workId) => void remove(workId)}
+          onClose={() => setDeleting(null)}
         />
       </RouteSurface>
     </RouteInsetSurface>

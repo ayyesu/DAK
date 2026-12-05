@@ -481,6 +481,7 @@ export function CanvasViewport({
     camera,
     commands: zoom,
     selectPage: editor.selectPage,
+    preferThreadId: editor.threadId,
   });
   // An undo or redo shows what it changed: once its page shows, the camera brings it into view
   // when less than a quarter of it is on the canvas (the agent reveal's rule), never zooming in.
@@ -810,7 +811,9 @@ export function CanvasViewport({
         className="pointer-events-none absolute inset-0"
         aria-hidden
       />
-      {uiHidden ? null : <CanvasAgentFollowPill work={work} pageId={page.id} />}
+      {uiHidden ? null : (
+        <CanvasAgentFollowPill work={work} pageId={page.id} preferThreadId={editor.threadId} />
+      )}
       {uiHidden ? null : toolbar ? (
         <CanvasFloatingToolbar
           viewportElement={viewportElement}

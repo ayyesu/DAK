@@ -32,6 +32,7 @@ import {
   type CanvasPageChangeInput,
   type CanvasPageLayoutInput,
   type CanvasPutFrameInput,
+  type CanvasDeleteInput,
   type CanvasResourceUpdateInput,
   type CanvasRestoreFramesInput,
   type CanvasRestoreTurnInput,
@@ -57,6 +58,8 @@ import type { DesignLayerEditOptions } from "./designCanvasLayers.ts";
 import { readAuthorizedFileBytes } from "../workspace/readAuthorizedFileBytes.ts";
 
 /** The document plus its asset bytes. */
+/** Shared with the web app, which shows a deleted design as such (see isCanvasNotFoundError). */
+const CANVAS_NOT_FOUND_MESSAGE = "Design not found.";
 const MAX_WORK_BYTES = 8 * 1024 * 1024;
 const MAX_PREVIEW_BYTES = 48 * 1024;
 const MAX_ASSETS = 192;
@@ -348,7 +351,11 @@ export function makeCanvasLibraryStore(stateDir: string) {
     return pending;
   };
   const getResource = async (id: string): Promise<Loaded> => {
-    const loaded = await readResource(fileFor(id));
+    const loaded = await readResource(fileFor(id)).catch((error: NodeJS.ErrnoException) => {
+      // A deleted design: say so, without the path of its file.
+      if (error.code === "ENOENT") throw new Error(CANVAS_NOT_FOUND_MESSAGE);
+      throw error;
+    });
     if (loaded.resource.id !== id) throw new Error("Canvas identity mismatch.");
     return loaded;
   };
@@ -708,6 +715,22 @@ export function makeCanvasLibraryStore(stateDir: string) {
                 : { type: "changed" },
           },
         );
+      }),
+    /**
+     * Deletes a design for good. Asset files stay: they are content-addressed and other designs
+     * may use them. A design that is already gone is a no-op, so a retried delete succeeds.
+     */
+    delete: (input: CanvasDeleteInput, authorize?: () => Promise<void>) =>
+      enqueue(async () => {
+        const index = await loadIndex();
+        const entry = index.entries.get(input.id);
+        if (!entry) return;
+        if (entry.summary.kind !== "work") throw new Error("Only designs can be deleted.");
+        await authorize?.();
+        await NodeFSP.rm(fileFor(input.id), { force: true });
+        index.entries.delete(input.id);
+        // Everyone shows the library and the open designs again; the deleted one is gone.
+        publish({ type: "changed" });
       }),
     duplicate: (input: CanvasDuplicateInput, authorize?: () => Promise<void>) =>
       enqueue(async () => {

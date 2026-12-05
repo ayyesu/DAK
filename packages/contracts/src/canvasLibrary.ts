@@ -320,6 +320,9 @@ export const CanvasResourceUpdateInput = Schema.Struct({
   cover: Schema.optional(Schema.NullOr(CanvasWorkCover)),
 });
 export type CanvasResourceUpdateInput = typeof CanvasResourceUpdateInput.Type;
+/** Permanently deletes one design (a work); folders cannot be deleted. */
+export const CanvasDeleteInput = Schema.Struct({ id: CanvasId });
+export type CanvasDeleteInput = typeof CanvasDeleteInput.Type;
 export const CanvasDuplicateInput = Schema.Struct({ workId: CanvasId, id: CanvasId, title: Title });
 export type CanvasDuplicateInput = typeof CanvasDuplicateInput.Type;
 /**

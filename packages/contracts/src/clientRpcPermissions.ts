@@ -61,6 +61,7 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   [WS_METHODS.canvasCreate]: AuthOrchestrationOperateScope,
   [WS_METHODS.canvasCreateFolder]: AuthOrchestrationOperateScope,
   [WS_METHODS.canvasUpdate]: AuthOrchestrationOperateScope,
+  [WS_METHODS.canvasDelete]: AuthOrchestrationOperateScope,
   [WS_METHODS.canvasDuplicate]: AuthOrchestrationOperateScope,
   [WS_METHODS.canvasChangePages]: AuthOrchestrationOperateScope,
   [WS_METHODS.canvasBindChat]: AuthOrchestrationOperateScope,

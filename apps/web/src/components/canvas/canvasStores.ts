@@ -408,37 +408,77 @@ export function useActiveAgentPages(workId: string): ReadonlySet<string> {
 /** The frame an agent most recently wrote in, on any page of a work. */
 export type CanvasAgentTarget = { pageId: string; frameId: string; threadId: ThreadId };
 
+type LiveAgentFrame = CanvasAgentTarget & { expiresAt: number };
+
+const liveAgentFrames = (
+  state: Pick<ActivityState, "frames">,
+  workId: string,
+  now: number,
+): LiveAgentFrame[] => {
+  const prefix = `${workId}/`;
+  const live: LiveAgentFrame[] = [];
+  for (const [key, page] of Object.entries(state.frames)) {
+    if (!key.startsWith(prefix)) continue;
+    for (const [frameId, entry] of Object.entries(page))
+      if (entry.expiresAt > now)
+        live.push({
+          pageId: key.slice(prefix.length),
+          frameId,
+          threadId: entry.threadId,
+          expiresAt: entry.expiresAt,
+        });
+  }
+  return live;
+};
+
+/** The agents (threads) writing in a work right now, in a stable order. */
+export function liveAgentThreads(
+  state: Pick<ActivityState, "frames">,
+  workId: string,
+  now = Date.now(),
+): ThreadId[] {
+  return [
+    ...new Set(liveAgentFrames(state, workId, now).map((frame) => frame.threadId)),
+  ].toSorted();
+}
+
 /**
- * Where the agent is working in a work right now: the live frame whose activity ends last (the
- * latest write), across all its pages. Null when nothing is being written.
+ * Where an agent is working in a work right now: the live frame its activity ends last (its
+ * latest write), across all the work's pages. With several agents writing, it is the one
+ * `prefer` names (the chat the person is in), else always the same one, so the camera and the
+ * pill do not jump between agents with every write. Null when nothing is being written.
  */
 export function latestAgentFrame(
   state: Pick<ActivityState, "frames">,
   workId: string,
   now = Date.now(),
+  prefer?: ThreadId | null,
 ): CanvasAgentTarget | null {
-  const prefix = `${workId}/`;
-  let latest: (CanvasAgentTarget & { expiresAt: number }) | null = null;
-  for (const [key, page] of Object.entries(state.frames)) {
-    if (!key.startsWith(prefix)) continue;
-    for (const [frameId, entry] of Object.entries(page)) {
-      if (entry.expiresAt <= now || (latest && entry.expiresAt <= latest.expiresAt)) continue;
-      latest = {
-        pageId: key.slice(prefix.length),
-        frameId,
-        threadId: entry.threadId,
-        expiresAt: entry.expiresAt,
-      };
-    }
-  }
+  const live = liveAgentFrames(state, workId, now);
+  if (live.length === 0) return null;
+  const threads = [...new Set(live.map((frame) => frame.threadId))].toSorted();
+  const thread = prefer && threads.includes(prefer) ? prefer : threads[0];
+  let latest: LiveAgentFrame | null = null;
+  for (const frame of live)
+    if (frame.threadId === thread && (!latest || frame.expiresAt > latest.expiresAt))
+      latest = frame;
   return latest && { pageId: latest.pageId, frameId: latest.frameId, threadId: latest.threadId };
 }
 
-/** `latestAgentFrame` for rendering; re-evaluates as the activity expires. */
-export function useLatestAgentFrame(workId: string): CanvasAgentTarget | null {
+/** `latestAgentFrame` and how many agents are writing, for rendering; re-evaluates as activity expires. */
+export function useAgentActivity(
+  workId: string,
+  prefer?: ThreadId | null,
+): { target: CanvasAgentTarget | null; agents: number } {
   const frames = useCanvasActivityStore((state) => state.frames);
   const [now, setNow] = useState(() => Date.now());
-  const target = useMemo(() => latestAgentFrame({ frames }, workId, now), [frames, now, workId]);
+  const activity = useMemo(
+    () => ({
+      target: latestAgentFrame({ frames }, workId, now, prefer),
+      agents: liveAgentThreads({ frames }, workId, now).length,
+    }),
+    [frames, now, workId, prefer],
+  );
   const prefix = `${workId}/`;
   const next = Object.entries(frames)
     .filter(([key]) => key.startsWith(prefix))
@@ -450,26 +490,44 @@ export function useLatestAgentFrame(workId: string): CanvasAgentTarget | null {
     const timer = setTimeout(() => setNow(Date.now()), Math.max(0, soonest - Date.now()) + 50);
     return () => clearTimeout(timer);
   }, [soonest]);
-  return target;
+  return activity;
 }
 
+export const useLatestAgentFrame = (workId: string, prefer?: ThreadId | null) =>
+  useAgentActivity(workId, prefer).target;
+
 type CanvasFollowState = {
-  /** Works whose camera follows the agent. Off for every work until the user turns it on. */
+  /** Works whose camera follows the agent right now. */
   following: Readonly<Record<string, true>>;
+  /** Works the person switched following off for themselves; no agent turns it back on. */
+  declined: Readonly<Record<string, true>>;
   setFollowing: (workId: string, following: boolean) => void;
+  /** The person's own choice (the pill): turning it off is remembered as declined. */
+  chooseFollowing: (workId: string, following: boolean) => void;
 };
 
 /**
  * "Follow agent": while on for a work, the camera goes to the frame the agent is writing,
- * switching pages when the agent moves to another one. It lasts for the session and switches
- * itself off as soon as the user moves the camera (a pan, a zoom).
+ * switching pages when the agent moves to another one. It turns itself on when an agent starts
+ * writing (unless the person declined it for the work) and off as soon as the user moves the
+ * camera (a pan, a zoom).
  */
 export const useCanvasFollowStore = create<CanvasFollowState>((set) => ({
   following: {},
+  declined: {},
   setFollowing: (workId, following) =>
     set((state) => {
       if ((state.following[workId] === true) === following) return state;
       const { [workId]: _off, ...rest } = state.following;
       return { following: following ? { ...rest, [workId]: true } : rest };
+    }),
+  chooseFollowing: (workId, following) =>
+    set((state) => {
+      const { [workId]: _off, ...rest } = state.following;
+      const { [workId]: _kept, ...declinedRest } = state.declined;
+      return {
+        following: following ? { ...rest, [workId]: true } : rest,
+        declined: following ? declinedRest : { ...declinedRest, [workId]: true },
+      };
     }),
 }));

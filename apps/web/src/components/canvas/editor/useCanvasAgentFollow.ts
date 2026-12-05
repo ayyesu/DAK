@@ -1,5 +1,5 @@
 // FILE: useCanvasAgentFollow.ts
-// Purpose: "Follow agent": while it is on for a work, the camera goes to the frame the agent is
+// Purpose: "Follow agent": it turns on when an agent starts writing in the work; while it is on, the camera goes to the frame the agent is
 //          writing, and the editor switches pages when the agent moves to another one. It
 //          switches itself off the moment the user moves the camera (a pan, a zoom, the zoom
 //          menu), so it never fights them. Camera moves of its own, and the ones a page switch
@@ -7,9 +7,14 @@
 // Layer: Canvas editor camera
 // Exports: useCanvasAgentFollow, FOLLOW_MIN_VISIBLE_SHARE
 
-import type { DesignViewport } from "@dak/contracts";
+import type { DesignViewport, ThreadId } from "@dak/contracts";
 import { useCallback, useEffect, useLayoutEffect, useRef, type RefObject } from "react";
-import { latestAgentFrame, useCanvasActivityStore, useCanvasFollowStore } from "../canvasStores";
+import {
+  latestAgentFrame,
+  useAgentActivity,
+  useCanvasActivityStore,
+  useCanvasFollowStore,
+} from "../canvasStores";
 import { CANVAS_CAMERA_ANIMATION_MS, type useCanvasCameraCommands } from "./useCanvasCamera";
 import { visibleShare } from "./useCanvasAgentReveal";
 import type { CanvasLiveCamera } from "./canvasCamera";
@@ -32,6 +37,7 @@ export function useCanvasAgentFollow({
   camera,
   commands,
   selectPage,
+  preferThreadId = null,
 }: {
   root: RefObject<HTMLElement | null>;
   workId: string;
@@ -43,11 +49,24 @@ export function useCanvasAgentFollow({
   commands: ReturnType<typeof useCanvasCameraCommands>;
   /** Opens another page of the work; null when the editor cannot switch pages. */
   selectPage: ((pageId: string) => void) | null;
+  /** The agent the person is chatting with: followed first when several are writing. */
+  preferThreadId?: ThreadId | null;
 }) {
-  const latest = useRef({ frames, cameraPlaced, commands, selectPage, pageId });
+  const latest = useRef({ frames, cameraPlaced, commands, selectPage, pageId, preferThreadId });
   useLayoutEffect(() => {
-    latest.current = { frames, cameraPlaced, commands, selectPage, pageId };
+    latest.current = { frames, cameraPlaced, commands, selectPage, pageId, preferThreadId };
   });
+
+  // An agent starting to write turns following on, so its work is seen without asking for it.
+  // Once the person moves the camera it stays off for that burst of work; the next one turns it
+  // on again, unless they switched it off themselves for this work.
+  const agentWriting = useAgentActivity(workId, preferThreadId).target !== null;
+  useEffect(() => {
+    if (!agentWriting) return;
+    const store = useCanvasFollowStore.getState();
+    if (store.declined[workId] || store.following[workId]) return;
+    store.setFollowing(workId, true);
+  }, [agentWriting, workId]);
   const ownMoveUntil = useRef(0);
   const allowOwnMove = useCallback((ms: number) => {
     ownMoveUntil.current = Math.max(ownMoveUntil.current, performance.now() + ms);
@@ -82,7 +101,12 @@ export function useCanvasAgentFollow({
       }
       const element = root.current;
       const current = latest.current;
-      const target = latestAgentFrame(useCanvasActivityStore.getState(), workId);
+      const target = latestAgentFrame(
+        useCanvasActivityStore.getState(),
+        workId,
+        Date.now(),
+        current.preferThreadId,
+      );
       if (!element || !target) return;
       const targetKey = `${target.pageId}/${target.frameId}`;
       if (target.pageId !== current.pageId) {
