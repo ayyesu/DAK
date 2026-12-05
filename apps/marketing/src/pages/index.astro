@@ -125,7 +125,6 @@ const contribute = [
           <span class="nav-search-label">Search</span>
           <kbd>⌘K</kbd>
         </button>
-        <a class="topnav-link" href="https://app.dak.codes">Sign in</a>
         <a class="btn btn--sm" href="/download">Get started</a>
       </div>
     </header>
@@ -827,7 +826,8 @@ const contribute = [
     font-weight: 500;
   }
 
-  .topbar .btn { margin-left: auto; }
+  /* Right-side actions pin to the edge; the centred nav hides before it
+     could run underneath them (see the 1150px breakpoint below). */
 
   /* ── Pane ─────────────────────────────────────────────── */
   .pane {
@@ -1986,7 +1986,9 @@ const contribute = [
   .topbar-actions {
     display: inline-flex;
     align-items: center;
-    gap: 8px;
+    gap: 10px;
+    margin-left: auto;
+    flex: none;
   }
 
   .topbar-actions .btn {
@@ -2102,8 +2104,13 @@ const contribute = [
   }
 
   /* ── Narrow ───────────────────────────────────────────── */
-  @media (max-width: 900px) {
+  /* Below this width the centred nav would run underneath the brand or the
+     right-side actions, so it gives way first. */
+  @media (max-width: 1150px) {
     .topnav { display: none; }
+  }
+
+  @media (max-width: 900px) {
 
     .features { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 

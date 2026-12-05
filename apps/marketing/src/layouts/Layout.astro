@@ -108,7 +108,6 @@ const relativeAsset = (src: string) => `${assetPrefix}${src.replace(/^\//, "")}`
               <span class="nav-search-label">Search</span>
               <kbd>⌘K</kbd>
             </button>
-            <a class="nav-link" href="https://app.dak.codes">Sign in</a>
             <a class="btn btn-primary nav-cta" href="/download">Get started</a>
           </div>
         </div>
@@ -131,7 +130,6 @@ const relativeAsset = (src: string) => `${assetPrefix}${src.replace(/^\//, "")}`
             <li><a href="/download" data-search="download mac windows linux">Download</a></li>
             <li><a href="https://github.com/ayyesu/DAK/releases" target="_blank" rel="noreferrer" data-search="changelog releases updates">Changelog</a></li>
             <li><a href="https://github.com/ayyesu/DAK" target="_blank" rel="noreferrer" data-search="github repository source code">GitHub repository</a></li>
-            <li><a href="https://app.dak.codes" data-search="sign in login web app open">Sign in</a></li>
           </ul>
           <p class="search-empty" id="site-search-empty" hidden>No results</p>
         </div>
@@ -594,8 +592,13 @@ const relativeAsset = (src: string) => `${assetPrefix}${src.replace(/^\//, "")}`
     text-align: center;
   }
 
-  @media (max-width: 960px) {
+  /* Below this width the centred links would run underneath the brand or
+     the right-side controls, so they give way first. */
+  @media (max-width: 1150px) {
     .nav-center { display: none; }
+  }
+
+  @media (max-width: 960px) {
     .nav-search-label,
     .nav-search kbd { display: none; }
     .nav-search { padding: 0 10px; border-radius: 999px; }
@@ -690,7 +693,8 @@ const relativeAsset = (src: string) => `${assetPrefix}${src.replace(/^\//, "")}`
   .nav-right {
     display: inline-flex;
     align-items: center;
-    gap: 8px;
+    gap: 10px;
+    flex: none;
   }
 
   .nav-link {
