@@ -1,8 +1,9 @@
 // FILE: useCanvasAgentFollow.ts
 // Purpose: "Follow agent": it turns on when an agent starts writing in the work; while it is on, the camera goes to the frame the agent is
 //          writing, and the editor switches pages when the agent moves to another one. It
-//          switches itself off the moment the user moves the camera (a pan, a zoom, the zoom
-//          menu), so it never fights them. Camera moves of its own, and the ones a page switch
+//          switches itself off — recorded as the person's choice — the moment the user moves
+//          the camera (a pan, a zoom, the zoom menu), so it never fights them and the next
+//          agent burst does not re-enable it. Camera moves of its own, and the ones a page switch
 //          causes, are told apart from the user's by a short grace window.
 // Layer: Canvas editor camera
 // Exports: useCanvasAgentFollow, FOLLOW_MIN_VISIBLE_SHARE
@@ -57,9 +58,8 @@ export function useCanvasAgentFollow({
     latest.current = { frames, cameraPlaced, commands, selectPage, pageId, preferThreadId };
   });
 
-  // An agent starting to write turns following on, so its work is seen without asking for it.
-  // Once the person moves the camera it stays off for that burst of work; the next one turns it
-  // on again, unless they switched it off themselves for this work.
+  // An agent starting to write turns following on, so its work is seen without asking for it —
+  // unless the person declined it for this work (pill off, or a manual camera move below).
   const agentWriting = useAgentActivity(workId, preferThreadId).target !== null;
   useEffect(() => {
     if (!agentWriting) return;
@@ -80,14 +80,16 @@ export function useCanvasAgentFollow({
   // oxlint-disable-next-line react/exhaustive-effect-dependencies -- The page and camera deps are triggers; the effect only updates the grace window.
   useLayoutEffect(() => allowOwnMove(FOLLOW_PAGE_GRACE_MS), [allowOwnMove, cameraPlaced, pageId]);
 
-  // The user moving the camera ends following.
+  // The user moving the camera ends following — as their choice, not a pause: it records
+  // `declined` (the pill's off), so the next agent burst does not yank the camera back.
+  // Turning follow back on is the pill's explicit press (`chooseFollowing(true)` clears it).
   useEffect(
     () =>
       camera.subscribe(() => {
         const store = useCanvasFollowStore.getState();
         if (store.following[workId] !== true) return;
         if (performance.now() < ownMoveUntil.current) return;
-        store.setFollowing(workId, false);
+        store.chooseFollowing(workId, false);
       }),
     [camera, workId],
   );

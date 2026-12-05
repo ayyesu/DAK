@@ -410,6 +410,13 @@ export function CanvasLayersPanel({ className }: { className?: string }) {
     if (event.key === "Enter" || event.key === " ") {
       event.preventDefault();
       pick(row, event);
+    } else if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "z") {
+      // The tree owns focus after a panel click; canvas shortcuts must not just die there.
+      event.preventDefault();
+      void (event.shiftKey ? editor.redo() : editor.undo());
+    } else if (event.key === "Delete" || event.key === "Backspace") {
+      event.preventDefault();
+      void commands.remove();
     } else if (event.key === "ArrowRight" && row.expandable && !isOpen(row.key)) {
       event.preventDefault();
       toggle(row);

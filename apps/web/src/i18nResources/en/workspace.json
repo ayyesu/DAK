@@ -1576,7 +1576,7 @@
   "canvasMenuRemoveFlex": "Remove flex",
   "canvasMenuSelectLayer": "Select layer…",
   "canvasMenuPasteOnTop": "Paste on top",
-  "canvasMenuPasteReplace": "Paste to replace",
+  "canvasMenuPasteReplace": "Paste to replace selection",
   "canvasLayerInheritedLock": "Locked by a parent layer",
   "canvasFlagLocked": "Locked",
   "canvasFlagHidden": "Hidden",

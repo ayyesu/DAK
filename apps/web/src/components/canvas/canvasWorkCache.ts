@@ -162,7 +162,15 @@ function applyWorkEvent(client: QueryClient, event: CanvasChangedEvent): boolean
   const cached = client.getQueryData<CanvasWork>(key);
   // Nothing loaded: whoever mounts it next fetches the current work anyway.
   if (!cached) return true;
-  if (event.updatedAt && Date.parse(event.updatedAt) <= Date.parse(cached.updatedAt)) return true;
+  if (event.updatedAt) {
+    const eventTime = Date.parse(event.updatedAt);
+    const cachedTime = Date.parse(cached.updatedAt);
+    if (eventTime < cachedTime) return true;
+    // Same-millisecond writes are distinct events: let one through when its delta chains
+    // onto the cached state (previousUpdatedAt/revision are checked in the delta apply).
+    // An equal timestamp that does not chain is this write's own echo, already applied.
+    if (eventTime === cachedTime && event.previousUpdatedAt !== cached.updatedAt) return true;
+  }
   const next = applyCanvasFrameDelta(cached, event);
   if (!next) return false;
   client.setQueryData<CanvasWork>(key, next);

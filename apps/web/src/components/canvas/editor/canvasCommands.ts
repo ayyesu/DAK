@@ -142,7 +142,8 @@ export type CanvasCommandOptions = {
   imageJob?: ((job: () => Promise<void>) => Promise<unknown>) | undefined;
 };
 
-let copiedStyle: string | null = null;
+/** Copied inline style, scoped to the work it came from: never offered in another design. */
+let copiedStyle: { workId: string; style: string } | null = null;
 
 /** A layer tree with new IDs throughout (moved into a frame that already uses some of its). */
 function withFreshIds(tree: ReturnType<typeof subtreeOf>): ReturnType<typeof subtreeOf> {
@@ -353,7 +354,10 @@ export function makeCanvasCommands(
             const from = nudgeTargets.get(key) ?? positionedOffset(element);
             const to = { x: from.x + dx, y: from.y + dy };
             nudgeTargets.set(key, to);
-            await editor.commitStyles([item], { left: `${to.x}px`, top: `${to.y}px` });
+            // A refused save rolls the target back to the model position: keeping it made
+            // repeated failed nudges accumulate an invisible offset the next success jumped by.
+            if (!(await editor.commitStyles([item], { left: `${to.x}px`, top: `${to.y}px` })))
+              nudgeTargets.delete(key);
             continue;
           }
           const parent = element.parentElement;
@@ -365,7 +369,9 @@ export function makeCanvasCommands(
           const reversed = style?.flexDirection.endsWith("reverse") === true;
           await arrangeItems([item], delta > 0 !== reversed ? "forward" : "backward");
         }
-        if (framePatches.length) await editor.run({ kind: "layout", frames: framePatches });
+        if (framePatches.length && !(await editor.run({ kind: "layout", frames: framePatches })))
+          for (const patch of framePatches)
+            nudgeTargets.delete(selectionKey({ kind: "frame", frameId: patch.id }));
       })
       .finally(() => {
         // Once the last save has rendered, positions are read from the canvas again.
@@ -688,14 +694,15 @@ export function makeCanvasCommands(
 
   /** ⌘⌥C / ⌘⌥V: the whole inline style moves from one layer to others. */
   const copyStyles = () => {
-    const first = getEditor().selection[0];
-    if (first) copiedStyle = styleOf(first);
+    const editor = getEditor();
+    const first = editor.selection[0];
+    if (first) copiedStyle = { workId: editor.work.id, style: styleOf(first) };
   };
   const pasteStyles = () => {
     const editor = getEditor();
     return editor.batch(async () => {
-      if (editor.readOnly || copiedStyle === null) return;
-      const copied = declaredStyles(copiedStyle);
+      if (editor.readOnly || copiedStyle === null || copiedStyle.workId !== editor.work.id) return;
+      const copied = declaredStyles(copiedStyle.style);
       for (const item of editor.selection) {
         if (isLocked(item)) continue;
         const patch: Record<string, string | null> = Object.fromEntries(copied);
@@ -1009,7 +1016,7 @@ export function makeCanvasCommands(
     selectOthers,
     copyStyles,
     pasteStyles,
-    canPasteStyles: () => copiedStyle !== null,
+    canPasteStyles: () => copiedStyle !== null && copiedStyle.workId === getEditor().work.id,
     /** Whether the text formats and alignments have text layers to act on. */
     hasTextTargets: () => textTargets().length > 0,
     setFlag,
