@@ -1,0 +1,42 @@
+[
+  {
+    "version": "0.13.0",
+    "highlights": [
+      {
+        "kind": "feature",
+        "title": "Design canvas, live in chat",
+        "description": "Designs now update everywhere in real time — open one beside the chat and watch edits, comments, and agent work land instantly."
+      },
+      {
+        "kind": "feature",
+        "title": "Delete designs from the library",
+        "description": "Remove a design for good, with a confirmation that names it first."
+      },
+      {
+        "kind": "improvement",
+        "title": "Faster, calmer canvas interactions",
+        "description": "Chat remount, picker refresh and offline actions were tightened up so the canvas stays responsive under load."
+      }
+    ]
+  },
+  {
+    "version": "0.12.0",
+    "highlights": [
+      {
+        "kind": "feature",
+        "title": "Follow-agent canvas view",
+        "description": "The canvas can follow the agent across pages as it works, with a live pointer showing where."
+      },
+      {
+        "kind": "improvement",
+        "title": "Better design picker and chat context",
+        "description": "Picking a design for a thread is clearer, and the chat understands which canvas selection you mean by “this”."
+      },
+      {
+        "kind": "fix",
+        "title": "Canvas sync fixes",
+        "description": "Designs stay in sync across windows and devices instead of drifting apart."
+      }
+    ]
+  }
+]

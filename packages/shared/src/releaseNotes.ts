@@ -1,10 +1,12 @@
-// Purpose: The structured, bundled release notes the update modal shows before the
+// Purpose: The structured release notes the update modal shows before the
 // user installs a new DAK version. This manifest is the canonical "what's new"
 // source: release authors (human or agent) add one entry per release here, and
 // `releaseNotes.test.ts` enforces its shape in CI — newest-first unique versions,
 // whitelisted kinds, bounded plain-text strings — so a malformed entry fails the
 // build instead of embarrassing the modal. Clients fall back to the updater's own
 // release-note strings, then to a generic message, when no entry covers a version.
+
+import manifest from "./release-notes.json" with { type: "json" };
 
 export type ReleaseNoteKind = "feature" | "improvement" | "fix";
 
@@ -69,56 +71,44 @@ export function readReleaseEntry(value: unknown): ReleaseEntry | undefined {
   return { version: cleanVersion, highlights: items };
 }
 
-/** The bundled manifest, newest first. Add new releases at the top. */
-export const RELEASE_NOTES: ReadonlyArray<ReleaseEntry> = [
-  {
-    version: "0.13.0",
-    highlights: [
-      {
-        kind: "feature",
-        title: "Design canvas, live in chat",
-        description:
-          "Designs now update everywhere in real time — open one beside the chat and watch edits, comments, and agent work land instantly.",
-      },
-      {
-        kind: "feature",
-        title: "Delete designs from the library",
-        description: "Remove a design for good, with a confirmation that names it first.",
-      },
-      {
-        kind: "improvement",
-        title: "Faster, calmer canvas interactions",
-        description:
-          "Chat remount, picker refresh and offline actions were tightened up so the canvas stays responsive under load.",
-      },
-    ],
-  },
-  {
-    version: "0.12.0",
-    highlights: [
-      {
-        kind: "feature",
-        title: "Follow-agent canvas view",
-        description:
-          "The canvas can follow the agent across pages as it works, with a live pointer showing where.",
-      },
-      {
-        kind: "improvement",
-        title: "Better design picker and chat context",
-        description:
-          "Picking a design for a thread is clearer, and the chat understands which canvas selection you mean by “this”.",
-      },
-      {
-        kind: "fix",
-        title: "Canvas sync fixes",
-        description: "Designs stay in sync across windows and devices instead of drifting apart.",
-      },
-    ],
-  },
-].flatMap((entry) => {
+/**
+ * The bundled manifest (`release-notes.json`, newest first; add new releases at the
+ * top). This JSON is also fetched at runtime from `main` by the update modal — a
+ * bundled copy alone can never describe the version being updated *to*, since it was
+ * built before that release existed. Invalid entries are dropped here; CI tests
+ * validate the JSON itself.
+ */
+export const RELEASE_NOTES: ReadonlyArray<ReleaseEntry> = (
+  manifest as ReadonlyArray<unknown>
+).flatMap((entry) => {
   const read = readReleaseEntry(entry);
   return read === undefined ? [] : [read];
 });
+
+/** Validates an untrusted manifest payload (remote fetch or cache) into entries. */
+export function parseReleaseEntries(payload: unknown): ReadonlyArray<ReleaseEntry> {
+  if (!Array.isArray(payload) || payload.length > MAX_ENTRIES) return [];
+  return payload.flatMap((entry) => {
+    const read = readReleaseEntry(entry);
+    return read === undefined ? [] : [read];
+  });
+}
+
+/**
+ * Remote entries win per version over the bundled seed; the result is newest-first.
+ * The remote manifest is what lets an installed app describe the version it is
+ * about to install, which its own bundle cannot know yet.
+ */
+export function mergeReleaseNotes(
+  remote: ReadonlyArray<ReleaseEntry>,
+  bundled: ReadonlyArray<ReleaseEntry> = RELEASE_NOTES,
+): ReadonlyArray<ReleaseEntry> {
+  const byVersion = new Map<string, ReleaseEntry>();
+  for (const entry of bundled)
+    if (!byVersion.has(entry.version)) byVersion.set(entry.version, entry);
+  for (const entry of remote) byVersion.set(entry.version, entry);
+  return [...byVersion.values()].sort((a, b) => compareVersions(b.version, a.version));
+}
 
 function versionCore(version: string): ReadonlyArray<number> {
   return version
@@ -146,8 +136,9 @@ function compareVersions(left: string, right: string): number {
 export function releaseNotesBetween(
   currentVersion: string,
   targetVersion: string,
+  entries: ReadonlyArray<ReleaseEntry> = RELEASE_NOTES,
 ): ReadonlyArray<ReleaseEntry> {
-  return RELEASE_NOTES.filter(
+  return entries.filter(
     (entry) =>
       compareVersions(entry.version, currentVersion) > 0 &&
       compareVersions(entry.version, targetVersion) <= 0,

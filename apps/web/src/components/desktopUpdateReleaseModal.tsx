@@ -1,7 +1,13 @@
 import type { DesktopUpdateState } from "@dak/contracts";
-import { releaseNotesBetween, type ReleaseNoteKind } from "@dak/shared/releaseNotes";
+import {
+  mergeReleaseNotes,
+  parseReleaseEntries,
+  releaseNotesBetween,
+  type ReleaseEntry,
+  type ReleaseNoteKind,
+} from "@dak/shared/releaseNotes";
 import { ArrowRightIcon, BugIcon, ExternalLinkIcon, SparklesIcon, WrenchIcon } from "lucide-react";
-import { useCallback } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { create } from "zustand";
 
 import { getDesktopUpdateReleaseUrl } from "./desktopUpdate.logic";
@@ -10,10 +16,11 @@ import { Dialog, DialogFooter, DialogPanel, DialogPopup } from "./ui/dialog";
 
 /**
  * The pre-install "what's new" modal: shown instead of the native confirm when the
- * user is about to install a downloaded update. Content comes from the bundled,
- * CI-validated release manifest (`@dak/shared/releaseNotes`), falling back to the
- * updater's own note strings, then to a generic message with a link — the modal is
- * never empty or broken for a version the manifest doesn't cover.
+ * user is about to install a downloaded update. Content comes from the validated
+ * release manifest (`@dak/shared/releaseNotes`), fetched from `main` at runtime and
+ * cached (the bundled seed alone can never describe the version being installed),
+ * falling back to the updater's own note strings, then to a generic message with a
+ * link — the modal is never empty or broken for a version the manifest doesn't cover.
  */
 interface PendingUpdate {
   readonly state: DesktopUpdateState;
@@ -43,9 +50,37 @@ const KIND_GROUPS: ReadonlyArray<{
   { kind: "fix", title: "Fixes", Icon: BugIcon },
 ];
 
-function ReleaseNotesBody({ state }: { state: DesktopUpdateState }) {
+/**
+ * The manifest is fetched from `main` at runtime (and cached): a bundled copy can
+ * never describe the version being updated *to*, since it was built before that
+ * release existed. Entries are validated with the same reader as the bundled seed,
+ * cached only after validation, and every failure falls back silently.
+ */
+const REMOTE_RELEASE_NOTES_URL =
+  "https://raw.githubusercontent.com/ayyesu/DAK/main/packages/shared/src/release-notes.json";
+const RELEASE_NOTES_CACHE_KEY = "dak:release-notes:v1";
+const REMOTE_MANIFEST_MAX_BYTES = 256 * 1024;
+
+function loadCachedReleaseEntries(): ReadonlyArray<ReleaseEntry> {
+  try {
+    const raw = localStorage.getItem(RELEASE_NOTES_CACHE_KEY);
+    return raw === null ? [] : parseReleaseEntries(JSON.parse(raw) as unknown);
+  } catch {
+    return [];
+  }
+}
+
+function ReleaseNotesBody({
+  state,
+  entries: manifestEntries,
+}: {
+  state: DesktopUpdateState;
+  entries: ReadonlyArray<ReleaseEntry>;
+}) {
   const targetVersion = state.downloadedVersion ?? state.availableVersion;
-  const entries = targetVersion ? releaseNotesBetween(state.currentVersion, targetVersion) : [];
+  const entries = targetVersion
+    ? releaseNotesBetween(state.currentVersion, targetVersion, manifestEntries)
+    : [];
   const items = entries.flatMap((entry) => entry.highlights);
 
   if (items.length > 0)
@@ -116,6 +151,36 @@ function ReleaseNotesBody({ state }: { state: DesktopUpdateState }) {
 
 export function DesktopUpdateReleaseModalHost() {
   const pending = useDesktopUpdateReleaseModalStore((state) => state.pending);
+  const [remoteEntries, setRemoteEntries] =
+    useState<ReadonlyArray<ReleaseEntry>>(loadCachedReleaseEntries);
+  const manifestEntries = mergeReleaseNotes(remoteEntries);
+
+  // Refresh the remote manifest each time the modal opens for an install.
+  useEffect(() => {
+    if (pending === null) return;
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 4_000);
+    void fetch(REMOTE_RELEASE_NOTES_URL, { signal: controller.signal })
+      .then(async (response) => {
+        if (!response.ok) return;
+        const text = await response.text();
+        if (text.length > REMOTE_MANIFEST_MAX_BYTES) return;
+        const entries = parseReleaseEntries(JSON.parse(text) as unknown);
+        if (entries.length === 0) return;
+        setRemoteEntries(entries);
+        try {
+          localStorage.setItem(RELEASE_NOTES_CACHE_KEY, JSON.stringify(entries));
+        } catch {
+          /* Cache is best-effort; the fetched entries still render this time. */
+        }
+      })
+      .catch(() => undefined)
+      .finally(() => clearTimeout(timer));
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
+  }, [pending]);
   const settle = useCallback(
     (confirmed: boolean) => {
       if (!pending) return;
@@ -170,7 +235,7 @@ export function DesktopUpdateReleaseModalHost() {
           </p>
         </div>
         <DialogPanel className="max-h-[46dvh] overflow-y-auto">
-          {state ? <ReleaseNotesBody state={state} /> : null}
+          {state ? <ReleaseNotesBody state={state} entries={manifestEntries} /> : null}
         </DialogPanel>
         <DialogFooter>
           {releaseUrl ? (
