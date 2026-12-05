@@ -11,6 +11,7 @@ import {
   PROVIDER_SETUP_URL,
 } from "../lib/site";
 import dakApp from "../assets/dak-app.png";
+import appDesktop from "../assets/app-desktop.webp";
 
 const providers = [
   { name: "Codex", by: "OpenAI", logo: "/harnesses/openai_dark.svg" },
@@ -61,7 +62,7 @@ const features = [
 ];
 
 const steps = [
-  { title: "Install", body: "Use the desktop build for macOS, Windows, or Linux, or run the server from a terminal." },
+  { title: "Download", body: "Get the desktop app for macOS, Windows, or Linux. No DAK account needed for local use." },
   { title: "Connect", body: "Sign in to the agent providers you already use. DAK lists them when you start a thread." },
   { title: "Work", body: "Open a project, start a thread, and review the checkpoint when the turn ends." },
 ];
@@ -115,19 +116,20 @@ const contribute = [
           One window for<br />every agent.
         </h1>
         <p class="lead" data-in style="--d:90ms">
-          DAK is a free, open source desktop app that runs the coding agents you
-          already use. Keep your subscriptions. Get threads, worktrees,
-          checkpoints, and a canvas in one place.
+          DAK is a free, open source home for the coding agents you already pay
+          for. Run Codex, Claude Code, Cursor, Grok, OpenCode, and Antigravity
+          side by side, each in its own thread and worktree, with a checkpoint
+          you can review or roll back. Your subscriptions stay yours. Your code
+          stays on your machine.
         </p>
 
         <div class="actions" data-in style="--d:140ms">
           <a id="download-btn" href={RELEASES_URL} class="btn btn--lg">
-            <span id="download-label">Get DAK</span>
+            <span id="download-label">Get DAK free</span>
           </a>
-          <button class="copy" id="copy-btn" type="button">
-            <code id="install-cmd">curl -fsSL https://dak.codes/install.sh | sh</code>
-            <span class="copy-label" id="copy-label">Copy</span>
-          </button>
+          <a class="copy" href="/download">
+            <span class="copy-label">Choose your platform</span>
+          </a>
         </div>
 
         <ul class="facts" data-in style="--d:190ms" aria-label="DAK at a glance">
@@ -159,15 +161,24 @@ const contribute = [
           </div>
         </div>
 
-        <figure class="shot" data-in style="--d:300ms">
-          <Image
-            src={dakApp}
-            alt="DAK: a thread with an agent on the left and the design canvas on the right, in one window"
-            format="webp"
-            quality={84}
-            sizes="(max-width: 860px) 94vw, 1180px"
-          />
-        </figure>
+        <div class="shot-wrap" data-in style="--d:300ms">
+          <figure class="shot" id="hero-shot">
+            <Image
+              src={dakApp}
+              alt="DAK: a thread with an agent on the left and the design canvas on the right, in one window"
+              format="webp"
+              quality={88}
+              sizes="(max-width: 860px) 94vw, 1180px"
+            />
+          </figure>
+          <span class="hero-chip hero-chip--checkpoint" aria-hidden="true">
+            <span class="hero-chip-dot"></span> Checkpoint saved
+          </span>
+          <span class="hero-chip hero-chip--preview" aria-hidden="true">
+            Design preview in chat
+          </span>
+          <span class="hero-chip hero-chip--agents" aria-hidden="true">3 agents running</span>
+        </div>
       </section>
 
       <!-- What ships today -->
@@ -207,6 +218,36 @@ const contribute = [
               <span class="canvas-frame"><span>Frame 01</span></span>
               <span class="canvas-cursor"></span>
             </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Surfaces -->
+      <section class="sec" id="surfaces">
+        <div class="showcase">
+          <figure class="showcase-shot" data-in>
+            <Image
+              src={appDesktop}
+              alt="The DAK desktop app: projects and threads in the sidebar, an agent at work in the main pane"
+              format="webp"
+              quality={88}
+              sizes="(max-width: 860px) 94vw, 640px"
+            />
+          </figure>
+          <div class="showcase-copy" data-in style="--d:100ms">
+            <h2 class="sec-title">Start at your desk. Keep going from anywhere.</h2>
+            <p class="sec-lead">
+              Agents keep running on your own machine. Open the same projects and
+              threads from the web app or the iOS and Android apps, at home, on
+              the train, or from the couch.
+            </p>
+            <ul class="showcase-points">
+              <li><b>Desktop app</b> for macOS, Windows, and Linux</li>
+              <li><b>Web app</b> for the same environment, anywhere</li>
+              <li><b>Mobile apps</b> to steer work from your phone</li>
+              <li><b>Remote access</b> over your network, Tailscale, or DAK Connect</li>
+            </ul>
+            <a class="btn" href="/download">Download DAK</a>
           </div>
         </div>
       </section>
@@ -265,20 +306,6 @@ const contribute = [
             server from a terminal.
           </p>
         </div>
-
-        <div class="term" data-in style="--d:120ms" aria-hidden="true">
-          <div class="term-bar">
-            <span class="term-name">install</span>
-          </div>
-          <p class="term-line">
-            <span class="term-prompt">$</span>
-            <span id="typed"></span><span class="caret"></span>
-          </p>
-        </div>
-
-        <p class="term-note" data-in style="--d:140ms">
-          On Windows, run <code>irm https://dak.codes/install.ps1 | iex</code> in PowerShell.
-        </p>
 
         <ol class="steps" data-in style="--d:180ms">
           {
@@ -360,8 +387,8 @@ const contribute = [
         </div>
 
         <p class="platform-note" data-in style="--d:160ms">
-          Prefer a terminal? <code>curl -fsSL https://dak.codes/install.sh | sh</code> or{" "}
-          <a href="/download">see every install option</a>.
+          Every build is free from GitHub Releases.{" "}
+          <a href="/download">See every download option</a>.
         </p>
       </section>
 
@@ -451,24 +478,6 @@ const contribute = [
   }
   initDownload();
 
-  // Copy the install command.
-  const copyBtn = document.getElementById("copy-btn");
-  const cmdEl = document.getElementById("install-cmd");
-  const copyLabel = document.getElementById("copy-label");
-  if (copyBtn && cmdEl && copyLabel) {
-    copyBtn.addEventListener("click", async () => {
-      try {
-        await navigator.clipboard.writeText(cmdEl.textContent?.trim() ?? "");
-        copyLabel.textContent = "Copied";
-      } catch {
-        copyLabel.textContent = navigator.userAgent.includes("Mac") ? "Press Cmd+C" : "Press Ctrl+C";
-      }
-      setTimeout(() => {
-        copyLabel.textContent = "Copy";
-      }, 1600);
-    });
-  }
-
   // Sections enter once, on the way in.
   const rising = document.querySelectorAll("[data-in]");
   if (rising.length > 0 && "IntersectionObserver" in window) {
@@ -532,38 +541,19 @@ const contribute = [
     }, 2400);
   }
 
-  // The terminal types the install command once, when it comes into view.
-  const typed = document.getElementById("typed");
-  if (typed) {
-    const command = "curl -fsSL https://dak.codes/install.sh | sh";
-    const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    if (reduced) {
-      typed.textContent = command;
-    } else {
-      let started = false;
-      const run = () => {
-        if (started) return;
-        started = true;
-        let i = 0;
-        const step = () => {
-          typed.textContent = command.slice(0, ++i);
-          if (i < command.length) setTimeout(step, 70);
-        };
-        setTimeout(step, 260);
-      };
-      if ("IntersectionObserver" in window) {
-        const io = new IntersectionObserver((entries) => {
-          if (entries.some((e) => e.isIntersecting)) {
-            run();
-            io.disconnect();
-          }
-        });
-        const term = document.querySelector(".term");
-        if (term) io.observe(term);
-      } else {
-        run();
-      }
-    }
+  // The hero shot tilts gently toward the pointer, like a window on a desk.
+  const shot = document.getElementById("hero-shot");
+  const shotWrap = shot?.parentElement;
+  if (shot && shotWrap && !window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+    shotWrap.addEventListener("pointermove", (event) => {
+      const rect = shotWrap.getBoundingClientRect();
+      const x = (event.clientX - rect.left) / rect.width - 0.5;
+      const y = (event.clientY - rect.top) / rect.height - 0.5;
+      shot.style.transform = `perspective(1600px) rotateY(${x * 5}deg) rotateX(${-y * 5}deg)`;
+    });
+    shotWrap.addEventListener("pointerleave", () => {
+      shot.style.transform = "";
+    });
   }
 </script>
 
@@ -903,6 +893,98 @@ const contribute = [
   :global(.js) .shot[data-in].is-in {
     opacity: 1;
     transform: perspective(1800px) rotateX(0deg) translateY(0) scale(1);
+  }
+
+  /* Floating proof chips over the hero shot, and the gentle pointer tilt. */
+  .shot-wrap {
+    position: relative;
+    max-width: 1120px;
+    margin: 0 auto;
+  }
+
+  .shot-wrap .shot {
+    margin-top: 0;
+    transition: transform 0.35s cubic-bezier(0.32, 0.72, 0, 1);
+    will-change: transform;
+  }
+
+  .hero-chip {
+    position: absolute;
+    z-index: 2;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 6px 11px;
+    border-radius: 999px;
+    border: 1px solid var(--line-2);
+    background: rgb(255 255 255 / 92%);
+    box-shadow: 0 8px 22px -8px rgb(12 30 62 / 35%);
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--ink);
+    animation: hero-chip-float 5.5s ease-in-out infinite alternate;
+  }
+
+  .hero-chip--checkpoint { top: -14px; left: 26px; }
+  .hero-chip--preview { right: 26px; bottom: 34px; animation-delay: -2s; }
+  .hero-chip--agents { top: 38%; right: -10px; animation-delay: -3.6s; }
+
+  .hero-chip-dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: #2f7d4f;
+    animation: run-pulse 1.8s ease-in-out infinite;
+  }
+
+  @keyframes hero-chip-float {
+    from { transform: translateY(0); }
+    to { transform: translateY(-7px); }
+  }
+
+  @media (max-width: 760px) {
+    .hero-chip { display: none; }
+  }
+
+  /* The surfaces showcase: a second real screenshot with the argument beside it. */
+  .showcase {
+    display: grid;
+    grid-template-columns: 1.15fr 1fr;
+    gap: clamp(24px, 4vw, 48px);
+    align-items: center;
+  }
+
+  .showcase-shot {
+    margin: 0;
+    border-radius: 16px;
+    background: #0d1117;
+    padding: 7px;
+    box-shadow:
+      0 0 0 0.5px rgb(0 0 0 / 18%),
+      0 30px 60px -30px rgb(12 30 62 / 40%);
+  }
+
+  .showcase-shot :global(img) {
+    display: block;
+    width: 100%;
+    height: auto;
+    border-radius: 10px;
+  }
+
+  .showcase-points {
+    margin: 18px 0 22px;
+    padding: 0;
+    list-style: none;
+    display: grid;
+    gap: 8px;
+    font-size: 14px;
+    color: var(--ink-2, #3d4656);
+  }
+
+  .showcase-points b { color: var(--ink); }
+
+  @media (max-width: 860px) {
+    .showcase { grid-template-columns: 1fr; }
   }
 
   /* ── Sections ─────────────────────────────────────────── */

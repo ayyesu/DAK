@@ -23,7 +23,7 @@ const imageProps = {
         <h1 class="heading">Download DAK</h1>
       </div>
       <p class="head-lede" data-rise style="--d:120ms">
-        Free and open source. Pick a platform, or run the server from a terminal.
+        Free and open source. Pick your platform below, download, and start a thread in minutes.
       </p>
       <p class="head-meta" data-rise style="--d:180ms">
         <a id="changelog-link" class="changelog-link" href={RELEASES_URL} target="_blank" rel="noopener noreferrer">
@@ -106,36 +106,6 @@ const imageProps = {
         </p>
       </section>
 
-      <section class="platform-section platform-section--cli" data-rise style="--d:420ms">
-        <div class="platform-header">
-          <svg class="platform-icon" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 7l5 5-5 5M12 17h7"/></svg>
-          <h2 class="platform-name">Terminal</h2>
-        </div>
-        <code class="cli-line">curl -fsSL https://dak.codes/install.sh | sh</code>
-        <code class="cli-line">irm https://dak.codes/install.ps1 | iex</code>
-        <p class="cli-note">The first command is for macOS and Linux shells. The second is for PowerShell.</p>
-      </section>
-
-      <section class="platform-section platform-section--packages" data-rise style="--d:460ms">
-        <div class="platform-header">
-          <svg class="platform-icon" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 8l-9-5-9 5 9 5 9-5zM3 8v8l9 5 9-5V8M12 13v8"/></svg>
-          <h2 class="platform-name">Package managers</h2>
-        </div>
-        <div class="package-grid">
-          <div class="package">
-            <span class="package-name">Windows</span>
-            <code class="cli-line">winget install DAK.DAK</code>
-          </div>
-          <div class="package">
-            <span class="package-name">macOS</span>
-            <code class="cli-line">brew install --cask dak</code>
-          </div>
-          <div class="package">
-            <span class="package-name">Arch Linux</span>
-            <code class="cli-line">yay -S dak-bin</code>
-          </div>
-        </div>
-      </section>
     </div>
 
     <p class="releases-link" data-rise style="--d:500ms">
@@ -293,51 +263,6 @@ const imageProps = {
     font-weight: 500;
     font-size: 1.1rem;
     letter-spacing: -0.01em;
-  }
-
-  .cli-note {
-    color: var(--fg-muted);
-    font-size: 0.85rem;
-    margin-top: 0.5rem;
-  }
-
-  .cli-line {
-    align-self: flex-start;
-    max-width: 100%;
-    font-family: var(--font-mono);
-    font-size: 0.85rem;
-    padding: 0.6rem 0.9rem;
-    border-radius: 10px;
-    border: 1px solid var(--stage-line);
-    background: var(--stage);
-    color: var(--stage-ink);
-    overflow-x: auto;
-    white-space: nowrap;
-  }
-
-  .package-grid {
-    display: grid;
-    gap: 0.5rem;
-  }
-
-  .package {
-    display: grid;
-    grid-template-columns: 8.5rem minmax(0, 1fr);
-    align-items: center;
-    gap: 0.75rem;
-  }
-
-  .package-name {
-    font-size: 0.85rem;
-    color: var(--fg-muted);
-  }
-
-  .package .cli-line {
-    align-self: stretch;
-    display: flex;
-    align-items: center;
-    overflow-x: auto;
-    white-space: nowrap;
   }
 
   /* ── Download cards ── */
