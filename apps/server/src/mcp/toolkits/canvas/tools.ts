@@ -94,7 +94,8 @@ const EditLayersTool = Tool.make("dak_canvas_edit_layers", {
 
 const BindChatTool = Tool.make("dak_canvas_bind_chat", {
   ...shared,
-  description: "Link a canvas page to a thread so the design appears beside that conversation. Do this after creating a design for the user.",
+  description:
+    "Link a canvas page to a thread so the design appears beside that conversation. Do this after creating a design for the user.",
   parameters: CanvasBindChatInput,
   success: CanvasWork,
 }).annotate(Tool.Destructive, true);
