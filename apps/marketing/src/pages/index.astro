@@ -1,5 +1,5 @@
 ---
-import { Image } from "astro:assets";
+import { getImage } from "astro:assets";
 import Layout from "../layouts/Layout.astro";
 import { RELEASES_URL } from "../lib/releases";
 import {
@@ -12,6 +12,13 @@ import {
 } from "../lib/site";
 import dakApp from "../assets/dak-app.png";
 import appDesktop from "../assets/app-desktop.webp";
+
+// Page-relative asset URLs (see Layout): root-absolute /_astro paths show as
+// broken white boxes when the built site is previewed from a folder.
+const assetPrefix = "../".repeat(Astro.url.pathname.split("/").filter(Boolean).length) || "./";
+const relativeAsset = (src: string) => `${assetPrefix}${src.replace(/^\//, "")}`;
+const heroImage = await getImage({ src: dakApp, width: 1600, format: "webp", quality: 88 });
+const showcaseImage = await getImage({ src: appDesktop, width: 1400, format: "webp", quality: 88 });
 
 const providers = [
   { name: "Codex", by: "OpenAI", logo: "/harnesses/openai_dark.svg" },
@@ -98,14 +105,29 @@ const contribute = [
 >
   <div class="app">
     <header class="topbar">
-      <span class="topbar-name">DAK</span>
+      <a href="#overview" class="nav-brand" aria-label="DAK home">
+        <img src="/apple-touch-icon.png" alt="" width="22" height="22" class="nav-brand-mark" />
+        <span class="nav-brand-name">DAK</span>
+        <span class="nav-beta">BETA</span>
+      </a>
       <nav class="topnav" aria-label="Sections">
-        <a class="topnav-link" href="#features">Features</a>
+        <a class="topnav-link" href="#features"
+          >Product <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg></a
+        >
         <a class="topnav-link" href="#providers">Providers</a>
         <a class="topnav-link" href="#open-source">Open source</a>
-        <a class="topnav-link" href="#install">Install</a>
+        <a class="topnav-link" href="https://github.com/ayyesu/DAK/releases" target="_blank" rel="noreferrer">Changelog</a>
+        <a class="topnav-link" href="/download">Download</a>
       </nav>
-      <a class="btn btn--sm" href="/download">Get DAK</a>
+      <div class="topbar-actions">
+        <button class="nav-search" type="button" data-open-search aria-label="Search DAK">
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7" /><path d="m21 21-4.3-4.3" /></svg>
+          <span class="nav-search-label">Search</span>
+          <kbd>⌘K</kbd>
+        </button>
+        <a class="topnav-link" href="https://app.dak.codes">Sign in</a>
+        <a class="btn btn--sm" href="/download">Get started</a>
+      </div>
     </header>
 
     <main class="pane">
@@ -180,12 +202,13 @@ const contribute = [
 
         <div class="shot-wrap" data-in style="--d:300ms">
           <figure class="shot" id="hero-shot">
-            <Image
-              src={dakApp}
+            <img
+              src={relativeAsset(heroImage.src)}
+              width={dakApp.width}
+              height={dakApp.height}
               alt="DAK: a thread with an agent on the left and the design canvas on the right, in one window"
-              format="webp"
-              quality={88}
-              sizes="(max-width: 860px) 94vw, 1180px"
+              loading="eager"
+              decoding="async"
             />
           </figure>
           <span class="hero-chip hero-chip--checkpoint" aria-hidden="true">
@@ -257,12 +280,13 @@ const contribute = [
       <section class="sec" id="surfaces">
         <div class="showcase">
           <figure class="showcase-shot" data-in>
-            <Image
-              src={appDesktop}
+            <img
+              src={relativeAsset(showcaseImage.src)}
+              width={appDesktop.width}
+              height={appDesktop.height}
               alt="The DAK desktop app: projects and threads in the sidebar, an agent at work in the main pane"
-              format="webp"
-              quality={88}
-              sizes="(max-width: 860px) 94vw, 640px"
+              loading="lazy"
+              decoding="async"
             />
           </figure>
           <div class="showcase-copy" data-in style="--d:100ms">
@@ -1946,6 +1970,30 @@ const contribute = [
     user-select: none;
   }
 
+
+  .topnav-link {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+  }
+
+  /* A failed image sits on the dark stage instead of flashing a white box. */
+  .shot img,
+  .showcase-shot img {
+    background: #111111;
+  }
+
+  .topbar-actions {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .topbar-actions .btn {
+    border-radius: 999px;
+    padding: 0 15px;
+    font-weight: 600;
+  }
 
   .agent-note {
     display: flex;

@@ -28,13 +28,19 @@ const socialImage = await getImage({
   format: "jpg",
   quality: 90,
 });
-const socialImageUrl = new URL(socialImage.src, Astro.site);
+const siteOrigin = Astro.site ?? "https://dak.codes";
+const socialImageUrl = new URL(socialImage.src, siteOrigin);
 const socialImageAlt =
   "DAK: one window for every coding agent, with a visual canvas.";
-const canonicalUrl = new URL(Astro.url.pathname, Astro.site);
+const canonicalUrl = new URL(Astro.url.pathname, siteOrigin);
 // Full-page photographic background, shared by every Layout page. The 2x source
 // downscales cleanly; CSS grayscales and darkens it under the content.
 const bgPortrait = await getImage({ src: dakPortrait, width: 1920, format: "webp", quality: 82 });
+// Optimized asset URLs are root-absolute (/​_astro/…), which break when the built
+// site is previewed from a folder or subpath (broken-image boxes). Prefix them
+// relative to this page's depth so images resolve in any preview too.
+const assetPrefix = "../".repeat(Astro.url.pathname.split("/").filter(Boolean).length) || "./";
+const relativeAsset = (src: string) => `${assetPrefix}${src.replace(/^\//, "")}`;
 ---
 
 <html lang="en">
@@ -78,23 +84,58 @@ const bgPortrait = await getImage({ src: dakPortrait, width: 1920, format: "webp
   <body>
     <div class:list={["page", pageClass]}>
       <div class="bg-portrait" aria-hidden="true">
-        <img src={bgPortrait.src} alt="" width="1920" height="1080" fetchpriority="low" />
+        <img src={relativeAsset(bgPortrait.src)} alt="" width="1920" height="1080" fetchpriority="low" />
       </div>
       <nav class="nav">
         <div class="nav-inner">
           <a href="/" class="nav-brand" aria-label="DAK home">
             <img src="/apple-touch-icon.png" alt="" width="22" height="22" class="nav-brand-mark" />
             <span class="nav-brand-name">DAK</span>
+            <span class="nav-beta">BETA</span>
           </a>
-          <div class="nav-right">
-            <a class="nav-link" href="/#features">Features</a>
+          <div class="nav-center">
+            <a class="nav-link" href="/#features"
+              >Product <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg></a
+            >
             <a class="nav-link" href="/#providers">Providers</a>
             <a class="nav-link" href="/#open-source">Open source</a>
-            <a class="nav-link" href="/#install">Install</a>
-            <a class="btn btn-primary" href="/download">Download</a>
+            <a class="nav-link" href="https://github.com/ayyesu/DAK/releases" target="_blank" rel="noreferrer">Changelog</a>
+            <a class="nav-link" href="/download">Download</a>
+          </div>
+          <div class="nav-right">
+            <button class="nav-search" type="button" data-open-search aria-label="Search DAK">
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7" /><path d="m21 21-4.3-4.3" /></svg>
+              <span class="nav-search-label">Search</span>
+              <kbd>⌘K</kbd>
+            </button>
+            <a class="nav-link" href="https://app.dak.codes">Sign in</a>
+            <a class="btn btn-primary nav-cta" href="/download">Get started</a>
           </div>
         </div>
       </nav>
+
+      <div class="search-overlay" id="site-search" hidden>
+        <div class="search-box" role="dialog" aria-modal="true" aria-label="Search DAK">
+          <div class="search-row">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7" /><path d="m21 21-4.3-4.3" /></svg>
+            <input id="site-search-input" type="text" placeholder="Search DAK" autocomplete="off" aria-label="Search DAK" />
+            <kbd>ESC</kbd>
+          </div>
+          <ul class="search-results" id="site-search-results">
+            <li><a href="/#overview" data-search="overview home start">Overview</a></li>
+            <li><a href="/#features" data-search="features threads worktrees checkpoints canvas">Features</a></li>
+            <li><a href="/#surfaces" data-search="surfaces devices web desktop remote">Surfaces</a></li>
+            <li><a href="/#providers" data-search="providers agents codex claude cursor grok opencode antigravity">Providers</a></li>
+            <li><a href="/#install" data-search="install download setup get started">Install</a></li>
+            <li><a href="/#open-source" data-search="open source mit license github contribute">Open source</a></li>
+            <li><a href="/download" data-search="download mac windows linux">Download</a></li>
+            <li><a href="https://github.com/ayyesu/DAK/releases" target="_blank" rel="noreferrer" data-search="changelog releases updates">Changelog</a></li>
+            <li><a href="https://github.com/ayyesu/DAK" target="_blank" rel="noreferrer" data-search="github repository source code">GitHub repository</a></li>
+            <li><a href="https://app.dak.codes" data-search="sign in login web app open">Sign in</a></li>
+          </ul>
+          <p class="search-empty" id="site-search-empty" hidden>No results</p>
+        </div>
+      </div>
 
       <main class="main">
         <slot />
@@ -133,6 +174,65 @@ const bgPortrait = await getImage({ src: dakPortrait, width: 1920, format: "webp
       };
       window.addEventListener("scroll", onScroll, { passive: true });
       onScroll();
+
+      // ⌘K search palette: filter the section links, Enter follows the first hit.
+      const overlay = document.getElementById("site-search");
+      const searchInput = document.getElementById("site-search-input") as HTMLInputElement | null;
+      const resultLinks = Array.from(
+        document.querySelectorAll<HTMLAnchorElement>("#site-search-results a"),
+      );
+      const emptyNote = document.getElementById("site-search-empty");
+      let lastTrigger: HTMLElement | null = null;
+      const setSearchOpen = (open: boolean) => {
+        if (!overlay || !searchInput) return;
+        overlay.hidden = !open;
+        if (open) {
+          searchInput.value = "";
+          filterResults("");
+          searchInput.focus();
+        } else {
+          lastTrigger?.focus();
+        }
+      };
+      const filterResults = (query: string) => {
+        const q = query.trim().toLowerCase();
+        let visible = 0;
+        for (const link of resultLinks) {
+          const haystack = `${link.textContent ?? ""} ${link.dataset.search ?? ""}`.toLowerCase();
+          const show = q === "" || haystack.includes(q);
+          const item = link.parentElement;
+          if (item) item.hidden = !show;
+          if (show) visible += 1;
+        }
+        if (emptyNote) emptyNote.hidden = visible > 0;
+      };
+      document.querySelectorAll("[data-open-search]").forEach((trigger) => {
+        trigger.addEventListener("click", () => {
+          lastTrigger = trigger as HTMLElement;
+          setSearchOpen(true);
+        });
+      });
+      overlay?.addEventListener("click", (event) => {
+        if (event.target === overlay) setSearchOpen(false);
+      });
+      searchInput?.addEventListener("input", () => filterResults(searchInput.value));
+      searchInput?.addEventListener("keydown", (event) => {
+        if (event.key === "Enter") {
+          const first = resultLinks.find((link) => !link.parentElement?.hidden);
+          first?.click();
+        }
+      });
+      window.addEventListener("keydown", (event) => {
+        const mod = event.metaKey || event.ctrlKey;
+        if (mod && event.key.toLowerCase() === "k") {
+          event.preventDefault();
+          const isOpen = overlay !== null && !overlay.hidden;
+          if (!isOpen) lastTrigger = document.activeElement as HTMLElement | null;
+          setSearchOpen(!isOpen);
+          return;
+        }
+        if (event.key === "Escape" && overlay !== null && !overlay.hidden) setSearchOpen(false);
+      });
     </script>
   </body>
 </html>
@@ -306,16 +406,16 @@ const bgPortrait = await getImage({ src: dakPortrait, width: 1920, format: "webp
 
   .btn-primary {
     background: var(--accent);
-    color: #fff;
+    color: #050505;
     font-weight: 600;
   }
 
   .btn-primary:hover {
-    background: #1d47b4;
+    background: #d4d4d4;
   }
 
   .btn-primary:active {
-    background: #183c9a;
+    background: #a3a3a3;
   }
 
   .btn-ghost {
@@ -342,6 +442,163 @@ const bgPortrait = await getImage({ src: dakPortrait, width: 1920, format: "webp
     border-radius: var(--radius-lg);
     background: var(--bg-card);
     overflow: hidden;
+  }
+
+  /* Shared navbar pieces (also used by the homepage top bar). */
+  .nav-beta {
+    margin-left: 8px;
+    padding: 1.5px 6px;
+    border: 1px solid var(--border-strong);
+    border-radius: 999px;
+    font-size: 9px;
+    font-weight: 700;
+    letter-spacing: 0.08em;
+    color: var(--fg-muted);
+    line-height: 1.4;
+  }
+
+  .nav-center {
+    position: absolute;
+    left: 50%;
+    transform: translateX(-50%);
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+  }
+
+  .nav-center .nav-link {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+  }
+
+  .nav-search {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    height: 34px;
+    padding: 0 8px 0 12px;
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    background: rgb(255 255 255 / 4%);
+    color: var(--fg-dim);
+    font: inherit;
+    font-size: 13px;
+    cursor: pointer;
+    transition: border-color 0.18s ease, color 0.18s ease, background 0.18s ease;
+  }
+
+  .nav-search:hover {
+    color: var(--fg);
+    border-color: var(--border-strong);
+    background: rgb(255 255 255 / 8%);
+  }
+
+  .nav-search kbd {
+    font-family: var(--font-mono);
+    font-size: 10px;
+    padding: 1px 5px;
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    color: var(--fg-muted);
+    background: rgb(255 255 255 / 5%);
+  }
+
+  .nav-cta {
+    border-radius: 999px;
+    padding: 8px 15px;
+    font-size: 13px;
+  }
+
+  .search-overlay {
+    position: fixed;
+    inset: 0;
+    z-index: 100;
+    display: flex;
+    align-items: flex-start;
+    justify-content: center;
+    padding: 14vh 16px 16px;
+    background: rgb(0 0 0 / 62%);
+    backdrop-filter: blur(6px);
+  }
+
+  .search-overlay[hidden] { display: none; }
+
+  .search-box {
+    width: 100%;
+    max-width: 560px;
+    border: 1px solid var(--border-strong);
+    border-radius: 16px;
+    background: var(--bg-elev);
+    box-shadow: 0 30px 80px -20px rgb(0 0 0 / 80%);
+    overflow: hidden;
+  }
+
+  .search-row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 14px 16px;
+    border-bottom: 1px solid var(--border);
+    color: var(--fg-dim);
+  }
+
+  .search-row input {
+    flex: 1;
+    min-width: 0;
+    border: 0;
+    outline: none;
+    background: transparent;
+    color: var(--fg);
+    font: inherit;
+    font-size: 15px;
+  }
+
+  .search-row kbd {
+    font-family: var(--font-mono);
+    font-size: 10px;
+    padding: 1px 5px;
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    color: var(--fg-muted);
+  }
+
+  .search-results {
+    list-style: none;
+    margin: 0;
+    padding: 6px;
+    max-height: 46vh;
+    overflow-y: auto;
+  }
+
+  .search-results a {
+    display: block;
+    padding: 9px 11px;
+    border-radius: 9px;
+    font-size: 14px;
+    color: var(--fg-muted);
+  }
+
+  .search-results a:hover,
+  .search-results a:focus-visible {
+    background: rgb(255 255 255 / 8%);
+    color: var(--fg);
+    outline: none;
+  }
+
+  .search-empty {
+    margin: 0;
+    padding: 16px;
+    font-size: 13px;
+    color: var(--fg-dim);
+    text-align: center;
+  }
+
+  @media (max-width: 960px) {
+    .nav-center { display: none; }
+    .nav-search-label,
+    .nav-search kbd { display: none; }
+    .nav-search { padding: 0 10px; border-radius: 999px; }
   }
 
   :focus-visible {
@@ -399,9 +656,10 @@ const bgPortrait = await getImage({ src: dakPortrait, width: 1920, format: "webp
   }
 
   .nav-inner {
+    position: relative;
     max-width: 1240px;
     margin: 0 auto;
-    padding: 12px 32px;
+    padding: 10px 32px;
     display: flex;
     align-items: center;
     justify-content: space-between;
@@ -411,6 +669,7 @@ const bgPortrait = await getImage({ src: dakPortrait, width: 1920, format: "webp
   .nav-brand {
     display: inline-flex;
     align-items: center;
+    gap: 8px;
     color: var(--fg);
     transition: color 0.2s ease;
   }
