@@ -219,7 +219,9 @@ const canonicalUrl = new URL(Astro.url.pathname, Astro.site);
   /* The homepage presents itself as the app window, so it draws its own
      chrome and drops the site nav and footer. */
   .page--app > .nav,
-  .page--app > .footer {
+  .page--app > .footer,
+  .page--nova > .nav,
+  .page--nova > .footer {
     display: none;
   }
 

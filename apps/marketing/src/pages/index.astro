@@ -23,9 +23,10 @@ const providers = [
 ];
 
 const facts = [
-  { value: "MIT", label: "open source license" },
-  { value: "6", label: "agent providers" },
-  { value: "Free", label: "to download" },
+  { count: 6, label: "agent providers in one window" },
+  { count: 3, label: "desktop platforms" },
+  { count: 2, label: "mobile apps" },
+  { static: "MIT", label: "open source license" },
 ];
 
 const features = [
@@ -92,7 +93,7 @@ const contribute = [
 ---
 
 <Layout
-  pageClass="page--app"
+  pageClass="page--nova"
   title="DAK · One window for every coding agent"
   description="DAK is a free, open source desktop app for running Codex, Claude Code, Cursor, Grok, OpenCode, and Antigravity in one window."
 >
@@ -110,10 +111,16 @@ const contribute = [
 
     <main class="pane">
       <!-- Hero -->
+      <div class="scroll-progress" aria-hidden="true"></div>
       <section class="hero" id="overview">
+        <div class="aurora" aria-hidden="true">
+          <span class="aurora-blob aurora-a"></span>
+          <span class="aurora-blob aurora-b"></span>
+          <span class="aurora-blob aurora-c"></span>
+        </div>
         <p class="eyebrow" data-in>Open source · MIT licensed</p>
         <h1 class="display" data-in style="--d:40ms">
-          One window for<br />every agent.
+          Every coding agent.<br /><span class="grad-text">One calm window.</span>
         </h1>
         <p class="lead" data-in style="--d:90ms">
           DAK is a free, open source home for the coding agents you already pay
@@ -136,7 +143,13 @@ const contribute = [
           {
             facts.map((fact) => (
               <li>
-                <b>{fact.value}</b>
+                <b
+                  {...(fact.count !== undefined
+                    ? { "data-count": fact.count }
+                    : {})}
+                >
+                  {fact.static ?? 0}
+                </b>
                 <span>{fact.label}</span>
               </li>
             ))
@@ -181,6 +194,19 @@ const contribute = [
         </div>
       </section>
 
+      <div class="marquee" aria-hidden="true">
+        <div class="marquee-track">
+          {
+            [...providers, ...providers].map((provider) => (
+              <span class="marquee-item">
+                <img src={provider.logo} alt="" width="20" height="20" loading="lazy" decoding="async" />
+                {provider.name}
+              </span>
+            ))
+          }
+        </div>
+      </div>
+
       <!-- What ships today -->
       <section class="sec" id="features">
         <div class="sec-head">
@@ -216,6 +242,7 @@ const contribute = [
             <div class="canvas-toolbar"><span></span><span></span><span></span></div>
             <div class="canvas-stage">
               <span class="canvas-frame"><span>Frame 01</span></span>
+              <span class="canvas-frame canvas-frame--2"><span>Frame 02</span></span>
               <span class="canvas-cursor"></span>
             </div>
           </div>
@@ -541,6 +568,57 @@ const contribute = [
     }, 2400);
   }
 
+  // Hero facts count up the first time they scroll into view.
+  const counters = document.querySelectorAll<HTMLElement>("[data-count]");
+  if (counters.length > 0 && "IntersectionObserver" in window) {
+    const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const io = new IntersectionObserver(
+      (entries) => {
+        for (const entry of entries) {
+          if (!entry.isIntersecting) continue;
+          io.unobserve(entry.target);
+          const el = entry.target as HTMLElement;
+          const target = Number(el.dataset.count ?? 0);
+          if (reduceMotion) {
+            el.textContent = String(target);
+            continue;
+          }
+          const started = performance.now();
+          const tick = (now: number) => {
+            const p = Math.min(1, (now - started) / 900);
+            el.textContent = String(Math.round(target * (1 - (1 - p) ** 3)));
+            if (p < 1) requestAnimationFrame(tick);
+          };
+          requestAnimationFrame(tick);
+        }
+      },
+      { threshold: 0.4 },
+    );
+    counters.forEach((el) => io.observe(el));
+  }
+
+  // Reading progress bar pinned to the top of the viewport.
+  const progressBar = document.querySelector<HTMLElement>(".scroll-progress");
+  if (progressBar) {
+    let ticking = false;
+    const updateProgress = () => {
+      ticking = false;
+      const max = document.documentElement.scrollHeight - window.innerHeight;
+      progressBar.style.transform = `scaleX(${max > 0 ? window.scrollY / max : 0})`;
+    };
+    updateProgress();
+    window.addEventListener(
+      "scroll",
+      () => {
+        if (!ticking) {
+          ticking = true;
+          requestAnimationFrame(updateProgress);
+        }
+      },
+      { passive: true },
+    );
+  }
+
   // The hero shot tilts gently toward the pointer, like a window on a desk.
   const shot = document.getElementById("hero-shot");
   const shotWrap = shot?.parentElement;
@@ -550,6 +628,11 @@ const contribute = [
       const x = (event.clientX - rect.left) / rect.width - 0.5;
       const y = (event.clientY - rect.top) / rect.height - 0.5;
       shot.style.transform = `perspective(1600px) rotateY(${x * 5}deg) rotateX(${-y * 5}deg)`;
+      const hero = shotWrap.closest(".hero");
+      if (hero instanceof HTMLElement) {
+        hero.style.setProperty("--mx", `${((event.clientX - rect.left) / rect.width) * 100}%`);
+        hero.style.setProperty("--my", `${((event.clientY - rect.top) / rect.height) * 100}%`);
+      }
     });
     shotWrap.addEventListener("pointerleave", () => {
       shot.style.transform = "";
@@ -558,19 +641,19 @@ const contribute = [
 </script>
 
 <style>
-  :global(.page--app) {
-    --desk: #e6ebf2;
-    --pane: #f4f7fb;
-    --card: #ffffff;
-    --night: #0f1319;
-    --chrome: rgba(244, 247, 251, 0.82);
-    --line: rgba(21, 32, 51, 0.09);
-    --line-2: rgba(21, 32, 51, 0.15);
-    --ink: #141922;
-    --ink-2: #454d5c;
-    --ink-3: #5c6675;
-    --blue: #0b63d6;
-    --blue-deep: #084da8;
+  :global(.page--nova) {
+    --desk: #07090d;
+    --pane: #0a0e14;
+    --card: #10151d;
+    --night: #05070a;
+    --chrome: rgba(8, 11, 16, 0.78);
+    --line: rgba(255, 255, 255, 0.09);
+    --line-2: rgba(255, 255, 255, 0.18);
+    --ink: #f2f5fa;
+    --ink-2: #aeb8c6;
+    --ink-3: #7d8899;
+    --blue: #5b9dff;
+    --blue-deep: #2f6fe0;
     --ctl-r: 7px;
     --ui: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
     background: var(--desk);
@@ -581,12 +664,15 @@ const contribute = [
 
   /* One cool wash behind the whole page, so the translucent bar has
      something to sit on. */
-  :global(.page--app)::before {
+  :global(.page--nova)::before {
     content: "";
     position: fixed;
     inset: 0;
     pointer-events: none;
-    background: radial-gradient(1200px 720px at 50% -18%, rgb(11 99 214 / 12%), transparent 68%);
+    background:
+      radial-gradient(1100px 640px at 18% -10%, rgb(37 99 235 / 26%), transparent 65%),
+      radial-gradient(900px 560px at 84% 4%, rgb(124 58 237 / 20%), transparent 62%),
+      radial-gradient(760px 520px at 55% 108%, rgb(6 182 212 / 14%), transparent 66%);
   }
 
   .app {
@@ -664,7 +750,7 @@ const contribute = [
   .display {
     margin: 18px auto 0;
     font-family: var(--font-sans);
-    font-size: clamp(44px, 7.4vw, 96px);
+    font-size: clamp(50px, 8.4vw, 112px);
     font-weight: 600;
     letter-spacing: -0.05em;
     line-height: 0.92;
@@ -717,11 +803,11 @@ const contribute = [
     padding: 0 15px;
     border: 1px solid var(--line-2);
     border-radius: var(--ctl-r);
-    background: rgb(255 255 255 / 82%);
+    background: color-mix(in srgb, var(--card) 88%, transparent);
     transition: background 0.16s ease, transform 0.16s cubic-bezier(0.32, 0.72, 0, 1);
   }
 
-  .copy:hover { background: #fff; }
+  .copy:hover { background: var(--card); }
   .copy:active { transform: scale(0.985); }
 
   .copy code {
@@ -1051,7 +1137,7 @@ const contribute = [
 
   .feature:hover {
     transform: translateY(-4px);
-    box-shadow: inset 0 0 0 1px var(--line), 0 18px 34px -22px rgb(12 30 62 / 40%);
+    box-shadow: inset 0 0 0 1px var(--line-2), 0 18px 34px -18px rgb(59 130 246 / 45%);
   }
 
   .feature-index {
@@ -1629,6 +1715,167 @@ const contribute = [
   :global(.js) [data-in].is-in {
     opacity: 1;
     transform: none;
+  }
+
+
+  /* ── Nova motion layer ─────────────────────────────────── */
+  .hero { position: relative; }
+
+  .scroll-progress {
+    position: fixed;
+    top: 0;
+    left: 0;
+    z-index: 60;
+    width: 100%;
+    height: 3px;
+    transform-origin: 0 50%;
+    transform: scaleX(0);
+    background: linear-gradient(90deg, var(--blue), #7c3aed, #06b6d4);
+  }
+
+  .aurora {
+    position: absolute;
+    inset: 0;
+    overflow: hidden;
+    pointer-events: none;
+  }
+
+  .aurora-blob {
+    position: absolute;
+    border-radius: 50%;
+    filter: blur(70px);
+    opacity: 0.55;
+    will-change: transform;
+  }
+
+  .aurora-a {
+    width: 520px; height: 520px; left: -120px; top: -160px;
+    background: rgb(37 99 235 / 42%);
+    animation: aurora-drift-a 16s ease-in-out infinite alternate;
+  }
+
+  .aurora-b {
+    width: 460px; height: 460px; right: -100px; top: 60px;
+    background: rgb(124 58 237 / 34%);
+    animation: aurora-drift-b 20s ease-in-out infinite alternate;
+  }
+
+  .aurora-c {
+    width: 380px; height: 380px; left: 38%; bottom: -180px;
+    background: rgb(6 182 212 / 26%);
+    animation: aurora-drift-a 24s ease-in-out infinite alternate-reverse;
+  }
+
+  @keyframes aurora-drift-a {
+    from { transform: translate(0, 0) scale(1); }
+    to { transform: translate(90px, 60px) scale(1.15); }
+  }
+
+  @keyframes aurora-drift-b {
+    from { transform: translate(0, 0) scale(1.1); }
+    to { transform: translate(-80px, 70px) scale(0.95); }
+  }
+
+  /* Pointer glow over the hero, following --mx/--my set by the tilt script. */
+  .hero::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    background: radial-gradient(520px circle at var(--mx, 50%) var(--my, 30%), rgb(91 157 255 / 10%), transparent 65%);
+  }
+
+  .grad-text {
+    background: linear-gradient(100deg, #5b9dff, #a78bfa, #22d3ee, #5b9dff);
+    background-size: 220% 100%;
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+    animation: grad-pan 7s linear infinite;
+  }
+
+  @keyframes grad-pan {
+    from { background-position: 0% 50%; }
+    to { background-position: 220% 50%; }
+  }
+
+  .marquee {
+    overflow: hidden;
+    margin-top: clamp(48px, 7vw, 80px);
+    mask-image: linear-gradient(90deg, transparent, #000 12%, #000 88%, transparent);
+    -webkit-mask-image: linear-gradient(90deg, transparent, #000 12%, #000 88%, transparent);
+  }
+
+  .marquee-track {
+    display: flex;
+    width: max-content;
+    gap: 44px;
+    padding-right: 44px;
+    animation: marquee-scroll 30s linear infinite;
+  }
+
+  .marquee:hover .marquee-track { animation-play-state: paused; }
+
+  .marquee-item {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 14px;
+    font-weight: 600;
+    color: var(--ink-3);
+    white-space: nowrap;
+  }
+
+  .marquee-item img { opacity: 0.75; }
+
+  @keyframes marquee-scroll {
+    from { transform: translateX(0); }
+    to { transform: translateX(-50%); }
+  }
+
+  /* Canvas mock frames keep appearing, like an agent laying out screens. */
+  .canvas-frame { animation: canvas-pop 4.8s ease-in-out infinite; }
+  .canvas-frame--2 { animation-delay: -2.4s; }
+
+  @keyframes canvas-pop {
+    0%, 100% { opacity: 0.55; transform: scale(0.985); }
+    50% { opacity: 1; transform: scale(1); }
+  }
+
+  .canvas-cursor { animation: cursor-glide 8s ease-in-out infinite; }
+
+  @keyframes cursor-glide {
+    0%, 100% { transform: translate(0, 0); }
+    25% { transform: translate(46px, 18px); }
+    55% { transform: translate(18px, 44px); }
+    80% { transform: translate(-14px, 20px); }
+  }
+
+  /* Ghost wordmark behind the closing call to action. */
+  .close { position: relative; overflow: hidden; }
+
+  .close::before {
+    content: "DAK";
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    transform: translate(-50%, -58%);
+    font-family: var(--font-sans);
+    font-size: clamp(150px, 26vw, 340px);
+    font-weight: 700;
+    letter-spacing: -0.04em;
+    line-height: 1;
+    color: transparent;
+    -webkit-text-stroke: 1px var(--line-2);
+    opacity: 0.5;
+    pointer-events: none;
+    user-select: none;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .aurora-blob, .marquee-track, .grad-text, .canvas-frame, .canvas-cursor, .hero-chip {
+      animation: none;
+    }
   }
 
   @media (prefers-reduced-motion: reduce) {
