@@ -37,6 +37,7 @@ export function useAvailableSettingsSearchItems(scopeSearch: SettingsScopeSearch
         localEnvironmentDisabled,
         hasCloudPublicConfig: hasCloudPublicConfig(),
         hasEnvironment: environments.some((environment) => environment.serverConfig !== null),
+        hasMultipleEnvironments: environments.length >= 2,
         hasProviderSettingsEnvironment: environments.some((environment) =>
           isProviderSettingsEnvironmentAvailable({
             connectionPhase: environment.connection.phase,
