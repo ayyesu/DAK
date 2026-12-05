@@ -53,7 +53,10 @@ describe("releaseNotesBetween", () => {
       "0.12.0",
     ]);
     expect(releaseNotesBetween("0.13.0", "0.13.0")).toEqual([]);
-    expect(releaseNotesBetween("0.13.0", "0.14.0")).toEqual([]);
+    expect(releaseNotesBetween("0.13.0", "0.14.0").map((entry) => entry.version)).toEqual([
+      "0.14.0",
+    ]);
+    expect(releaseNotesBetween("0.14.0", "0.15.0")).toEqual([]);
   });
 });
 
