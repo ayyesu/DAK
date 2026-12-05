@@ -124,7 +124,11 @@ export function makeCanvasTurnHistory(stateDir: string) {
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code === "ENOENT")
         return { version: 1, threadId, entries: [] };
-      throw error;
+      // One corrupt history file must not brick every later read for this thread:
+      // quarantine it aside and start fresh.
+      const file = fileFor(threadId);
+      await NodeFSP.rename(file, `${file}.corrupt-${Date.now()}`).catch(() => undefined);
+      return { version: 1, threadId, entries: [] };
     }
   };
   const write = async (file: HistoryFile) => {
@@ -276,6 +280,11 @@ export function makeCanvasTurnHistory(stateDir: string) {
       if (entries.length === 0) throw new Error("This canvas change is no longer in history.");
       if (entries.some((entry) => !entry.restorable))
         throw new Error("This change is too old to restore.");
+      // A second restore would replay the same snapshots over newer work: refuse it.
+      if (entries.some((entry) => entry.restoredAt))
+        throw new Error(
+          "This canvas change was already restored. Restoring again would overwrite newer edits.",
+        );
       return entries;
     },
     async markRestored(threadId: ThreadId, turnId: string, workId: string) {

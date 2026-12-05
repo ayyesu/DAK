@@ -23,7 +23,7 @@ import {
 import { Data, Effect, Option, Queue, Stream } from "effect";
 
 import { canvasImageAsset } from "./canvasAssets.ts";
-import { setCanvasChatSelection } from "./canvasChatSelection.ts";
+import { canvasSelectedItems, setCanvasChatSelection } from "./canvasChatSelection.ts";
 import { makeCanvasFontService } from "./canvasFonts.ts";
 import { makeCanvasLibraryStore } from "./canvasLibraryStore.ts";
 import { registerCanvasRenderClient, submitCanvasRender } from "./canvasRenderRequests.ts";
@@ -134,7 +134,7 @@ export function makeCanvasRpcHandlers(deps: CanvasRpcHandlerDeps) {
         };
       }),
     [WS_METHODS.canvasRestoreFrames]: (input: Parameters<CanvasLibraryStore["restoreFrames"]>[0]) =>
-      canvasRpc(() => canvasLibrary.restoreFrames(input)),
+      canvasRpc(() => canvasLibrary.restoreFrames(input, undefined, { kind: "user" })),
     [WS_METHODS.canvasChangeComments]: (
       input: Parameters<CanvasLibraryStore["changeComments"]>[0],
     ) => canvasRpc(() => canvasLibrary.changeComments(input, { kind: "user" })),
@@ -155,6 +155,12 @@ export function makeCanvasRpcHandlers(deps: CanvasRpcHandlerDeps) {
       canvasRpc(async () => ({ accepted: submitCanvasRender(input) })),
     [WS_METHODS.canvasSetChatSelection]: (input: CanvasChatSelectionInput) =>
       canvasRpc(async () => {
+        // Only a selection that exists in the named work may steer that thread's next turn.
+        const work = await canvasLibrary.get(input.workId);
+        if (!work.pages.some((page) => page.id === input.pageId))
+          throw new Error("Canvas page not found.");
+        if (canvasSelectedItems(work, input).length !== input.items.length)
+          throw new Error("Canvas selection includes frames or layers that do not exist.");
         setCanvasChatSelection(input);
         return {};
       }),

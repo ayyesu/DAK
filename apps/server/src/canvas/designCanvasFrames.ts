@@ -24,13 +24,13 @@ import {
 
 const FRAME_GAP = 80;
 
-function assertSourceSize(frame: Pick<DesignFrame, "layers" | "style">) {
+export function assertSourceSize(frame: Pick<DesignFrame, "layers" | "style">) {
   const bytes =
     Buffer.byteLength(serializeDesignLayers(frame.layers, false)) +
     Buffer.byteLength(frame.style ?? "");
   if (bytes > DESIGN_CANVAS_MAX_SOURCE_BYTES)
     throw new Error(
-      `View exceeds ${DESIGN_CANVAS_MAX_SOURCE_BYTES / 1024} KiB of inline-styled HTML. Split it into smaller views.`,
+      `Frame exceeds ${DESIGN_CANVAS_MAX_SOURCE_BYTES / 1024} KiB of inline-styled HTML. Split it into smaller frames.`,
     );
 }
 
@@ -52,6 +52,44 @@ function declarations(source: string): [string, string][] {
 export function validateDesignFrame(frame: DesignFrame): DesignFrame {
   validateDesignLayers(frame.layers);
   return frame;
+}
+
+/**
+ * What `restoreFrames` may store: every declaration in layer/frame styles re-sanitized
+ * through the same patch pipeline as a live edit (unsafe values dropped), the per-frame
+ * source-size limit enforced, and any supplied `lastLayerEdit` receipt stripped — a
+ * restored frame must never carry a forged receipt that later retries would trust.
+ */
+export function sanitizeRestoredFrame(frame: DesignFrame): DesignFrame {
+  const clean = (style: string | undefined) =>
+    !style
+      ? style
+      : patchStyles(
+          "",
+          Object.fromEntries(
+            parseDeclarations(style).map((d) => [
+              d.prop,
+              `${d.value}${d.important ? " !important" : ""}`,
+            ]),
+          ),
+        );
+  const { lastLayerEdit: _receipt, style, layers, ...rest } = frame;
+  const nodes = layers.nodes.map((node) => {
+    if (node.type !== "element") return node;
+    const cleaned = clean(node.attributes.style);
+    if (cleaned === node.attributes.style) return node;
+    const attributes = { ...node.attributes };
+    if (cleaned) attributes.style = cleaned;
+    else delete attributes.style;
+    return { ...node, attributes };
+  });
+  const restored: DesignFrame = {
+    ...rest,
+    ...(clean(style) ? { style: clean(style) } : {}),
+    layers: { ...layers, nodes },
+  };
+  assertSourceSize(restored);
+  return restored;
 }
 
 /** HTML is parsed once; its stylesheets are resolved into inline element styles. */
@@ -111,10 +149,10 @@ export function putDesignFrame(
     return { frame: previous, dropped: [] };
   if ((previous?.revision ?? 0) !== expectedRevision)
     throw new Error(
-      "View revision conflict. Read the canvas and retry against the current revision.",
+      `Frame revision conflict: expected revision ${expectedRevision}, current revision is ${previous?.revision ?? 0}. Read the canvas and retry against the current revision.`,
     );
   if (!previous && frames.length >= DESIGN_CANVAS_MAX_FRAMES)
-    throw new Error(`Canvas page has reached its ${DESIGN_CANVAS_MAX_FRAMES}-view limit.`);
+    throw new Error(`Canvas page has reached its ${DESIGN_CANVAS_MAX_FRAMES}-frame limit.`);
   const imported = importDesignFrameSource(source);
   const revision = expectedRevision + 1;
   const frame: DesignFrame = {
@@ -155,7 +193,9 @@ export function editDesignFrame(
     .digest("hex");
   if (frame.lastLayerEdit?.mutationId === input.mutationId) {
     if (frame.lastLayerEdit.fingerprint !== fingerprint)
-      throw new Error("Mutation ID was already used for a different edit.");
+      throw new Error(
+        "Mutation ID was already used for a different edit. Use a fresh mutationId per edit attempt; reuse an ID only to retry the exact same edit.",
+      );
     return {
       frame,
       createdNodeIds: [...frame.lastLayerEdit.createdNodeIds],
@@ -166,7 +206,7 @@ export function editDesignFrame(
   }
   if (input.expectedRevision !== undefined && frame.revision !== input.expectedRevision)
     throw new Error(
-      "View revision conflict. Read the canvas and retry against the current revision, or omit expectedRevision to apply the edit to the latest revision.",
+      `Frame revision conflict: expected revision ${input.expectedRevision}, current revision is ${frame.revision}. Read the canvas and retry against the current revision, or omit expectedRevision to apply the edit to the latest revision.`,
     );
   const edited = editDesignLayers(
     frame.layers,

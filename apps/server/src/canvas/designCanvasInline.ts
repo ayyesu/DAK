@@ -398,8 +398,16 @@ export function inlineDesignStyles(input: {
           if (result === null)
             report(`Dropped @media ${at.params}: cannot be evaluated for a fixed frame`);
           else if (result) visit(at.nodes ?? []);
-        } else if (name === "supports" || name === "layer") visit(at.nodes ?? []);
-        else if (name === "font-face")
+        } else if (name === "supports") {
+          // Not evaluated: applied unconditionally, and reported as transformed.
+          report(`Flattened @supports ${at.params}: applied unconditionally in static frames`);
+          visit(at.nodes ?? []);
+        } else if (name === "layer") {
+          report(
+            `Flattened @layer ${at.params || "(anonymous)"}: layer order is not preserved in static frames`,
+          );
+          visit(at.nodes ?? []);
+        } else if (name === "font-face")
           report(
             "Dropped @font-face: add fonts from the canvas inspector or import an image from the canvas panel",
           );

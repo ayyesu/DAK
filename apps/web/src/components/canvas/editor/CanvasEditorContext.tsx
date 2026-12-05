@@ -250,29 +250,37 @@ export function CanvasEditorProvider({
         : [],
     [frameById, indexes, page.id, storedSelection],
   );
+  const selectionSent = useRef("");
   const select = useCallback<CanvasEditorApi["select"]>(
     (items, options) => {
       const stored = useCanvasEditorStore.getState().selection[work.id];
       const before = options?.from ?? (stored?.pageId === page.id ? stored.items : []);
       setStoredSelection(work.id, page.id, items);
       // The chat beside this canvas learns the selection, so "this" in the next message
-      // resolves to it (server turn context + dak_canvas_read_selection). Fire-and-forget:
-      // a sync failure must never interrupt a click, and this repeats on the next selection.
+      // resolves to it (server turn context + dak_canvas_read_selection). Fire-and-forget,
+      // deduplicated: marquee drags reselect continuously and must not spam the RPC.
       if (threadId) {
-        try {
-          void ensureNativeApi()
-            .canvas.setChatSelection({
-              threadId,
-              workId: work.id,
-              pageId: page.id,
-              items: items.slice(0, 50).map((item) => ({
-                frameId: item.frameId,
-                layerId: item.kind === "layer" ? item.layerId : null,
-              })),
-            })
-            .catch(() => undefined);
-        } catch {
-          /* No native API in this surface: selection simply stays local. */
+        const sentItems = items.slice(0, 50).map((item) => ({
+          frameId: item.frameId,
+          layerId: item.kind === "layer" ? item.layerId : null,
+        }));
+        const sentKey = JSON.stringify({ threadId, pageId: page.id, items: sentItems });
+        if (sentKey !== selectionSent.current) {
+          selectionSent.current = sentKey;
+          try {
+            void ensureNativeApi()
+              .canvas.setChatSelection({
+                threadId,
+                workId: work.id,
+                pageId: page.id,
+                items: sentItems,
+              })
+              .catch(() => {
+                selectionSent.current = "";
+              });
+          } catch {
+            /* No native API in this surface: selection simply stays local. */
+          }
         }
       }
       // Standalone selection clicks are navigation, not edits: recording them made undo
