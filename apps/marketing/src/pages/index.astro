@@ -104,30 +104,6 @@ const contribute = [
   description="DAK is a free, open source desktop app for running Codex, Claude Code, Cursor, Grok, OpenCode, and Antigravity in one window."
 >
   <div class="app">
-    <header class="nav">
-      <div class="nav-inner">
-        <a href="#overview" class="nav-brand" aria-label="DAK home">
-          <img src="/apple-touch-icon.png" alt="" width="26" height="26" class="nav-brand-mark" />
-        </a>
-        <nav class="nav-center" aria-label="Sections">
-          <a class="nav-link" href="#features"
-            >Product <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg></a
-          >
-          <a class="nav-link" href="#providers">Providers</a>
-          <a class="nav-link" href="#open-source">Open source</a>
-          <a class="nav-link" href={RELEASES_URL} target="_blank" rel="noreferrer">Changelog</a>
-          <a class="nav-link" href="/download">Download</a>
-        </nav>
-        <div class="nav-right">
-          <button class="nav-search" type="button" data-open-search aria-label="Search DAK">
-            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7" /><path d="m21 21-4.3-4.3" /></svg>
-            <span class="nav-search-label">Search</span>
-            <kbd>⌘K</kbd>
-          </button>
-          <a class="btn btn-primary nav-cta" href="/download">Get started</a>
-        </div>
-      </div>
-    </header>
 
     <main class="pane">
       <!-- Hero -->
@@ -563,16 +539,20 @@ const contribute = [
     rising.forEach((el) => el.classList.add("is-in"));
   }
 
-  // The top nav marks the section you are reading.
+  // The top nav marks the section you are reading. Shared-nav hrefs are
+  // "/#section" (and some leave the page), so resolve ids by fragment
+  // instead of feeding the href to querySelector, which throws on them.
   const navItems = Array.from(document.querySelectorAll<HTMLAnchorElement>(".nav-center .nav-link"));
   if (navItems.length > 0 && "IntersectionObserver" in window) {
+    const sectionIdOf = (item: HTMLAnchorElement) => item.getAttribute("href")?.split("#")[1];
     const setActive = (id: string) => {
-      navItems.forEach((item) =>
-        item.classList.toggle("is-active", item.getAttribute("href") === `#${id}`)
-      );
+      navItems.forEach((item) => item.classList.toggle("is-active", sectionIdOf(item) === id));
     };
     const sections = navItems
-      .map((i) => document.querySelector<HTMLElement>(i.getAttribute("href") ?? ""))
+      .map((i) => {
+        const id = sectionIdOf(i);
+        return id ? document.getElementById(id) : null;
+      })
       .filter((s): s is HTMLElement => Boolean(s));
     const spy = new IntersectionObserver(
       (entries) => {
