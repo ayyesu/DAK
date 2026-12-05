@@ -4,7 +4,7 @@ Design canvases are documents stored with the DAK environment for a project. The
 
 ## Open a design
 
-In a thread, add a right-panel surface and choose **Design**, then pick a design from the current project. If the project has none yet, ask the agent to create one. Agents can do this through the `dak_canvas_*` tools, starting with `dak_canvas_guide`.
+In a thread, add a right-panel surface and choose **Design**, then pick a design from the current project. If the project has none yet, ask the agent to create one. Agents can do this through the `dak_canvas_*` tools, starting with `dak_canvas_guide`. Asking an agent to “design” or “mock up” a website, landing page, app screen, or poster uses the Design canvas, not an inline HTML preview. Inline HTML pages are for charts, tables, and diagrams that illustrate a reply.
 
 A design opened beside a thread is linked to that conversation. The agent sees which page is open, and words like “this” or “it” refer to the layer you have selected on the canvas.
 

@@ -15,7 +15,13 @@ import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";
 import { type CanvasScreenshotInput, CanvasScreenshotToolkit, CanvasToolkit } from "./tools.ts";
 
-const GUIDE = `DAK design canvases are documents held on the server. Create a canvas with a stable id, then edit its pages and frames. A frame holds a tree of layers; every layer edit returns a new frame revision, so use the latest revision for the next edit. Link a page to a thread with dak_canvas_bind_chat so the reader sees the design beside the conversation. Electron and browser clients receive changes over the canvas event stream; a connected editor can answer screenshot requests.`;
+const GUIDE = `DAK design canvases are the Design feature: documents held on the server that the user can open, edit, comment on, and keep.
+
+When to use it. Use a canvas when the visual is the deliverable: designing, redesigning, or mocking up a website, landing page, marketing site, app screen or flow, UI, poster, flyer, brand board, or slide layout. Use html_render only for a chart, table, or diagram that illustrates a reply. If the user asks you to design something, do not answer with html_render or loose HTML files, and do not ask which tool to use.
+
+Workflow. Call dak_canvas_list to see whether a fitting design exists, or dak_canvas_create with a stable id and a real title (not "Untitled"). Add each screen or section as a frame with dak_canvas_put_frame, then link its page to this thread with dak_canvas_bind_chat so the reader sees the design beside the conversation. Refine with dak_canvas_edit_layers one visual group at a time, and use dak_canvas_font_catalog before choosing type. Every layer edit returns a new frame revision, so use the latest revision for the next edit. When an editor is connected, check your work with dak_canvas_screenshot. If the user then wants the design built as code, implement it in the project from the canvas.
+
+Changes reach Electron and browser clients over the canvas event stream.`;
 
 type CanvasStore = ReturnType<typeof makeCanvasLibraryStore>;
 

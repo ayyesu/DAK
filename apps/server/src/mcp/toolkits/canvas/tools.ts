@@ -50,7 +50,7 @@ const shared = {
 const GuideTool = Tool.make("dak_canvas_guide", {
   ...shared,
   description:
-    "Read the DAK design-canvas guide before creating or editing a design. It explains the document model, frames, layers, and how changes reach the reader.",
+    "Start here for any design task in DAK's Design feature: designing, redesigning, or mocking up a website, landing page, marketing site, app screen or flow, UI, poster, flyer, brand board, or slide layout. Read it before creating or editing a design. It explains when to use the Design canvas instead of html_render, the document model, frames, layers, and how changes reach the reader.",
   success: Schema.String,
 }).annotate(Tool.Readonly, true);
 
@@ -72,7 +72,7 @@ const GetTool = Tool.make("dak_canvas_get", {
 const CreateTool = Tool.make("dak_canvas_create", {
   ...shared,
   description:
-    "Create a design canvas. Choose a stable id and title; pages and frames are added with later edit tools.",
+    "Create a design canvas in the Design feature, the place for a website, landing page, app screens, poster, or other design the user will review and revise. Call dak_canvas_guide first. Choose a stable id and title; pages and frames are added with later edit tools.",
   parameters: CanvasCreateInput,
   success: CanvasWork,
 }).annotate(Tool.Destructive, true);
@@ -94,7 +94,7 @@ const EditLayersTool = Tool.make("dak_canvas_edit_layers", {
 
 const BindChatTool = Tool.make("dak_canvas_bind_chat", {
   ...shared,
-  description: "Link a canvas page to a thread so the design appears in that conversation.",
+  description: "Link a canvas page to a thread so the design appears beside that conversation. Do this after creating a design for the user.",
   parameters: CanvasBindChatInput,
   success: CanvasWork,
 }).annotate(Tool.Destructive, true);
@@ -152,7 +152,7 @@ const LayoutTool = Tool.make("dak_canvas_layout", {
 const PutFrameTool = Tool.make("dak_canvas_put_frame", {
   ...shared,
   description:
-    "Create a frame or replace a frame's whole layer tree. Use edit_layers for targeted changes.",
+    "Create a frame (one screen, page, or section of a design) or replace a frame's whole layer tree. Use edit_layers for targeted changes.",
   parameters: CanvasPutFrameInput,
   success: CanvasEditResult,
 }).annotate(Tool.Destructive, true);
