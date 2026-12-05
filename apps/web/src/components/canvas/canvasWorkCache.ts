@@ -68,6 +68,8 @@ export function subscribeCanvasWrites(listener: () => void) {
 const writesChanged = () => {
   for (const listener of writeListeners) listener();
 };
+/** Summaries refresh at most this often while a work's events stream in. */
+const WORK_EVENT_SUMMARY_DELAY_MS = 600;
 const listTimers = new WeakMap<QueryClient, ReturnType<typeof setTimeout>>();
 /** Events beyond this while busy are dropped in favour of one refetch. */
 const MAX_QUEUED_EVENTS = 64;
@@ -175,7 +177,7 @@ function drain(client: QueryClient, workId: string, sync: WorkSync) {
 }
 
 /** The list, folders and turn cards are summaries of works: refresh them, coalesced. */
-function invalidateSummaries(client: QueryClient, everything = false) {
+function invalidateSummaries(client: QueryClient, everything = false, delayMs = 120) {
   if (listTimers.has(client)) return;
   listTimers.set(
     client,
@@ -185,7 +187,7 @@ function invalidateSummaries(client: QueryClient, everything = false) {
         queryKey: canvasQueryKey,
         ...(everything ? {} : { predicate: (query) => query.queryKey[1] !== "work" }),
       });
-    }, 120),
+    }, delayMs),
   );
 }
 
@@ -198,7 +200,8 @@ export function handleCanvasChanged(client: QueryClient, event: CanvasChangedEve
     listTimers.delete(client);
     return invalidateSummaries(client, true);
   }
-  invalidateSummaries(client);
+  // An agent can change a work many times a second; its cards and the list follow at a calmer pace.
+  invalidateSummaries(client, false, WORK_EVENT_SUMMARY_DELAY_MS);
   const sync = syncFor(client, event.workId);
   if (sync.writes > 0 || sync.refetching) {
     // This client's own write (or a refetch) settles first; the queue replays after it.

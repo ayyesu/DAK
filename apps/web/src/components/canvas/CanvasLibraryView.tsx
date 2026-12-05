@@ -405,6 +405,8 @@ export default function CanvasLibraryView() {
     resource: Resource,
     anchor?: ReturnType<typeof createClientPointMenuAnchor>,
   ) => {
+    // Every row action writes: none is offered while a write runs or the connection is down.
+    const locked = busy || connection.disconnected;
     const label = t("workspace:canvasActions", { title: resource.title });
     const moveFailed = t("workspace:canvasMoveFailed", { title: resource.title });
     const blockedByFolder = archived && !resource.archivedAt;
@@ -434,7 +436,7 @@ export default function CanvasLibraryView() {
           <MenuItem onClick={() => open(resource)}>{t("workspace:canvasOpen")}</MenuItem>
           {!archived && (
             <MenuItem
-              disabled={busy}
+              disabled={locked}
               onClick={() => {
                 setRenaming(resource);
                 setRenameOpen(true);
@@ -445,7 +447,7 @@ export default function CanvasLibraryView() {
           )}
           {resource.kind === "work" && (
             <MenuItem
-              disabled={busy}
+              disabled={locked}
               onClick={() =>
                 void action(t("workspace:canvasDuplicateFailed", { title: resource.title }), () =>
                   ensureNativeApi().canvas.duplicate({
@@ -461,7 +463,7 @@ export default function CanvasLibraryView() {
           )}
           {!archived && (
             <MenuSub>
-              <MenuSubTrigger disabled={busy}>{t("workspace:canvasMoveTo")}</MenuSubTrigger>
+              <MenuSubTrigger disabled={locked}>{t("workspace:canvasMoveTo")}</MenuSubTrigger>
               <ComposerPickerMenuSubPopup>
                 <MenuItem
                   disabled={resource.folderId === null}
@@ -488,7 +490,7 @@ export default function CanvasLibraryView() {
           )}
           {!archived && resource.kind === "work" && (
             <MenuSub>
-              <MenuSubTrigger disabled={busy}>{t("workspace:canvasProject")}</MenuSubTrigger>
+              <MenuSubTrigger disabled={locked}>{t("workspace:canvasProject")}</MenuSubTrigger>
               <ComposerPickerMenuSubPopup>
                 <MenuRadioGroup
                   value={resource.projectId ?? ""}
@@ -512,7 +514,7 @@ export default function CanvasLibraryView() {
           )}
           <MenuSeparator />
           <MenuItem
-            disabled={busy || blockedByFolder}
+            disabled={locked || blockedByFolder}
             onClick={() =>
               resource.archivedAt
                 ? update(resource, t("workspace:canvasRestoreFailed", { title: resource.title }), {
@@ -530,7 +532,7 @@ export default function CanvasLibraryView() {
           {resource.kind === "work" && (
             <MenuItem
               variant="destructive"
-              disabled={busy}
+              disabled={locked}
               data-canvas-delete=""
               onClick={() => setDeleting(resource)}
             >
@@ -932,6 +934,7 @@ export default function CanvasLibraryView() {
         <CanvasDeleteDialog
           work={deleting}
           busy={busy}
+          disabled={connection.disconnected}
           onConfirm={(workId) => void remove(workId)}
           onClose={() => setDeleting(null)}
         />

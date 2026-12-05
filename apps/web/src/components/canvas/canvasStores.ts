@@ -469,16 +469,17 @@ export function latestAgentFrame(
 export function useAgentActivity(
   workId: string,
   prefer?: ThreadId | null,
-): { target: CanvasAgentTarget | null; agents: number } {
+): { target: CanvasAgentTarget | null; agents: number; threads: readonly ThreadId[] } {
   const frames = useCanvasActivityStore((state) => state.frames);
   const [now, setNow] = useState(() => Date.now());
-  const activity = useMemo(
-    () => ({
+  const activity = useMemo(() => {
+    const threads = liveAgentThreads({ frames }, workId, now);
+    return {
       target: latestAgentFrame({ frames }, workId, now, prefer),
-      agents: liveAgentThreads({ frames }, workId, now).length,
-    }),
-    [frames, now, workId, prefer],
-  );
+      agents: threads.length,
+      threads,
+    };
+  }, [frames, now, workId, prefer]);
   const prefix = `${workId}/`;
   const next = Object.entries(frames)
     .filter(([key]) => key.startsWith(prefix))
