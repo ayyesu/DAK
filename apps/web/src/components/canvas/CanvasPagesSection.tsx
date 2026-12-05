@@ -323,6 +323,7 @@ export function CanvasPagesSection({
           aria-label={t("workspace:canvasResizePages")}
           aria-valuenow={height}
           aria-valuemin={PAGES_MIN_HEIGHT}
+          aria-valuemax={Math.max(PAGES_MIN_HEIGHT, contentHeight())}
           tabIndex={0}
           data-canvas-pages-splitter=""
           className="absolute inset-x-0 -bottom-1 z-10 h-2 cursor-row-resize outline-none before:absolute before:inset-x-0 before:top-1/2 before:h-px before:-translate-y-1/2 before:bg-transparent hover:before:bg-ring focus-visible:before:h-0.5 focus-visible:before:bg-ring"

@@ -5,6 +5,11 @@ import {
 import * as Predicate from "effect/Predicate";
 
 import {
+  CANVAS_PREVIEW_TOOL_NAME,
+  readCanvasPreviewReference,
+  type CanvasPreviewReference,
+} from "./canvasPreview.ts";
+import {
   HTML_RENDER_TOOL_NAME,
   readHtmlRenderReference,
   type HtmlRenderReference,
@@ -40,6 +45,7 @@ interface CompactToolOutput {
   scheduledTaskId?: string;
   status?: "rolled_back";
   htmlRender?: HtmlRenderReference;
+  canvasPreview?: CanvasPreviewReference;
   [MCP_APP_OUTPUT_KEY]?: McpAppReference;
   thread?: { threadId: string };
   threads?: Array<{ threadId?: string; status?: "rolled_back" }>;
@@ -126,6 +132,8 @@ export function compactDynamicToolOutput(value: unknown): CompactToolOutput | un
     if (data.status === "rolled_back") output.status = "rolled_back";
     const htmlRender = readHtmlRenderReference(data.htmlRender);
     if (htmlRender !== undefined) output.htmlRender = htmlRender;
+    const canvasPreview = readCanvasPreviewReference(data.canvasPreview);
+    if (canvasPreview !== undefined) output.canvasPreview = canvasPreview;
     const mcpApp = readMcpAppReference(data[MCP_APP_OUTPUT_KEY]);
     // Kept under its stored key, so the compact wire output reads back the same way.
     if (mcpApp !== undefined) output[MCP_APP_OUTPUT_KEY] = mcpApp;
@@ -190,6 +198,16 @@ export function htmlRenderFromToolItem(item: {
   if (resolveDakMcpToolId(item.toolName) !== HTML_RENDER_TOOL_NAME) return undefined;
   const output = compactDynamicToolOutput(item.output);
   return output?.isError ? undefined : output?.htmlRender;
+}
+
+/** The design frame a completed `dak_canvas_preview` tool call showed, if this item is one. */
+export function canvasPreviewFromToolItem(item: {
+  readonly toolName: string | null | undefined;
+  readonly output?: unknown;
+}): CanvasPreviewReference | undefined {
+  if (resolveDakMcpToolId(item.toolName) !== CANVAS_PREVIEW_TOOL_NAME) return undefined;
+  const output = compactDynamicToolOutput(item.output);
+  return output?.isError ? undefined : output?.canvasPreview;
 }
 
 /**

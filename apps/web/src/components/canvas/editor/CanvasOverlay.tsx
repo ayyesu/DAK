@@ -48,12 +48,12 @@ import { isLayerLocked, layerLabel, parentSelection } from "./canvasSelection";
 /** Set on the viewport while a gesture runs: `pan`, `press`, `drag`, `resize`, `marquee`, `draw`. */
 export const CANVAS_GESTURE_ATTRIBUTE = "data-canvas-gesture";
 
-/** The 7×7 white corner handle; the pseudo-element widens what the pointer can grab. */
+/** The 7×7 white corner handle; the pseudo-element widens what the pointer can grab (19px). */
 const HANDLE_CLASS_NAME =
-  "pointer-events-auto absolute size-[7px] -translate-1/2 border border-(--canvas-accent) bg-white after:absolute after:-inset-1 after:content-['']";
-/** The circular flex padding and gap handles. */
+  "pointer-events-auto absolute size-[7px] -translate-1/2 border border-(--canvas-accent) bg-white after:absolute after:-inset-1.5 after:content-['']";
+/** The circular flex padding and gap handles; same widened grab area for touch. */
 const SPACING_HANDLE_CLASS_NAME =
-  "pointer-events-auto absolute size-[9px] -translate-1/2 rounded-full border border-(--canvas-accent) bg-white";
+  "pointer-events-auto absolute size-[9px] -translate-1/2 rounded-full border border-(--canvas-accent) bg-white after:absolute after:-inset-1.5 after:rounded-full after:content-['']";
 /** A flex container needs this much room on screen before its spacing handles show. */
 const SPACING_HANDLE_MIN = 40;
 /** Below this on-screen size an edge keeps its middle for dragging: only corners resize. */
@@ -524,14 +524,14 @@ export const CanvasOverlay = memo(function CanvasOverlay({
                         horizontal
                           ? {
                               left: `calc(${SEL.l} + 6px)`,
-                              top: `calc(${edgeY} - 3px)`,
+                              top: `calc(${edgeY} - 5px)`,
                               width: `max(0px, calc(${SEL.w} - 12px))`,
-                              height: 6,
+                              height: 10,
                             }
                           : {
-                              left: `calc(${edgeX} - 3px)`,
+                              left: `calc(${edgeX} - 5px)`,
                               top: `calc(${SEL.t} + 6px)`,
-                              width: 6,
+                              width: 10,
                               height: `max(0px, calc(${SEL.h} - 12px))`,
                             }
                       }

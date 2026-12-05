@@ -8,6 +8,7 @@ import {
   useRef,
   useState,
   useSyncExternalStore,
+  type KeyboardEvent as ReactKeyboardEvent,
   type ReactNode,
 } from "react";
 import { requestComposerFocus } from "~/composerFocusRequestStore";
@@ -339,8 +340,8 @@ export function useCanvasWorkArchiving(workId: string, reload: () => Promise<unk
 
 /**
  * The work's title in both layouts' headers, as the chat header shows a chat's: truncated, with
- * the whole title in the app's tooltip when it does not fit, and a double-click opening the
- * shared rename dialog while the work is editable.
+ * the whole title in the app's tooltip when it does not fit, and a double-click (or Enter/F2
+ * while it is focused) opening the shared rename dialog while the work is editable.
  */
 /** The quick rename dialog, shared by the title (double-click) and the work menu. */
 export function CanvasWorkRenameDialog({
@@ -399,6 +400,7 @@ export function CanvasWorkTitle({
   className?: string;
   reload: () => Promise<unknown>;
 }) {
+  const { t } = useTranslation();
   const element = useRef<HTMLElement | null>(null);
   const [tooltipOpen, setTooltipOpen] = useState(false);
   const [renaming, setRenaming] = useState(false);
@@ -409,8 +411,26 @@ export function CanvasWorkTitle({
     "data-canvas-work-title": "",
     // In the desktop title bar a double-click on a drag region maximises the window, so the
     // title that renames on double-click cuts itself out of it.
-    className: cn("min-w-0 truncate", editable && "[-webkit-app-region:no-drag]", className),
+    className: cn(
+      "min-w-0 truncate",
+      editable &&
+        "[-webkit-app-region:no-drag] rounded-sm focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none",
+      className,
+    ),
     onDoubleClick: editable ? () => setRenaming(true) : undefined,
+    // Keyboard: the title is focusable and Enter/F2 opens the same rename dialog, so renaming
+    // never depended on discovering the double-click.
+    tabIndex: editable ? 0 : undefined,
+    role: editable ? ("button" as const) : undefined,
+    "aria-label": editable ? `${title} — ${t("workspace:rename")}` : undefined,
+    onKeyDown: editable
+      ? (event: ReactKeyboardEvent) => {
+          if (event.key === "Enter" || event.key === "F2") {
+            event.preventDefault();
+            setRenaming(true);
+          }
+        }
+      : undefined,
   };
   return (
     <>

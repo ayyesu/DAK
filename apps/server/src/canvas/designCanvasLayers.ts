@@ -998,8 +998,16 @@ function applyDesignLayerOperations(
               throw new Error(
                 `Layer ID already exists: ${node.id}. Use insert_html for new layers.`,
               );
-            if (node.type === "element" && node.attributes.style)
-              patchStyles("", Object.fromEntries(styleEntries(node.attributes.style)));
+            if (node.type === "element" && node.attributes.style) {
+              // Store the sanitized declarations, not the validated input: every entry
+              // path must persist the same cleaned styles (unsafe values never stored).
+              const cleaned = patchStyles(
+                "",
+                Object.fromEntries(styleEntries(node.attributes.style)),
+              );
+              if (cleaned) node.attributes.style = cleaned;
+              else delete node.attributes.style;
+            }
           }
           insert(children, operation.layers.roots, operation.beforeId);
           add(operation.layers);

@@ -223,23 +223,38 @@ export function CanvasChatPanel({
           <PlusSignIcon />
         </IconButton>
       </div>
-      {error ? (
+      {pane && ready === pane.threadId ? (
+        <>
+          {/* A failed re-bind (page switch) must not replace a working chat: the pane stays
+              mounted and usable, with the error and its retry above it. */}
+          {error ? (
+            <div
+              className="flex items-center gap-2 border-b border-border px-3 py-1.5 text-ui-sm text-destructive"
+              role="alert"
+            >
+              <p className="min-w-0 flex-1 truncate">{error}</p>
+              <Button variant="outline" size="xs" onClick={() => setRetry((value) => value + 1)}>
+                {t("workspace:designRetry")}
+              </Button>
+            </div>
+          ) : null}
+          {/* The pane fills the room under the thread bar, not the whole panel: its `h-full`
+              would otherwise overflow by the bar's height and push the composer out of view. */}
+          <div className="min-h-0 flex-1 overflow-hidden">
+            <SidechatDockPane
+              pane={pane}
+              runtimeMode="live"
+              isFocusedPane
+              threadExists={pane.threadId !== null && existing.has(pane.threadId)}
+            />
+          </div>
+        </>
+      ) : error ? (
         <div className="space-y-3 p-4 text-ui-sm text-destructive" role="alert">
           <p>{error}</p>
           <Button variant="outline" size="sm" onClick={() => setRetry((value) => value + 1)}>
             {t("workspace:designRetry")}
           </Button>
-        </div>
-      ) : pane && ready === pane.threadId ? (
-        // The pane fills the room under the thread bar, not the whole panel: its `h-full`
-        // would otherwise overflow by the bar's height and push the composer out of view.
-        <div className="min-h-0 flex-1 overflow-hidden">
-          <SidechatDockPane
-            pane={pane}
-            runtimeMode="live"
-            isFocusedPane
-            threadExists={pane.threadId !== null && existing.has(pane.threadId)}
-          />
         </div>
       ) : (
         // Distinguish "waiting for the thread list" from "linking this chat to the page": a

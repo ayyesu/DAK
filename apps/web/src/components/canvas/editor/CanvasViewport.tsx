@@ -802,7 +802,17 @@ export function CanvasViewport({
             className="pointer-events-none absolute inset-0 overflow-hidden"
             aria-hidden
           />
-          <CanvasAgentCursors editor={editor} container={cursors} viewport={root} />
+          <CanvasAgentCursors
+            editor={editor}
+            container={cursors}
+            viewport={root}
+            resolveName={(threadId) => {
+              const frameId = agentFrameIds.find(
+                (id) => agentActivity?.[id]?.threadId === threadId,
+              );
+              return frameId ? agentNames.get(frameId) : undefined;
+            }}
+          />
         </>
       )}
       <div

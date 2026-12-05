@@ -46,6 +46,30 @@ export function pinShiftClearOfBadge(
   return best;
 }
 
+/**
+ * The screen-pixel shift that brings a comment card fully inside the viewport (`margin`
+ * kept on each side it can move on). A card wider than the viewport is left-aligned to the
+ * margin; one that already fits does not move. This is the clamp pin-clicking never had:
+ * cards open to the RIGHT of their pin, so a pin near the right/bottom edge put the card
+ * (and its composer) off-screen under the viewport's clipping.
+ */
+export function fitCardInViewport(
+  card: ScreenBox,
+  viewport: ScreenBox,
+  margin = 8,
+): { x: number; y: number } {
+  const clamp = (start: number, end: number, viewStart: number, viewEnd: number) => {
+    let shift = 0;
+    if (end + shift > viewEnd - margin) shift = viewEnd - margin - end;
+    if (start + shift < viewStart + margin) shift = viewStart + margin - start;
+    return shift;
+  };
+  return {
+    x: clamp(card.left, card.right, viewport.left, viewport.right),
+    y: clamp(card.top, card.bottom, viewport.top, viewport.bottom),
+  };
+}
+
 const boxOf = (rect: DOMRect, shift: { x: number; y: number } = { x: 0, y: 0 }): ScreenBox => ({
   left: rect.left - shift.x,
   top: rect.top - shift.y,

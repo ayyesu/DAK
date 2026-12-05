@@ -237,7 +237,7 @@ export function SvgSection({ model }: { model: InspectorModel }) {
         disabled={model.readOnly}
         frameRoot={frameRootOf(model)}
         onPreview={(next) => model.preview({ color: next }, targets)}
-        onCommit={(next) => void model.commit({ color: next }, targets)}
+        onCommit={(next) => model.commit({ color: next }, targets)}
         removeLabel={t("workspace:canvasInspectorRemove", {
           name: t("workspace:canvasInspectorColor"),
         })}
@@ -337,7 +337,7 @@ export function BorderSection({ model }: { model: InspectorModel }) {
             disabled={model.readOnly}
             frameRoot={frameRootOf(model)}
             onPreview={(next) => model.preview({ ...nulls("color"), "border-color": next })}
-            onCommit={(next) => void model.commit({ ...nulls("color"), "border-color": next })}
+            onCommit={(next) => model.commit({ ...nulls("color"), "border-color": next })}
             removeLabel={t("workspace:canvasInspectorRemove", {
               name: t("workspace:canvasInspectorBorder"),
             })}

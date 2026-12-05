@@ -155,7 +155,8 @@ export function ColorField({
   /** The frame whose colors are offered as swatches. */
   frameRoot?: (() => HTMLElement | null) | undefined;
   onPreview: (color: string) => void;
-  onCommit: (color: string) => void;
+  /** Resolving `false` (or rejecting) means the save was refused: the field un-marks it. */
+  onCommit: (color: string) => void | Promise<boolean | void>;
   /** The row's remove button (Fill, Text color, Border); omitted inside popovers. */
   removeLabel?: string | undefined;
   onRemove?: (() => void) | undefined;
@@ -195,8 +196,21 @@ export function ColorField({
     const next = pending.current;
     pending.current = null;
     if (!next || (committed.current && sameColor(next, committed.current))) return;
+    const before = committed.current;
     committed.current = next;
-    latestCommit.current(toCssColor(next));
+    const result = latestCommit.current(toCssColor(next));
+    // A refused save (false/rejection) un-marks the color, so picking it again retries
+    // instead of being swallowed as already-committed while the preview was rolled back.
+    if (result instanceof Promise)
+      result.then(
+        (saved) => {
+          if (saved === false && committed.current && sameColor(next, committed.current))
+            committed.current = before;
+        },
+        () => {
+          if (committed.current && sameColor(next, committed.current)) committed.current = before;
+        },
+      );
   };
   useEffect(() => () => flush(), []);
 

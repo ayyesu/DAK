@@ -68,7 +68,7 @@ function applyShifts(model: InspectorModel, shifts: readonly Shift[]) {
       x: Math.round(target.frame.x + shifts[index]!.dx),
       y: Math.round(target.frame.y + shifts[index]!.dy),
     }));
-    return editor.run({ kind: "layout", frames }).then(() => undefined);
+    return editor.run({ kind: "layout", frames }).then((result) => result !== null);
   }
   const byTarget = new Map(targets.map((target, index) => [target, shifts[index]!]));
   return model.commit((target) => {
@@ -83,16 +83,16 @@ function applyShifts(model: InspectorModel, shifts: readonly Shift[]) {
 }
 
 /** Lines the freely placed items up on one edge or centre. Nothing happens otherwise. */
-export function alignSelection(model: InspectorModel, mode: AlignMode): Promise<void> {
-  if (model.readOnly || !isFreeformSelection(model)) return Promise.resolve();
+export function alignSelection(model: InspectorModel, mode: AlignMode): Promise<boolean> {
+  if (model.readOnly || !isFreeformSelection(model)) return Promise.resolve(true);
   const boxes = model.targets.map((target) => worldBox(model, target));
   return applyShifts(model, alignBoxes(boxes, mode));
 }
 
 /** Equal gaps between the first and last item along `axis` (three items or more). */
-export function distributeSelection(model: InspectorModel, axis: PinAxis): Promise<void> {
+export function distributeSelection(model: InspectorModel, axis: PinAxis): Promise<boolean> {
   if (model.readOnly || !isFreeformSelection(model) || model.targets.length < 3)
-    return Promise.resolve();
+    return Promise.resolve(true);
   const boxes = model.targets.map((target) => worldBox(model, target));
   return applyShifts(model, distributeBoxes(boxes, axis));
 }
@@ -102,8 +102,9 @@ export function resizeSelectionTo(
   model: InspectorModel,
   mode: "fit" | "fill",
   axes: readonly SizingAxis[] = ["width", "height"],
-): Promise<void> {
-  if (model.readOnly || model.targets.some((target) => target.isFrame)) return Promise.resolve();
+): Promise<boolean> {
+  if (model.readOnly || model.targets.some((target) => target.isFrame))
+    return Promise.resolve(true);
   return model.commit((target) =>
     Object.assign(
       {},

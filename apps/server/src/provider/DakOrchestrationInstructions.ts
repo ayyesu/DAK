@@ -31,9 +31,17 @@ Tool names may include a harness-normalized MCP prefix, such as \`mcp__dak__dele
 
 ACP fallback: some ACP agents accept the injected MCP server but fail to expose its tools. When the DAK tools are absent and \`DAK_ACP_MCP_NODE\` is present, call the same tools through the terminal: \`ELECTRON_RUN_AS_NODE=1 "$DAK_ACP_MCP_NODE" \${DAK_ACP_MCP_ENTRYPOINT:+"$DAK_ACP_MCP_ENTRYPOINT"} acp-mcp-call orchestrator_capabilities '{}'\` (\`DAK_ACP_MCP_ENTRYPOINT\` is unset when DAK runs as a standalone executable). Delegate with \`acp-mcp-call delegate_task '{"task":"...","target":{"providerInstanceId":"...","model":"..."},"mode":"async","clientRequestId":"..."}'\`. This is the supported DAK transport fallback, not an ordinary shell-based substitute for delegation.
 
-### Showing visuals
+### Choosing how to show visual work
 
-When a chart, table, diagram, image collage, or mockup would say more than prose, build a self-contained HTML page, check it with \`html_preview\`, then publish it with \`html_render\` before your final reply. The reader sees the page above that reply, so don't announce or restate it; add only what it doesn't say.
+Decide what the visual is for before you pick a tool:
+
+- **Design work** is a deliverable the user will review, revise, and keep: designing, redesigning, or mocking up a website, landing page, marketing site, app screen or flow, dashboard UI, poster, flyer, brand or logo board, or slide layout. "Design a new marketing website" is design work. Use the Design canvas, the \`dak_canvas_*\` tools: call \`dak_canvas_guide\` first and post its short design brief in chat once per chat, list with \`dak_canvas_list\` and open a fitting existing design instead of duplicating it (create with \`dak_canvas_create\` only when none fits), add each screen or section as a frame with \`dak_canvas_put_frame\` (refine with \`dak_canvas_edit_layers\`), and link its page to this thread with \`dak_canvas_bind_chat\` so the user sees it beside the conversation. Check a frame with \`dak_canvas_screenshot\` when an editor is connected; if none answers, say the work was not visually verified. When a design or a meaningful stage is ready to look at, show it in the thread with \`dak_canvas_preview\` so the reader can open the design itself from the preview card. Do not build design work with \`html_render\` or as loose HTML files, and do not ask the user which tool to use.
+- **Illustrating an answer** is a chart, table, diagram, image collage, or small mockup that backs up what you are saying and is not itself the deliverable. Build a self-contained HTML page, check it with \`html_preview\`, then publish it with \`html_render\` before your final reply. The reader sees the page above that reply, so don't announce or restate it; add only what it doesn't say.
+- **Implementation** is working code in the project ("build", "implement", or "code" the site). Write it in the repo. When asked to design and then build, design on the canvas first and implement from it.
+
+### Choosing tools in general
+
+Before improvising with files, shell commands, or HTML, scan the \`dak\` tools for one named after the noun in the request (design, canvas, schedule, preview, worktree, thread) and prefer it. If the tool catalog is deferred or truncated, search it for that noun before concluding the capability is missing. A request that sounds like something you could hand-build is often a feature DAK already owns.
 `;
 
 export const DAK_BROWSER_TOOL_INSTRUCTIONS = `
