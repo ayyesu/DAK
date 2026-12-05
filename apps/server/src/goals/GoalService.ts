@@ -122,6 +122,29 @@ const PROVIDER_FAULT_CLASSES: ReadonlySet<OrchestrationV2ProviderFailure["class"
 const PROVIDER_RETRY_BASE_MS = 30_000;
 /** Longest the server waits before trying a parked goal again. */
 const PROVIDER_RETRY_MAX_MS = 15 * 60_000;
+/**
+ * Consecutive provider faults after which the goal fails instead of parking
+ * forever. A usage-limit wait names its own reset and is exempt: retrying at
+ * that moment is correct, not a loop.
+ */
+const PROVIDER_PARK_MAX_ATTEMPTS = 8;
+/** Consecutive turns with no usable report after which the goal fails. */
+const GOAL_MAX_IDLE_CYCLES = 12;
+/**
+ * Failures no retry can fix — above all a model the provider does not serve in
+ * this configuration. Parking those loops forever against a deterministic
+ * refusal; the goal fails at once with the reason, and changing the model
+ * plus resuming is the way forward.
+ */
+const DETERMINISTIC_FAILURE =
+  /(unsupported|unknown|invalid|not found|does not exist|no such).{0,40}model|model.{0,40}(not found|unsupported|unknown|invalid|does not exist)/i;
+
+export function isDeterministicProviderFailure(failure: OrchestrationV2ProviderFailure): boolean {
+  return (
+    failure.retryable === false ||
+    DETERMINISTIC_FAILURE.test(`${failure.code ?? ""} ${failure.message}`)
+  );
+}
 /** How often the sweep looks for a parked goal whose moment has come. */
 const GOAL_PARKED_SWEEP_INTERVAL = Duration.seconds(5);
 
@@ -893,8 +916,11 @@ export const layer = Layer.effect(
           record.providerWait === null ? prompt : providerNotice(record.providerWait, prompt);
         const started: GoalRecord = {
           ...record,
-          // The notice is spent by the turn that carries it.
-          providerWait: null,
+          // The wait survives dispatch: its attempt count is the only memory of
+          // consecutive faults, and clearing it here restarted the backoff (and
+          // the park cap) on every retry. It clears when a turn reports. The
+          // notice text above was already composed from it, once per dispatch
+          // from the pre-turn record, so it is not repeated within a turn.
           goal: {
             ...goal,
             status: options?.status ?? goal.status,
@@ -912,7 +938,7 @@ export const layer = Layer.effect(
         const dispatched:
           | { readonly threadId: ThreadId; readonly runId: RunId | null }
           | null
-          | "archived" = yield* Effect.gen(function* () {
+          | "stopped" = yield* Effect.gen(function* () {
           if (started.goal.threadId === null) {
             const result = yield* threadLaunch.launch({
               commandId,
@@ -952,37 +978,39 @@ export const layer = Layer.effect(
           Effect.catchTags({
             ThreadManagementThreadNotFoundError: () =>
               Effect.gen(function* () {
-                // The bound thread was deleted under us; forget it so the next
-                // cycle launches a fresh one instead of failing forever.
-                yield* commit(
+                // Deleting the goal's thread is the user ending the work here:
+                // cancel the goal instead of relaunching a thread they just
+                // deleted. (Resuming a cancelled goal is refused; a fresh goal
+                // in a fresh thread is the explicit way back.)
+                yield* setStatus(
                   { ...started, goal: { ...started.goal, threadId: null } },
-                  {
-                    kind: "error",
-                    summary: "The goal's thread was deleted; starting a new one",
-                    detail: null,
-                  },
+                  "cancelled",
+                  "The goal's thread was deleted",
                 );
-                return null;
+                return "stopped" as const;
               }),
             ThreadManagementThreadArchivedError: () =>
               Effect.gen(function* () {
-                // An archived thread cannot receive turns; drop the binding so
-                // Resume continues in a fresh thread rather than re-hitting this.
-                yield* commit(
+                // An archived thread cannot receive turns. Fail the goal with
+                // the binding dropped: Resume relaunches a fresh thread, but
+                // nothing resurrects work the user archived unasked.
+                yield* setStatus(
                   { ...started, goal: { ...started.goal, threadId: null } },
-                  { kind: "error", summary: "The goal's thread was archived", detail: null },
+                  "failed",
+                  "The goal's thread was archived",
+                  {
+                    failureReason: "Its thread was archived. Resume to continue in a new thread.",
+                  },
                 );
-                return "archived" as const;
+                return "stopped" as const;
               }),
           }),
         );
 
-        if (dispatched === "archived") {
-          // An archived thread cannot receive turns, but a new one can. Drop
-          // the binding and let the loop launch a replacement instead of
-          // parking the goal on something the server can fix on its own.
+        if (dispatched === "stopped") {
+          // The dispatch already concluded the goal (thread deleted/archived).
           const current = yield* readRecordOrFail(goal.id);
-          return { kind: "relaunch" as const, record: current, report: null };
+          return { kind: "stopped" as const, record: current, report: null };
         }
         if (dispatched === null) {
           // The thread is gone; the drive loop dispatches again and launches
@@ -1018,11 +1046,33 @@ export const layer = Layer.effect(
           return { kind: "failed" as const, record: launched, report: null, providerFailure: null };
         }
 
-        const forgetThreadDuringTurn = (summary: string) =>
+        const forgetThreadDuringTurn = (
+          summary: string,
+          mode: "relaunch" | "cancel" | "fail" = "relaunch",
+        ) =>
           Effect.gen(function* () {
             const current = yield* readRecordOrFail(goal.id);
             if (!isDriven(current.goal.status)) {
               return { kind: "stopped" as const, record: current, report: null };
+            }
+            if (mode === "cancel") {
+              const cancelled = yield* setStatus(
+                { ...current, goal: { ...current.goal, threadId: null } },
+                "cancelled",
+                summary,
+              );
+              return { kind: "stopped" as const, record: cancelled, report: null };
+            }
+            if (mode === "fail") {
+              const failed = yield* setStatus(
+                { ...current, goal: { ...current.goal, threadId: null } },
+                "failed",
+                summary,
+                {
+                  failureReason: "Its thread was archived. Resume to continue in a new thread.",
+                },
+              );
+              return { kind: "stopped" as const, record: failed, report: null };
             }
             const forgot = yield* commit(
               { ...current, goal: { ...current.goal, threadId: null } },
@@ -1125,27 +1175,11 @@ export const layer = Layer.effect(
         }).pipe(
           Effect.catchTags({
             ThreadManagementThreadNotFoundError: () =>
-              forgetThreadDuringTurn("The goal's thread was deleted; starting a new one"),
+              forgetThreadDuringTurn("The goal's thread was deleted", "cancel"),
             ThreadManagementRunNotFoundError: () =>
               forgetThreadDuringTurn("The goal's run was lost; starting a new thread"),
             ThreadManagementThreadArchivedError: () =>
-              Effect.gen(function* () {
-                const current = yield* readRecordOrFail(goal.id);
-                if (!isDriven(current.goal.status)) {
-                  return { kind: "stopped" as const, record: current, report: null };
-                }
-                // Drop the binding so the next cycle launches a fresh thread
-                // instead of re-hitting the archive on every attempt.
-                const forgot = yield* commit(
-                  { ...current, goal: { ...current.goal, threadId: null } },
-                  {
-                    kind: "error",
-                    summary: "The goal's thread was archived; starting a new one",
-                    detail: null,
-                  },
-                );
-                return { kind: "relaunch" as const, record: forgot, report: null };
-              }),
+              forgetThreadDuringTurn("The goal's thread was archived", "fail"),
           }),
         );
       }).pipe(
@@ -1167,6 +1201,27 @@ export const layer = Layer.effect(
       failure: OrchestrationV2ProviderFailure,
     ) {
       const attempt = (record.providerWait?.attempt ?? 0) + 1;
+      // A provider that keeps refusing (apart from a usage limit naming its own
+      // reset) fails the goal with the reason instead of parking forever.
+      if (failure.class !== "usage_limit" && attempt > PROVIDER_PARK_MAX_ATTEMPTS)
+        return yield* commit(
+          {
+            ...record,
+            providerWait: null,
+            goal: {
+              ...record.goal,
+              status: "failed",
+              turnStartedAt: null,
+              waitingReason: null,
+              failureReason: `${failure.message} The provider kept failing after ${attempt - 1} retries. Fix the provider or change the goal's model, then resume.`,
+            },
+          },
+          {
+            kind: "error",
+            summary: `Stopped after repeated provider failures: ${failure.message}`,
+            detail: null,
+          },
+        );
       const delayMs = Math.min(PROVIDER_RETRY_BASE_MS * 2 ** (attempt - 1), PROVIDER_RETRY_MAX_MS);
       const now = yield* DateTime.now;
       const nowMs = DateTime.toEpochMillis(now);
@@ -1258,6 +1313,30 @@ export const layer = Layer.effect(
       Effect.gen(function* () {
         const outcome = yield* runTurn(record, prompt, phase, options);
         if (outcome.kind !== "failed" || outcome.providerFailure === null) return outcome;
+        // A deterministic refusal (unsupported model, invalid selection) can
+        // never succeed on retry: fail the goal at once with the reason so the
+        // user fixes the model instead of watching it fail forever.
+        if (isDeterministicProviderFailure(outcome.providerFailure)) {
+          const failed = yield* commit(
+            {
+              ...outcome.record,
+              providerWait: null,
+              goal: {
+                ...outcome.record.goal,
+                status: "failed",
+                turnStartedAt: null,
+                waitingReason: null,
+                failureReason: `${outcome.providerFailure.message} Change the goal's model, then resume.`,
+              },
+            },
+            {
+              kind: "error",
+              summary: `Provider can't run this goal's model: ${outcome.providerFailure.message}`,
+              detail: null,
+            },
+          );
+          return { kind: "stopped" as const, record: failed, report: null };
+        }
         if (!PROVIDER_FAULT_CLASSES.has(outcome.providerFailure.class)) return outcome;
         yield* parkForProvider(outcome.record, outcome.providerFailure);
         return { ...outcome, kind: "parked" as const };
@@ -1397,7 +1476,8 @@ export const layer = Layer.effect(
         progress: report.progress ?? null,
         progressLabel: report.progressLabel ?? null,
       };
-      const next = yield* commit({ ...record, goal }, null);
+      // A reported turn breaks the consecutive-fault streak.
+      const next = yield* commit({ ...record, providerWait: null, goal }, null);
       for (const change of applied.changes) {
         yield* appendActivity(goal.id, {
           kind: change.kind,
@@ -1644,6 +1724,13 @@ export const layer = Layer.effect(
               // time, and the goal waits rather than being taken away.
               idleCycles += 1;
               planFollowUp = true;
+              if (idleCycles >= GOAL_MAX_IDLE_CYCLES) {
+                yield* setStatus(outcome.record, "failed", "The agent stopped making progress", {
+                  failureReason:
+                    "Planning produced no usable result turn after turn. Resume to try again, or edit the goal.",
+                });
+                return;
+              }
               if (idleCycles >= GOAL_IDLE_PACING_CYCLES) {
                 yield* Effect.sleep(stallDelay(idleCycles));
               }
@@ -1681,6 +1768,13 @@ export const layer = Layer.effect(
               // than ending the goal.
               idleCycles += 1;
               verifyFollowUp = true;
+              if (idleCycles >= GOAL_MAX_IDLE_CYCLES) {
+                yield* setStatus(outcome.record, "failed", "Verification stopped making progress", {
+                  failureReason:
+                    "Verification produced no usable result turn after turn. Resume to try again.",
+                });
+                return;
+              }
               if (idleCycles >= GOAL_IDLE_PACING_CYCLES) {
                 yield* Effect.sleep(stallDelay(idleCycles));
               }
@@ -1721,6 +1815,13 @@ export const layer = Layer.effect(
                 // ending the goal.
                 idleCycles += 1;
                 repairFollowUp = true;
+                if (idleCycles >= GOAL_MAX_IDLE_CYCLES) {
+                  yield* setStatus(outcome.record, "failed", "Repair stopped making progress", {
+                    failureReason:
+                      "Repair produced no usable result turn after turn. Resume to try again, or edit the goal.",
+                  });
+                  return;
+                }
                 if (idleCycles >= GOAL_IDLE_PACING_CYCLES) {
                   yield* Effect.sleep(stallDelay(idleCycles));
                 }
@@ -1821,7 +1922,7 @@ export const layer = Layer.effect(
             // other: the task goes back into recovery rather than the goal
             // stopping. The next turn hands it to the agent to decide.
             idleCycles += 1;
-            yield* commit(
+            const recovered = yield* commit(
               {
                 ...outcome.record,
                 goal: {
@@ -1854,6 +1955,13 @@ export const layer = Layer.effect(
                 taskId: nextTask.id,
               },
             );
+            if (idleCycles >= GOAL_MAX_IDLE_CYCLES) {
+              yield* setStatus(recovered, "failed", "The agent stopped making progress", {
+                failureReason:
+                  "Turn after turn produced no usable result. Resume to try again, or edit the goal.",
+              });
+              return;
+            }
             if (idleCycles >= GOAL_IDLE_PACING_CYCLES) {
               // The task keeps trying, but not every few seconds: a confused
               // agent gets time before the next attempt.
@@ -2234,11 +2342,15 @@ export const layer = Layer.effect(
           {
             ...record,
             pendingEdit: true,
+            // A model change is the fix for a deterministic provider refusal:
+            // drop the parked wait so resume retries on the new model now.
+            providerWait: input.modelSelection === undefined ? record.providerWait : null,
             goal: {
               ...record.goal,
               title: input.objective === undefined ? record.goal.title : deriveTitle(objective),
               objective,
               acceptanceCriteria: [...criteria],
+              modelSelection: input.modelSelection ?? record.goal.modelSelection,
               // An edit never resumes anything: it keeps the current status
               // together with the reason that belongs to it, so a paused goal
               // stays paused and a question behind Needs input survives the
