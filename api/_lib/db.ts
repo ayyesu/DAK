@@ -7,6 +7,7 @@ import pg from "pg";
  */
 let pool: pg.Pool | null = null;
 let tableReady: Promise<void> | null = null;
+let accountMcpTableReady: Promise<void> | null = null;
 
 export const CREATE_USERS_TABLE = `
   CREATE TABLE IF NOT EXISTS users (
@@ -35,6 +36,15 @@ export function getPool(): pg.Pool {
   return pool;
 }
 
+export const CREATE_ACCOUNT_MCP_PRESETS_TABLE = `
+  CREATE TABLE IF NOT EXISTS account_mcp_presets (
+    clerk_id TEXT NOT NULL,
+    preset_id TEXT NOT NULL,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    PRIMARY KEY (clerk_id, preset_id)
+  )
+`;
+
 /** Idempotent schema setup, cached per instance after the first call. */
 export function ensureUsersTable(): Promise<void> {
   const ready = (tableReady ??= getPool()
@@ -42,6 +52,18 @@ export function ensureUsersTable(): Promise<void> {
     .then(() => undefined)
     .catch((error: unknown) => {
       tableReady = null;
+      throw error;
+    }));
+  return ready;
+}
+
+/** Idempotent schema setup for account-saved MCP presets. */
+export function ensureAccountMcpPresetsTable(): Promise<void> {
+  const ready = (accountMcpTableReady ??= getPool()
+    .query(CREATE_ACCOUNT_MCP_PRESETS_TABLE)
+    .then(() => undefined)
+    .catch((error: unknown) => {
+      accountMcpTableReady = null;
       throw error;
     }));
   return ready;

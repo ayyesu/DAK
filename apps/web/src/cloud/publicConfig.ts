@@ -17,6 +17,12 @@ export interface CloudPublicConfig {
   readonly clerkPublishableKey: string | null;
   readonly clerkJwtTemplate: string | null;
   readonly relayUrl: string | null;
+  /**
+   * Base URL of the hosted account API (saved MCP presets). Set only by
+   * deployments that run one, e.g. https://dak-code.vercel.app. Local dev may
+   * use an http loopback URL.
+   */
+  readonly accountApiUrl: string | null;
   readonly relayTracing: {
     readonly tracesUrl: string | null;
     readonly tracesDataset: string | null;
@@ -37,6 +43,19 @@ function normalizeSecureUrl(value: string): string | null {
   }
 }
 
+function normalizeAccountApiUrl(value: string | undefined): string | null {
+  const trimmed = value?.trim() ?? "";
+  if (!trimmed) return null;
+  try {
+    const url = new URL(trimmed);
+    const isLoopback = url.hostname === "localhost" || url.hostname === "127.0.0.1";
+    if (url.protocol !== "https:" && !(isLoopback && url.protocol === "http:")) return null;
+    return url.toString().replace(/\/+$/, "");
+  } catch {
+    return null;
+  }
+}
+
 export function resolveCloudPublicConfig(): CloudPublicConfig {
   return {
     clerkPublishableKey: trimNonEmpty(
@@ -45,6 +64,9 @@ export function resolveCloudPublicConfig(): CloudPublicConfig {
     clerkJwtTemplate: trimNonEmpty(import.meta.env.VITE_CLERK_JWT_TEMPLATE as string | undefined),
     relayUrl: normalizeSecureRelayUrl(
       (import.meta.env.VITE_DAK_RELAY_URL as string | undefined) ?? "",
+    ),
+    accountApiUrl: normalizeAccountApiUrl(
+      import.meta.env.VITE_DAK_ACCOUNT_API_URL as string | undefined,
     ),
     relayTracing: {
       tracesUrl: normalizeSecureUrl(
@@ -82,6 +104,11 @@ export function hasCloudPublicConfig(): boolean {
  */
 export function hasClerkIdentityConfig(): boolean {
   return Boolean(resolveCloudPublicConfig().clerkPublishableKey);
+}
+
+/** Hosted account API base URL, when this deployment configures one. */
+export function resolveAccountApiUrl(): string | null {
+  return resolveCloudPublicConfig().accountApiUrl;
 }
 
 export function resolveRelayClerkTokenOptions() {

@@ -4,6 +4,7 @@ import {
   CloudPublicConfigMissingError,
   hasClerkIdentityConfig,
   hasCloudPublicConfig,
+  resolveAccountApiUrl,
   resolveRelayClerkTokenOptions,
 } from "./publicConfig.ts";
 
@@ -46,6 +47,20 @@ describe("hasCloudPublicConfig", () => {
     expect(hasClerkIdentityConfig()).toBe(true);
     // Identity alone must not turn on relay-backed Connect features.
     expect(hasCloudPublicConfig()).toBe(false);
+  });
+
+  it("accepts https and loopback account API URLs only", () => {
+    vi.stubEnv("VITE_DAK_ACCOUNT_API_URL", "https://dak-code.vercel.app/");
+    expect(resolveAccountApiUrl()).toBe("https://dak-code.vercel.app");
+
+    vi.stubEnv("VITE_DAK_ACCOUNT_API_URL", "http://localhost:3000");
+    expect(resolveAccountApiUrl()).toBe("http://localhost:3000");
+
+    vi.stubEnv("VITE_DAK_ACCOUNT_API_URL", "http://dak-code.vercel.app");
+    expect(resolveAccountApiUrl()).toBeNull();
+
+    vi.stubEnv("VITE_DAK_ACCOUNT_API_URL", "");
+    expect(resolveAccountApiUrl()).toBeNull();
   });
 
   it("reports the missing Clerk JWT template as structured configuration", () => {

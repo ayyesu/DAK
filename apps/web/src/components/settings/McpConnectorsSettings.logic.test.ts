@@ -5,9 +5,11 @@ import {
   checkCustomUrl,
   connectFailureMessage,
   connectorDisplayUrl,
+  connectorLogoKey,
   connectorStatusPresentation,
   describeConnectorProviders,
   groupPresets,
+  planAccountMcpApply,
   shouldPollConnectors,
 } from "./McpConnectorsSettings.logic";
 
@@ -91,6 +93,25 @@ describe("presentation helpers", () => {
       "Claude, Codex and Muse",
     );
     expect(describeConnectorProviders({ a: "Claude" })).toBe("Claude");
+  });
+
+  it("maps presets and known vendor hosts to brand logo keys", () => {
+    expect(connectorLogoKey("github", "https://example.test/mcp")).toBe("github");
+    expect(connectorLogoKey(null, "https://api.githubcopilot.com/mcp/")).toBe("github");
+    expect(connectorLogoKey(null, "https://mcp.supabase.com/mcp")).toBe("supabase");
+    expect(connectorLogoKey("context7", "https://mcp.context7.com/mcp")).toBe("context7");
+    expect(connectorLogoKey(null, "https://mcp.example.com/mcp")).toBeNull();
+    expect(connectorLogoKey(null, "not a url")).toBeNull();
+  });
+
+  it("plans an account MCP apply without duplicating connected servers", () => {
+    const presets = [preset("a", "none"), preset("b", "oauth"), preset("c", "none")];
+    const plan = planAccountMcpApply(["a", "b", "c", "gone"], presets, [
+      connector({ presetId: "c" }),
+    ]);
+    expect(plan.toConnect.map((p) => p.presetId)).toEqual(["a"]);
+    expect(plan.awaitingSignIn.map((p) => p.presetId)).toEqual(["b"]);
+    expect(plan.alreadyConnected).toBe(1);
   });
 
   it("polls only while the server reports a health pass in flight", () => {

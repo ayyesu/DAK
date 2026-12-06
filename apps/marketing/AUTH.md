@@ -51,6 +51,14 @@ Builds pick the key up from `DAK_CLERK_PUBLISHABLE_KEY` (root `.env` or the
 release workflow), which `scripts/lib/public-config.ts` propagates to
 `VITE_CLERK_PUBLISHABLE_KEY`. App builds never contain the secret key.
 
+Signed-in users can also save their MCP connector presets to the account
+(`GET`/`PUT /api/account-mcp`, stored in the `account_mcp_presets` table) from
+Settings → MCP connectors, and apply them on any other computer where they
+sign in. Set `DAK_ACCOUNT_API_URL` (e.g. `https://dak-code.vercel.app`) in the
+root `.env` so desktop/web builds can reach that API; without it the account
+MCP section stays hidden. OAuth-gated presets are remembered on the account
+and become connectable once connector sign-in exists.
+
 ## Environment variables
 
 Set these in Vercel (Production and Preview) and in a local

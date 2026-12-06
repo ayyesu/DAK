@@ -125,4 +125,75 @@ export function shouldPollConnectors(data: McpConnectorsListResult | null): bool
   return data?.checking === true;
 }
 
+/**
+ * Brand key for a connector's logo, from its catalog preset id first and its
+ * hostname second, so custom servers on a known vendor's domain still get
+ * the vendor mark. Unknown servers return null and render a letter tile.
+ */
+export function connectorLogoKey(presetId: string | null, url: string): string | null {
+  if (presetId !== null && KNOWN_LOGO_KEYS.has(presetId)) return presetId;
+  let hostname = "";
+  try {
+    hostname = new URL(url).hostname.toLowerCase();
+  } catch {
+    return null;
+  }
+  for (const key of KNOWN_LOGO_KEYS) {
+    if (key === "github" ? hostname.includes("github") : hostname.includes(key)) return key;
+  }
+  return null;
+}
+
+const KNOWN_LOGO_KEYS: ReadonlySet<string> = new Set([
+  "atlassian",
+  "clickhouse",
+  "cloudflare",
+  "context7",
+  "github",
+  "linear",
+  "neon",
+  "sentry",
+  "stripe",
+  "supabase",
+  "vercel",
+]);
+
+export interface AccountMcpApplyPlan {
+  /** Saved presets this environment can connect right now. */
+  readonly toConnect: ReadonlyArray<McpConnectorPreset>;
+  /** Saved presets that still need vendor sign-in before they can connect. */
+  readonly awaitingSignIn: ReadonlyArray<McpConnectorPreset>;
+  /** Saved presets already connected here. */
+  readonly alreadyConnected: number;
+}
+
+/**
+ * What applying an account's saved MCP set would do on this environment:
+ * connect the ones that work today, keep the OAuth-gated ones waiting, and
+ * never duplicate a server that is already here.
+ */
+export function planAccountMcpApply(
+  savedPresetIds: ReadonlyArray<string>,
+  presets: ReadonlyArray<McpConnectorPreset>,
+  connectors: ReadonlyArray<McpConnector>,
+): AccountMcpApplyPlan {
+  const saved = new Set(savedPresetIds);
+  const connectedPresetIds = new Set(connectors.flatMap((c) => (c.presetId ? [c.presetId] : [])));
+  const connectedUrls = new Set(connectors.map((c) => comparableUrl(c.url)));
+  const toConnect: Array<McpConnectorPreset> = [];
+  const awaitingSignIn: Array<McpConnectorPreset> = [];
+  let alreadyConnected = 0;
+  for (const preset of presets) {
+    if (!saved.has(preset.presetId)) continue;
+    if (connectedPresetIds.has(preset.presetId) || connectedUrls.has(comparableUrl(preset.url))) {
+      alreadyConnected += 1;
+    } else if (preset.auth === "none") {
+      toConnect.push(preset);
+    } else {
+      awaitingSignIn.push(preset);
+    }
+  }
+  return { toConnect, awaitingSignIn, alreadyConnected };
+}
+
 export const CONNECTOR_POLL_INTERVAL_MS = 2_000;

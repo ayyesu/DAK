@@ -13,6 +13,7 @@
         ".coderabbit.config.ts",
         ".github/scripts/thread-transfer-report.cjs",
         // Vercel loads these functions by filename.
+        "api/account-mcp.ts!",
         "api/me.ts!",
         "api/webhooks/clerk.ts!",
       ],

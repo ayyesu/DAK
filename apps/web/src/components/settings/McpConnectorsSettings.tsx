@@ -1,6 +1,15 @@
-import { AuthSettingsWriteScope, type EnvironmentId, type McpConnector } from "@dak/contracts";
+import { useAuth } from "@clerk/react";
+import {
+  AuthSettingsWriteScope,
+  type EnvironmentId,
+  type McpConnector,
+  type McpConnectorPreset,
+} from "@dak/contracts";
 import { squashAtomCommandFailure } from "@dak/client-runtime/state/runtime";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+
+import { hasClerkIdentityConfig, resolveAccountApiUrl } from "~/cloud/publicConfig";
+import { useDakConnectAuthPrompt } from "../clerk/useDakConnectAuthPrompt";
 
 import { requestConfirmDialog } from "~/confirmDialog";
 import { useEnvironmentQuery } from "~/state/query";
@@ -19,8 +28,10 @@ import {
   connectorStatusPresentation,
   describeConnectorProviders,
   groupPresets,
+  planAccountMcpApply,
   shouldPollConnectors,
 } from "./McpConnectorsSettings.logic";
+import { McpConnectorLogo } from "./McpConnectorLogo";
 import { useSettingsScope } from "./SettingsScopeContext";
 import { SettingsRow, SettingsSection } from "./settingsLayout";
 
@@ -168,6 +179,8 @@ function McpConnectorsControls({ environmentId }: { environmentId: EnvironmentId
       </p>
     ) : null;
 
+  const accountApiUrl = resolveAccountApiUrl();
+
   return (
     <>
       <SettingsRow
@@ -182,6 +195,19 @@ function McpConnectorsControls({ environmentId }: { environmentId: EnvironmentId
         }
       />
 
+      {hasClerkIdentityConfig() && accountApiUrl !== null ? (
+        <AccountMcpControls
+          accountApiUrl={accountApiUrl}
+          connectors={connectors}
+          presets={data.presets}
+          disabled={disabled}
+          atLimit={atLimit}
+          onApplyPreset={(preset) =>
+            runConnect(`preset:${preset.presetId}`, { presetId: preset.presetId }, preset.name)
+          }
+        />
+      ) : null}
+
       {connectors.length === 0 ? (
         <SettingsRow
           title="No servers connected yet"
@@ -193,7 +219,16 @@ function McpConnectorsControls({ environmentId }: { environmentId: EnvironmentId
           return (
             <SettingsRow
               key={connector.connectorId}
-              title={connector.name}
+              title={
+                <span className="inline-flex items-center gap-2.5">
+                  <McpConnectorLogo
+                    presetId={connector.presetId}
+                    url={connector.url}
+                    name={connector.name}
+                  />
+                  <span>{connector.name}</span>
+                </span>
+              }
               description={
                 <>
                   <span className="font-mono">{connectorDisplayUrl(connector.url)}</span>
@@ -243,7 +278,12 @@ function McpConnectorsControls({ environmentId }: { environmentId: EnvironmentId
       {groups.available.map((preset) => (
         <SettingsRow
           key={preset.presetId}
-          title={preset.name}
+          title={
+            <span className="inline-flex items-center gap-2.5">
+              <McpConnectorLogo presetId={preset.presetId} url={preset.url} name={preset.name} />
+              <span>{preset.name}</span>
+            </span>
+          }
           description={<span className="font-mono">{connectorDisplayUrl(preset.url)}</span>}
           control={
             <Button
@@ -328,7 +368,17 @@ function McpConnectorsControls({ environmentId }: { environmentId: EnvironmentId
             <ul className="mt-3 flex flex-wrap gap-1.5">
               {groups.needsSignIn.map((preset) => (
                 <li key={preset.presetId}>
-                  <Badge variant="outline">{preset.name}</Badge>
+                  <Badge variant="outline">
+                    <span className="inline-flex items-center gap-1.5">
+                      <McpConnectorLogo
+                        presetId={preset.presetId}
+                        url={preset.url}
+                        name={preset.name}
+                        size="sm"
+                      />
+                      {preset.name}
+                    </span>
+                  </Badge>
                 </li>
               ))}
             </ul>
@@ -336,5 +386,193 @@ function McpConnectorsControls({ environmentId }: { environmentId: EnvironmentId
         </SettingsRow>
       )}
     </>
+  );
+}
+
+/**
+ * Account-level MCP setup: the signed-in user's saved preset set, synced
+ * through the hosted account API. Saving here and applying on another
+ * computer is what makes one setup follow the account; the connectors
+ * themselves still run through each environment, so agents on that computer
+ * receive them in new sessions.
+ */
+function AccountMcpControls({
+  accountApiUrl,
+  connectors,
+  presets,
+  disabled,
+  atLimit,
+  onApplyPreset,
+}: {
+  readonly accountApiUrl: string;
+  readonly connectors: ReadonlyArray<McpConnector>;
+  readonly presets: ReadonlyArray<McpConnectorPreset>;
+  readonly disabled: boolean;
+  readonly atLimit: boolean;
+  readonly onApplyPreset: (preset: McpConnectorPreset) => Promise<boolean>;
+}) {
+  const { getToken, isLoaded, isSignedIn } = useAuth({ treatPendingAsSignedOut: false });
+  const { openAuthPrompt } = useDakConnectAuthPrompt();
+  const [savedIds, setSavedIds] = useState<ReadonlyArray<string> | null>(null);
+  const [busy, setBusy] = useState<"save" | "apply" | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const loadAttemptedRef = useRef(false);
+
+  const accountRequest = useCallback(
+    async (init?: RequestInit): Promise<{ presetIds?: unknown }> => {
+      const token = await getToken();
+      if (!token) throw new Error("Your sign-in expired. Sign in again.");
+      const response = await fetch(`${accountApiUrl}/api/account-mcp`, {
+        ...init,
+        headers: {
+          Authorization: `Bearer ${token}`,
+          "Content-Type": "application/json",
+        },
+      });
+      if (!response.ok) {
+        throw new Error(
+          response.status === 401
+            ? "Your sign-in expired. Sign in again."
+            : "Account MCPs could not be reached. Try again.",
+        );
+      }
+      return (await response.json()) as { presetIds?: unknown };
+    },
+    [accountApiUrl, getToken],
+  );
+
+  useEffect(() => {
+    if (!isSignedIn || loadAttemptedRef.current) return;
+    loadAttemptedRef.current = true;
+    void (async () => {
+      try {
+        const body = await accountRequest();
+        setSavedIds(
+          Array.isArray(body.presetIds)
+            ? body.presetIds.filter((id): id is string => typeof id === "string")
+            : [],
+        );
+      } catch (error) {
+        setNotice(error instanceof Error ? error.message : "Account MCPs could not be loaded.");
+      }
+    })();
+  }, [accountRequest, isSignedIn]);
+
+  if (!isLoaded) return null;
+
+  if (!isSignedIn) {
+    return (
+      <SettingsRow
+        title="MCPs on every computer"
+        description="Sign in to save this computer's MCP servers to your account and apply them on your other computers with one click."
+        control={
+          <Button size="xs" variant="outline" onClick={openAuthPrompt}>
+            Sign in
+          </Button>
+        }
+      />
+    );
+  }
+
+  const connectedPresetIds = connectors.flatMap((c) => (c.presetId ? [c.presetId] : []));
+  const savedNames =
+    savedIds === null
+      ? null
+      : savedIds
+          .map((id) => presets.find((preset) => preset.presetId === id)?.name ?? id)
+          .join(", ");
+
+  const handleSave = async () => {
+    setBusy("save");
+    setNotice(null);
+    try {
+      const body = await accountRequest({
+        method: "PUT",
+        body: JSON.stringify({ presetIds: connectedPresetIds }),
+      });
+      const saved = Array.isArray(body.presetIds)
+        ? body.presetIds.filter((id): id is string => typeof id === "string")
+        : connectedPresetIds;
+      setSavedIds(saved);
+      toastManager.add({
+        type: "success",
+        title: `Saved ${saved.length} MCP ${saved.length === 1 ? "server" : "servers"} to your account`,
+      });
+    } catch (error) {
+      setNotice(error instanceof Error ? error.message : "Could not save to your account.");
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const handleApply = async () => {
+    if (savedIds === null) return;
+    setBusy("apply");
+    setNotice(null);
+    try {
+      const plan = planAccountMcpApply(savedIds, presets, connectors);
+      let connected = 0;
+      for (const preset of plan.toConnect) {
+        if (await onApplyPreset(preset)) connected += 1;
+      }
+      const parts: Array<string> = [];
+      if (connected > 0) parts.push(`Connected ${connected}`);
+      if (plan.alreadyConnected > 0) {
+        parts.push(`${plan.alreadyConnected} already here`);
+      }
+      if (plan.awaitingSignIn.length > 0) {
+        parts.push(
+          `${plan.awaitingSignIn.length} waiting for vendor sign-in (${plan.awaitingSignIn
+            .map((preset) => preset.name)
+            .join(", ")})`,
+        );
+      }
+      setNotice(
+        parts.length > 0
+          ? parts.join(" · ")
+          : "No saved MCPs on your account yet. Connect a server here, then Save to account.",
+      );
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  return (
+    <SettingsRow
+      title="MCPs on every computer"
+      description={
+        savedIds === null
+          ? "Loading your account MCPs…"
+          : savedIds.length === 0
+            ? "No MCPs saved to your account yet. Connect a server below, then save it here so your other computers get it too."
+            : `Saved to your account: ${savedNames}. Apply them here, or on any other computer where you sign in.`
+      }
+      control={
+        <div className="flex items-center gap-2">
+          <Button
+            size="xs"
+            variant="outline"
+            disabled={disabled || busy !== null || connectedPresetIds.length === 0}
+            onClick={() => void handleSave()}
+          >
+            {busy === "save" ? "Saving…" : "Save connected to account"}
+          </Button>
+          <Button
+            size="xs"
+            variant="outline"
+            disabled={disabled || atLimit || busy !== null || (savedIds?.length ?? 0) === 0}
+            onClick={() => void handleApply()}
+          >
+            {busy === "apply" ? "Applying…" : "Apply to this computer"}
+          </Button>
+        </div>
+      }
+    >
+      {notice === null ? null : (
+        <p role="status" className="mt-1.5 text-xs text-muted-foreground">
+          {notice}
+        </p>
+      )}
+    </SettingsRow>
   );
 }
