@@ -1,0 +1,92 @@
+# Website and app authentication
+
+Clerk-backed accounts for dak-code.vercel.app and the DAK desktop/web app.
+The account is optional everywhere: the homepage states that downloading DAK
+never needs one, nothing on the marketing pages is gated behind sign-in, and
+local app work is never gated either. Signing in unlocks `/dashboard`, an
+account menu in the nav, and the in-app account surfaces described below.
+
+## How it fits together
+
+- `src/lib/auth.ts` lazily loads ClerkJS (immediately on auth pages, on idle
+  for browsers that have signed in before, otherwise on first auth intent)
+  and drives every auth surface from data attributes: `[data-clerk-sign-in]`,
+  `[data-clerk-sign-up]`, `[data-clerk-profile]`, `[data-clerk-sign-out]`, and
+  the `[data-auth-signed-in]` / `[data-auth-signed-out]` visibility contract.
+  It also handles the `[data-auth-mode]` pages (`/sign-in`, `/sign-up`, which
+  auto-open the modal and honor `?redirect_url=`) and the `[data-auth-guard]`
+  dashboard.
+- ClerkJS and its UI bundle are code-split out of the initial page bundle;
+  anonymous marketing visitors do not pay for them up front.
+- `api/me.ts` (repo-root Vercel function) verifies the session token with
+  `CLERK_SECRET_KEY` and lazily syncs the user into Neon.
+- `api/webhooks/clerk.ts` mirrors `user.created` / `user.updated` /
+  `user.deleted` events into the `users` table after Svix signature
+  verification. Both paths write the same row shape (`api/_lib/users.ts`).
+- The `users` table is created by `vp run auth:db:setup` or automatically on
+  the first write from either function.
+
+## Desktop and web app
+
+The same Clerk application provides the optional account in `apps/web`
+(the desktop app wraps it):
+
+- The first-run wizard shows a skippable **Account** step only when a Clerk
+  publishable key is configured (`hasClerkIdentityConfig`). Skipping changes
+  nothing locally, and sign-in stays available later in Settings.
+- The Settings sidebar footer shows **Sign in** (or the account avatar when
+  signed in). With a full DAK Connect config (JWT template plus relay URL)
+  the label becomes "Sign in to DAK Connect" and relay environments activate
+  for the signed-in account.
+- Identity-only mode (publishable key without template/relay) is safe: the
+  managed relay auth provider does not request relay tokens there, so
+  sign-in works with no relay deployed.
+- Cross-device continuity is identity plus connection, honestly scoped: the
+  account does not copy projects or threads between machines. Sign in with
+  the same account on another device, then connect or pair this computer
+  (`npx dak pair`, or DAK Connect where deployed) and the threads on this
+  machine are there to continue.
+
+Builds pick the key up from `DAK_CLERK_PUBLISHABLE_KEY` (root `.env` or the
+release workflow), which `scripts/lib/public-config.ts` propagates to
+`VITE_CLERK_PUBLISHABLE_KEY`. App builds never contain the secret key.
+
+## Environment variables
+
+Set these in Vercel (Production and Preview) and in a local
+`apps/marketing/.env.local` for development. See `.env.example`.
+
+| Variable                       | Where it comes from                                                                                                             |
+| ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------- |
+| `CLERK_PUBLISHABLE_KEY`        | Clerk Dashboard, API keys. No public prefix; `PUBLIC_`, `NEXT_PUBLIC_`, and `VITE_` names are still accepted for compatibility. |
+| `CLERK_SECRET_KEY`             | Clerk Dashboard, API keys. Server only, never prefixed.                                                                         |
+| `CLERK_WEBHOOK_SIGNING_SECRET` | Clerk Dashboard, Webhooks, after creating the endpoint below.                                                                   |
+| `DATABASE_URL`                 | Neon connection string (pooled).                                                                                                |
+
+The publishable key is public by design: Clerk's browser SDK needs it, so it
+reaches the browser whatever the variable is called. The secret key, webhook
+secret, and database URL are read only by the server-side `/api` functions and
+never enter the browser bundle.
+
+## Clerk Dashboard checklist
+
+1. Add `https://dak-code.vercel.app` (and `http://localhost:4173` for local
+   dev) as an allowed origin, and set the sign-in and sign-up URLs to
+   `https://dak-code.vercel.app/sign-in` and `/sign-up`.
+2. Create a webhook endpoint pointing at
+   `https://dak-code.vercel.app/api/webhooks/clerk` with events
+   `user.created`, `user.updated`, and `user.deleted`. Copy its signing
+   secret into Vercel as `CLERK_WEBHOOK_SIGNING_SECRET`.
+3. Run `vp run auth:db:setup` once with `DATABASE_URL` set to confirm the
+   `users` table exists.
+
+## Notes
+
+- The Vercel install command installs the root package too, because the
+  `/api` functions live at the repo root and import its dependencies
+  (`@clerk/backend`, `pg`, `svix`).
+- If `CLERK_WEBHOOK_SIGNING_SECRET` is unset the webhook fails closed with a
+  500; `/api/me` still syncs on sign-in, so accounts keep working in the
+  meantime.
+- Rotate `CLERK_SECRET_KEY` and the database password immediately if either
+  was ever pasted into chat, tickets, or commits.

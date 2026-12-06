@@ -1,19 +1,19 @@
 import { UserButton, useAuth } from "@clerk/react";
 import { LogInIcon } from "lucide-react";
 
-import { hasCloudPublicConfig } from "../../cloud/publicConfig";
+import { hasClerkIdentityConfig, hasCloudPublicConfig } from "../../cloud/publicConfig";
 import { SidebarMenu, SidebarMenuButton, SidebarMenuItem } from "../ui/sidebar";
 import { DAK_CONNECT_ACCOUNT_PAGES } from "./DakConnectAccountPages";
 import { useDakConnectAuthPrompt } from "./useDakConnectAuthPrompt";
 
 export function DakConnectSidebarSignIn() {
-  if (!hasCloudPublicConfig()) return null;
+  if (!hasClerkIdentityConfig()) return null;
 
   return <ConfiguredDakConnectSidebarSignIn />;
 }
 
 export function DakConnectSidebarAvatar() {
-  if (!hasCloudPublicConfig()) return null;
+  if (!hasClerkIdentityConfig()) return null;
 
   return <ConfiguredDakConnectSidebarAvatar />;
 }
@@ -58,7 +58,7 @@ function ConfiguredDakConnectSidebarSignIn() {
         <SidebarMenuItem>
           <SidebarMenuButton onClick={openAuthPrompt}>
             <LogInIcon />
-            <span>Sign in to DAK Connect</span>
+            <span>{hasCloudPublicConfig() ? "Sign in to DAK Connect" : "Sign in"}</span>
           </SidebarMenuButton>
         </SidebarMenuItem>
       </SidebarMenu>

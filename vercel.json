@@ -3,7 +3,7 @@
   "git": {
     "deploymentEnabled": true
   },
-  "installCommand": "npm install -g vite-plus && vp install --filter '@dak/marketing...'",
+  "installCommand": "npm install -g vite-plus && vp install --filter @dak/monorepo --filter '@dak/marketing...'",
   "buildCommand": "vp run --filter @dak/marketing build",
   "outputDirectory": "apps/marketing/dist",
   "headers": [

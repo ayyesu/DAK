@@ -11,6 +11,7 @@
     "typecheck": "astro check"
   },
   "dependencies": {
+    "@clerk/clerk-js": "catalog:",
     "@dak/shared": "workspace:*",
     "astro": "^7.3.5",
     "sharp": "0.35.4"

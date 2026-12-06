@@ -74,6 +74,16 @@ export function hasCloudPublicConfig(): boolean {
   return Boolean(config.clerkPublishableKey && config.clerkJwtTemplate && config.relayUrl);
 }
 
+/**
+ * Identity-only sign-in needs just the publishable key. Builds configured
+ * with a key but no JWT template/relay (self-hosted or fork deployments)
+ * still offer the optional account; relay-backed DAK Connect features stay
+ * gated on the full cloud config above.
+ */
+export function hasClerkIdentityConfig(): boolean {
+  return Boolean(resolveCloudPublicConfig().clerkPublishableKey);
+}
+
 export function resolveRelayClerkTokenOptions() {
   const { clerkJwtTemplate } = resolveCloudPublicConfig();
   if (!clerkJwtTemplate) {

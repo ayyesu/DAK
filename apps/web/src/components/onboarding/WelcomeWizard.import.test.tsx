@@ -53,7 +53,10 @@ vi.mock("../../hooks/useLocalStorage", () => ({ useLocalStorage: () => [false, (
 vi.mock("../../hooks/useCopyToClipboard", () => ({
   useCopyToClipboard: () => ({ copyToClipboard: vi.fn(), copied: false }),
 }));
-vi.mock("../../cloud/publicConfig", () => ({ hasCloudPublicConfig: () => false }));
+vi.mock("../../cloud/publicConfig", () => ({
+  hasCloudPublicConfig: () => false,
+  hasClerkIdentityConfig: () => false,
+}));
 vi.mock("../clerk/useDakConnectAuthPrompt", () => ({ useDakConnectAuthPrompt: vi.fn() }));
 vi.mock("../../onboarding/firstRun", () => ({
   useCompleteOnboarding: () => state.completeOnboarding,

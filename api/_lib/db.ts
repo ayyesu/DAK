@@ -1,0 +1,48 @@
+import pg from "pg";
+
+/**
+ * Shared Postgres pool for the Vercel functions under /api.
+ * One pool per function instance; `max: 1` keeps serverless instances from
+ * opening a connection fan-out against Neon.
+ */
+let pool: pg.Pool | null = null;
+let tableReady: Promise<void> | null = null;
+
+export const CREATE_USERS_TABLE = `
+  CREATE TABLE IF NOT EXISTS users (
+    clerk_id TEXT PRIMARY KEY,
+    email TEXT NOT NULL DEFAULT '',
+    first_name TEXT NOT NULL DEFAULT '',
+    last_name TEXT NOT NULL DEFAULT '',
+    image_url TEXT NOT NULL DEFAULT '',
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+  )
+`;
+
+export function getPool(): pg.Pool {
+  const connectionString = process.env.DATABASE_URL;
+  if (!connectionString) {
+    throw new Error("DATABASE_URL is not configured");
+  }
+  pool ??= new pg.Pool({
+    connectionString,
+    max: 1,
+    // Neon connection strings carry sslmode=require. Passing an ssl object
+    // makes pg honor it with certificate verification on every driver version.
+    ssl: connectionString.includes("sslmode=disable") ? false : { rejectUnauthorized: true },
+  });
+  return pool;
+}
+
+/** Idempotent schema setup, cached per instance after the first call. */
+export function ensureUsersTable(): Promise<void> {
+  const ready = (tableReady ??= getPool()
+    .query(CREATE_USERS_TABLE)
+    .then(() => undefined)
+    .catch((error: unknown) => {
+      tableReady = null;
+      throw error;
+    }));
+  return ready;
+}

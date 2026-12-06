@@ -11,6 +11,7 @@
     "dev:marketing": "vp run --filter @dak/marketing dev",
     "dev:desktop": "node scripts/dev-runner.ts dev:desktop",
     "migrate-dev-db": "node apps/server/scripts/migrate-dev-db.ts",
+    "auth:db:setup": "node scripts/auth-db-setup.mjs",
     "start": "vp run --filter dak start",
     "start:desktop": "vp run --filter @dak/desktop start",
     "start:marketing": "vp run --filter @dak/marketing preview",
@@ -51,11 +52,17 @@
     "clean": "rm -rf node_modules apps/*/node_modules packages/*/node_modules apps/*/dist apps/*/dist-electron packages/*/dist .vite-plus apps/*/.vite-plus packages/*/.vite-plus",
     "sync:repos": "node scripts/sync-reference-repos.ts"
   },
+  "dependencies": {
+    "@clerk/backend": "catalog:",
+    "pg": "catalog:",
+    "svix": "catalog:"
+  },
   "devDependencies": {
     "@coderabbitai/config": "1.1.0",
     "@effect/tsgo": "catalog:",
     "@shadcn/lint": "0.1.5",
     "@types/node": "catalog:",
+    "@types/pg": "catalog:",
     "knip": "6.34.0",
     "typescript": "catalog:",
     "vite-plus": "catalog:"

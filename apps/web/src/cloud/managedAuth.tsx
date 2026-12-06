@@ -12,7 +12,7 @@ import { environmentCatalog } from "../connection/catalog";
 import { runtime } from "../lib/runtime";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { useAtomCommand } from "../state/use-atom-command";
-import { resolveRelayClerkTokenOptions } from "./publicConfig";
+import { hasCloudPublicConfig, resolveRelayClerkTokenOptions } from "./publicConfig";
 
 export function deactivateManagedRelayAuthentication(): void {
   setManagedRelaySession(appAtomRegistry, null);
@@ -40,6 +40,12 @@ export function ManagedRelayAuthProvider({ children }: { readonly children: Reac
   const accountTransitionRef = useRef<Promise<void> | null>(null);
 
   useEffect(() => {
+    // Identity-only builds (publishable key without JWT template/relay) have
+    // a Clerk session but no relay to activate. Never request relay tokens
+    // there; the account is used for sign-in identity only.
+    if (!hasCloudPublicConfig()) {
+      return;
+    }
     if (!isLoaded) {
       return;
     }

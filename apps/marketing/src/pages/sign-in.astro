@@ -1,0 +1,16 @@
+---
+import AuthGatePage from "../components/AuthGatePage.astro";
+import Layout from "../layouts/Layout.astro";
+---
+
+<Layout
+  title="Sign in · DAK"
+  description="Sign in to your DAK account."
+  robots="noindex, nofollow"
+>
+  <AuthGatePage
+    mode="sign-in"
+    heading="Welcome back"
+    lede="Sign in to open your DAK dashboard. Your agents, projects, and code stay on your own machine."
+  />
+</Layout>

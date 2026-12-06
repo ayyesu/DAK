@@ -3,6 +3,7 @@ import { getImage } from "astro:assets";
 import socialCard from "../assets/social-card.webp";
 import dakPortrait from "../assets/dak-portrait.png";
 import bricolageLatinUrl from "../assets/fonts/bricolage-grotesque-latin.woff2?url";
+import AuthControls from "../components/AuthControls.astro";
 import { CONTRIBUTING_URL, GITHUB_ISSUES_URL, GITHUB_REPOSITORY_URL } from "../lib/site";
 import { RELEASES_URL } from "../lib/releases";
 import "../styles/fonts.css";
@@ -11,13 +12,30 @@ interface Props {
   title?: string;
   description?: string;
   pageClass?: string;
+  robots?: string;
 }
 
 const {
   title = "DAK",
   description = "DAK. One window for every coding agent, with a visual canvas.",
   pageClass,
+  robots,
 } = Astro.props;
+
+// Canonical name carries no public prefix. The value is read at build time
+// here and stamped into the page, because Clerk's browser SDK needs the
+// publishable key to initialize (it is public by design). The secret key is
+// never read here: it belongs to the server-side /api functions only.
+// Prefixed names stay accepted so existing deployments keep building.
+const clerkPublishableKey =
+  process.env.CLERK_PUBLISHABLE_KEY ||
+  process.env.PUBLIC_CLERK_PUBLISHABLE_KEY ||
+  process.env.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY ||
+  process.env.VITE_CLERK_PUBLISHABLE_KEY ||
+  import.meta.env.PUBLIC_CLERK_PUBLISHABLE_KEY ||
+  import.meta.env.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY ||
+  import.meta.env.VITE_CLERK_PUBLISHABLE_KEY ||
+  "";
 
 // Social preview card, shared by og:image and twitter:image. Link unfurlers
 // (Instagram, iMessage, X, Slack) want a 1200x630 jpg or png at an absolute URL.
@@ -44,11 +62,12 @@ const assetPrefix = "../".repeat(Astro.url.pathname.split("/").filter(Boolean).l
 const relativeAsset = (src: string) => `${assetPrefix}${src.replace(/^\//, "")}`;
 ---
 
-<html lang="en">
+<html lang="en" data-clerk-publishable-key={clerkPublishableKey || undefined}>
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="description" content={description} />
+    {robots && <meta name="robots" content={robots} />}
     <link rel="canonical" href={canonicalUrl} />
     <meta property="og:type" content="website" />
     <meta property="og:site_name" content="DAK" />
@@ -107,6 +126,7 @@ const relativeAsset = (src: string) => `${assetPrefix}${src.replace(/^\//, "")}`
               <span class="nav-search-label">Search</span>
               <kbd>⌘K</kbd>
             </button>
+            <AuthControls />
             <a class="btn btn-primary nav-cta" href="/download">Get started</a>
           </div>
         </div>
@@ -127,6 +147,8 @@ const relativeAsset = (src: string) => `${assetPrefix}${src.replace(/^\//, "")}`
             <li><a href="/#install" data-search="install download setup get started">Install</a></li>
             <li><a href="/#open-source" data-search="open source mit license github contribute">Open source</a></li>
             <li><a href="/download" data-search="download mac windows linux">Download</a></li>
+            <li><a href="/dashboard" data-search="dashboard account profile">Dashboard</a></li>
+            <li><a href="/sign-in" data-search="sign in login account">Sign in</a></li>
             <li><a href={RELEASES_URL} target="_blank" rel="noreferrer" data-search="changelog releases updates">Changelog</a></li>
             <li><a href="https://github.com/ayyesu/DAK" target="_blank" rel="noreferrer" data-search="github repository source code">GitHub repository</a></li>
           </ul>
@@ -230,6 +252,12 @@ const relativeAsset = (src: string) => `${assetPrefix}${src.replace(/^\//, "")}`
         }
         if (event.key === "Escape" && overlay !== null && !overlay.hidden) setSearchOpen(false);
       });
+    </script>
+
+    <script>
+      import { initAuth } from "../lib/auth";
+
+      initAuth();
     </script>
   </body>
 </html>
@@ -442,7 +470,6 @@ const relativeAsset = (src: string) => `${assetPrefix}${src.replace(/^\//, "")}`
   }
 
   /* Shared navbar pieces (also used by the homepage navbar). */
-
   .nav-center {
     position: absolute;
     left: 50%;
@@ -494,6 +521,111 @@ const relativeAsset = (src: string) => `${assetPrefix}${src.replace(/^\//, "")}`
     border-radius: 999px;
     padding: 8px 15px;
     font-size: 13px;
+  }
+
+  /* Account controls (components/AuthControls.astro), shared by both navs.
+     The slot keeps a fixed height so resolving the session never shifts the
+     nav: skeleton first, then sign-in or the user chip. */
+  .auth-controls {
+    display: inline-flex;
+    align-items: center;
+    min-height: 34px;
+  }
+
+  .auth-controls [hidden],
+  [data-auth-signed-in][hidden],
+  [data-auth-signed-out][hidden],
+  [data-auth-loading][hidden] {
+    display: none !important;
+  }
+
+  .auth-skeleton {
+    width: 128px;
+    height: 34px;
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    background: rgb(255 255 255 / 4%);
+  }
+
+  .auth-signin {
+    display: inline-flex;
+    align-items: center;
+    height: 34px;
+    padding: 0 14px;
+    border: 1px solid var(--border-strong);
+    border-radius: 999px;
+    color: var(--fg-muted);
+    font-size: 13px;
+    transition: border-color 0.18s ease, color 0.18s ease;
+  }
+
+  .auth-signin:hover {
+    border-color: var(--fg);
+    color: var(--fg);
+  }
+
+  .auth-userwrap {
+    display: inline-flex;
+    align-items: center;
+    gap: 10px;
+  }
+
+  .auth-dashboard-link {
+    color: var(--fg-muted);
+    font-size: 13px;
+    transition: color 0.18s ease;
+  }
+
+  .auth-dashboard-link:hover { color: var(--fg); }
+
+  .auth-user-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    height: 34px;
+    padding: 0 10px 0 6px;
+    border: 1px solid var(--border-strong);
+    border-radius: 999px;
+    background: rgb(255 255 255 / 4%);
+    color: var(--fg);
+    font: inherit;
+    font-size: 13px;
+    cursor: pointer;
+    transition: border-color 0.18s ease, background 0.18s ease;
+  }
+
+  .auth-user-chip:hover {
+    border-color: var(--fg);
+    background: rgb(255 255 255 / 8%);
+  }
+
+  .auth-avatar {
+    border-radius: 50%;
+    object-fit: cover;
+  }
+
+  .auth-initials {
+    display: grid;
+    place-items: center;
+    width: 22px;
+    height: 22px;
+    border-radius: 50%;
+    background: var(--accent);
+    color: #050505;
+    font-size: 10px;
+    font-weight: 700;
+  }
+
+  .auth-user-name {
+    max-width: 120px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  @media (max-width: 720px) {
+    .auth-dashboard-link,
+    .auth-user-name { display: none; }
   }
 
   .search-overlay {

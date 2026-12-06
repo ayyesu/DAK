@@ -20,7 +20,7 @@ const sections = [
   title="Privacy Policy · DAK"
   description="How DAK handles information: what stays on your machine, what telemetry leaves it, and your choices."
   heading="DAK Privacy Policy"
-  lede="DAK is open-source software that runs on your machine. This policy describes what DAK software processes locally, the limited product telemetry it sends by default, and what happens when you visit dak.codes."
+  lede="DAK is open-source software that runs on your machine. This policy describes what DAK software processes locally, the limited product telemetry it sends by default, and what happens when you visit dak-code.vercel.app."
   effectiveDate="2026-12-05"
   lastUpdated="2026-12-05"
   sections={sections}
@@ -32,15 +32,20 @@ const sections = [
       DAK is open-source software (MIT License) that runs locally: a desktop app and a local
       server (<code>npx dak</code>) that serves the web client and drives the coding-agent tools
       you configure. This policy covers the DAK software, the marketing website at{" "}
-      <a href="https://dak.codes">https://dak.codes</a>, the source repository at{" "}
+      <a href="https://dak-code.vercel.app">https://dak-code.vercel.app</a>, the source repository
+      at{" "}
       <a href="https://github.com/ayyesu/DAK">github.com/ayyesu/DAK</a>, and the public releases
       at <a href="https://github.com/ayyesu/dak-releases">github.com/ayyesu/dak-releases</a>.
     </p>
     <p>
-      Current releases built from this repository do not include a DAK account system or a hosted
-      relay service. You do not create a DAK account to use the software, and clients pair directly
-      with your environment using a pairing token. The repository contains code for an optional
-      relay that an operator can self-host, but public releases are built without it.
+      DAK software does not require a DAK account. Builds configured with one offer optional
+      sign-in, handled by Clerk, on the website and in the desktop and web apps; you may skip it
+      and use the local software exactly as before. Signing in does not upload your projects,
+      threads, or code to an account database: your work stays on your own environment machine,
+      and other devices reach it by connecting to that environment, using a pairing link or, where
+      an operator has deployed it, the optional DAK Connect relay. The repository contains code
+      for that relay, but public releases are built without a hosted relay unless an operator
+      configures one.
     </p>
     <p>
       This policy does not govern the coding agents and AI providers you choose to connect. When
@@ -66,6 +71,24 @@ const sections = [
       The maintainers of this repository do not receive this local data. It leaves your machine
       only when a feature you use sends it somewhere: for example, prompts and files go to the
       coding-agent tools you configured, and the product telemetry described below goes to PostHog.
+    </p>
+
+    <h3>Optional DAK account</h3>
+    <p>
+      If you choose to create an account or sign in, Clerk processes the information needed to
+      authenticate you: your email address and name, profile image, sign-in method (password,
+      passkey, or social login, handled by Clerk and never stored by DAK), and session and device
+      information. See <a href="https://clerk.com/privacy">Clerk's Privacy Policy</a> for how Clerk
+      processes that information as our processor.
+    </p>
+    <p>
+      When you sign in on the website, the site syncs a minimal profile to our Neon Postgres
+      database so the dashboard can recognize your account: your Clerk user ID, email address,
+      first and last name, and profile image URL. Session tokens are verified server-side to
+      perform this sync and are not stored in the database. When your Clerk user is deleted, the
+      synced row is removed. Signing in on desktop or web uses the same Clerk application where
+      configured; your account sign-in alone does not copy projects, threads, or code between
+      machines.
     </p>
 
     <h3>Product usage telemetry</h3>
@@ -99,10 +122,12 @@ const sections = [
 
     <h3>The marketing website</h3>
     <p>
-      dak.codes is a static website hosted on Vercel. Like any web host, Vercel receives standard
+      The website is a static site hosted on Vercel. Like any web host, Vercel receives standard
       request data for each visit, such as your IP address, browser user agent, the page requested,
-      and timestamps. The site's own code sets no cookies and loads no analytics or advertising
-      trackers.
+      and timestamps. The site's own pages set no cookies and load no analytics or advertising
+      trackers. If you use account sign-in, Clerk's script loads and sets the cookies and local
+      storage needed to keep you signed in; anonymous visitors who never interact with sign-in do
+      not load it.
     </p>
 
     <h3>Information you send us</h3>
@@ -120,7 +145,8 @@ const sections = [
       <li>To run the local software and carry out the requests you make in it;</li>
       <li>To send your prompts and files to the coding-agent tools you configured;</li>
       <li>To understand, through the telemetry above, which providers and versions are used and where reliability problems occur;</li>
-      <li>To operate and secure dak.codes;</li>
+      <li>To operate and secure the website;</li>
+      <li>To operate optional accounts and dashboards, including syncing the minimal profile described above;</li>
       <li>To respond to support requests and public reports you send us; and</li>
       <li>To comply with applicable law.</li>
     </ul>
@@ -147,8 +173,18 @@ const sections = [
         <a href="https://posthog.com/privacy">PostHog's privacy policy</a>.
       </li>
       <li>
-        <strong>Vercel.</strong> Hosts dak.codes and receives standard web request data. You can
+        <strong>Vercel.</strong> Hosts the website and receives standard web request data. You can
         view <a href="https://vercel.com/legal/privacy-notice">Vercel's privacy notice</a>.
+      </li>
+      <li>
+        <strong>Clerk.</strong> Processes account sign-in information (email, name, profile image,
+        and sign-in credentials) when you choose to create an account or sign in. You can view{" "}
+        <a href="https://clerk.com/privacy">Clerk's Privacy Policy</a>.
+      </li>
+      <li>
+        <strong>Neon.</strong> Stores the minimal synced account profile described above in a
+        Postgres database. You can view{" "}
+        <a href="https://neon.tech/privacy-policy">Neon's Privacy Policy</a>.
       </li>
       <li>
         <strong>GitHub.</strong> Hosts the public repository and release downloads. If you browse
@@ -168,6 +204,16 @@ const sections = [
     <p class="section-number">05</p>
     <h2>Your Choices</h2>
 
+    <h3>Skip, sign out of, or delete your account</h3>
+    <p>
+      Creating an account is always optional. You can skip sign-in during setup, sign out from
+      the account menu in the app or dashboard at any time, and keep using DAK locally exactly as
+      before. To delete your account, use the account settings in the app or dashboard where
+      available, or contact us through the public repository. Deleting your user removes the
+      synced profile row from our database; it does not delete data stored on your own machines or
+      with the coding-agent providers you configured.
+    </p>
+
     <h3>Turn off product telemetry</h3>
     <p>
       Set the environment variable <code>DAK_TELEMETRY_ENABLED=false</code> where DAK runs (for
@@ -185,8 +231,9 @@ const sections = [
 
     <h3>Retention and deletion</h3>
     <p>
-      Local data is retained only on your machine and for as long as you keep it. Telemetry events
-      are retained by PostHog under its policy. To ask about telemetry data associated with your
+      Local data is retained only on your machine and for as long as you keep it. The synced
+      account profile is retained while your account exists and removed when your user is deleted.
+      Telemetry events are retained by PostHog under its policy. To ask about telemetry data associated with your
       installation identifier, or to raise a privacy request, contact us through the{" "}
       <a href="https://github.com/ayyesu/DAK">public repository</a>. Deleting local DAK data does
       not delete information held by the coding-agent providers you configured; manage that data
@@ -208,9 +255,12 @@ const sections = [
     <h2>Security</h2>
     <p>
       Clients connect to your DAK server with scoped pairing tokens; different connection types
-      are granted different scopes. The desktop app keeps saved connection credentials in the
+      are granted different scopes. Optional account sessions are verified with Clerk-issued
+      tokens, and passwords and passkeys are handled by Clerk rather than stored by DAK; protect
+      the email inbox and sign-in methods on your account accordingly. The desktop app keeps saved
+      connection credentials in the
       operating system's protected storage where available. Product telemetry events exclude
-      prompts, file contents, tokens, and conversation IDs by design. dak.codes is served over
+      prompts, file contents, tokens, and conversation IDs by design. dak-code.vercel.app is served over
       HTTPS by its host.
     </p>
     <p>
@@ -225,9 +275,10 @@ const sections = [
     <h2>Where Information Is Processed</h2>
     <p>
       DAK software runs on your own machine. Information leaves it only for the destinations above:
-      the coding-agent tools you configured, PostHog's hosted service (US region by default), and
-      standard web requests to dak.codes, the repository, and release downloads. Those providers
-      process requests in the regions they operate.
+      the coding-agent tools you configured, PostHog's hosted service (US region by default),
+      sign-in requests to Clerk, the synced account profile stored by Neon, and standard web
+      requests to the website, the repository, and release downloads. Those providers process
+      requests in the regions they operate.
     </p>
   </section>
 

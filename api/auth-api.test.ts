@@ -1,0 +1,108 @@
+import { afterEach, beforeEach, describe, expect, it } from "vite-plus/test";
+import { CREATE_USERS_TABLE } from "./_lib/db";
+import { clerkUserToRow } from "./_lib/users";
+import meHandler from "./me";
+import clerkWebhookHandler from "./webhooks/clerk";
+
+const ENV_KEYS = ["CLERK_SECRET_KEY", "CLERK_WEBHOOK_SIGNING_SECRET", "DATABASE_URL"] as const;
+let savedEnv: Record<string, string | undefined> = {};
+
+beforeEach(() => {
+  savedEnv = Object.fromEntries(ENV_KEYS.map((key) => [key, process.env[key]]));
+  for (const key of ENV_KEYS) delete process.env[key];
+});
+
+afterEach(() => {
+  for (const key of ENV_KEYS) {
+    const value = savedEnv[key];
+    if (value === undefined) delete process.env[key];
+    else process.env[key] = value;
+  }
+});
+
+describe("clerkUserToRow", () => {
+  it("prefers the primary email address", () => {
+    const row = clerkUserToRow({
+      id: "user_1",
+      first_name: "Ada",
+      last_name: "Lovelace",
+      image_url: "https://img.example/ada.png",
+      primary_email_address_id: "em_2",
+      email_addresses: [
+        { id: "em_1", email_address: "first@x.dev" },
+        { id: "em_2", email_address: "primary@x.dev" },
+      ],
+    });
+    expect(row).toEqual({
+      clerkId: "user_1",
+      email: "primary@x.dev",
+      firstName: "Ada",
+      lastName: "Lovelace",
+      imageUrl: "https://img.example/ada.png",
+    });
+  });
+
+  it("falls back to the first address and empty strings", () => {
+    expect(
+      clerkUserToRow({
+        id: "user_2",
+        email_addresses: [{ id: "em_1", email_address: "only@x.dev" }],
+      }),
+    ).toEqual({
+      clerkId: "user_2",
+      email: "only@x.dev",
+      firstName: "",
+      lastName: "",
+      imageUrl: "",
+    });
+  });
+});
+
+describe("users table", () => {
+  it("is keyed by the Clerk user id", () => {
+    expect(CREATE_USERS_TABLE).toContain("clerk_id TEXT PRIMARY KEY");
+    expect(CREATE_USERS_TABLE).toContain("CREATE TABLE IF NOT EXISTS users");
+  });
+});
+
+describe("GET /api/me", () => {
+  it("rejects requests without a bearer token", async () => {
+    process.env.CLERK_SECRET_KEY = "sk_test_dummy";
+    const response = await meHandler(new Request("https://dak.example/api/me"));
+    expect(response.status).toBe(401);
+    await expect(response.json()).resolves.toEqual({ error: "unauthorized" });
+  });
+
+  it("rejects non-GET methods", async () => {
+    const response = await meHandler(new Request("https://dak.example/api/me", { method: "POST" }));
+    expect(response.status).toBe(405);
+  });
+});
+
+describe("POST /api/webhooks/clerk", () => {
+  it("fails closed when the signing secret is not configured", async () => {
+    const response = await clerkWebhookHandler(
+      new Request("https://dak.example/api/webhooks/clerk", {
+        method: "POST",
+        body: "{}",
+      }),
+    );
+    expect(response.status).toBe(500);
+  });
+
+  it("rejects invalid signatures before touching the database", async () => {
+    process.env.CLERK_WEBHOOK_SIGNING_SECRET = "whsec_test_dummy";
+    const response = await clerkWebhookHandler(
+      new Request("https://dak.example/api/webhooks/clerk", {
+        method: "POST",
+        headers: {
+          "svix-id": "msg_1",
+          "svix-timestamp": "1710000000",
+          "svix-signature": "v1,invalid",
+        },
+        body: JSON.stringify({ type: "user.created", data: { id: "user_1" } }),
+      }),
+    );
+    expect(response.status).toBe(400);
+  });
+});
