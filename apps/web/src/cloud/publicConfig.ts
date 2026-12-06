@@ -23,6 +23,12 @@ export interface CloudPublicConfig {
    * use an http loopback URL.
    */
   readonly accountApiUrl: string | null;
+  /**
+   * MCP endpoint of an operator-hosted services gateway. When set, Settings
+   * offers one-click OAuth connection to it instead of asking the user to
+   * run and key a gateway themselves.
+   */
+  readonly hostedGatewayUrl: string | null;
   readonly relayTracing: {
     readonly tracesUrl: string | null;
     readonly tracesDataset: string | null;
@@ -43,7 +49,7 @@ function normalizeSecureUrl(value: string): string | null {
   }
 }
 
-function normalizeAccountApiUrl(value: string | undefined): string | null {
+function normalizeHttpsOrLoopbackUrl(value: string | undefined): string | null {
   const trimmed = value?.trim() ?? "";
   if (!trimmed) return null;
   try {
@@ -65,8 +71,11 @@ export function resolveCloudPublicConfig(): CloudPublicConfig {
     relayUrl: normalizeSecureRelayUrl(
       (import.meta.env.VITE_DAK_RELAY_URL as string | undefined) ?? "",
     ),
-    accountApiUrl: normalizeAccountApiUrl(
+    accountApiUrl: normalizeHttpsOrLoopbackUrl(
       import.meta.env.VITE_DAK_ACCOUNT_API_URL as string | undefined,
+    ),
+    hostedGatewayUrl: normalizeHttpsOrLoopbackUrl(
+      import.meta.env.VITE_DAK_HOSTED_GATEWAY_URL as string | undefined,
     ),
     relayTracing: {
       tracesUrl: normalizeSecureUrl(
@@ -109,6 +118,11 @@ export function hasClerkIdentityConfig(): boolean {
 /** Hosted account API base URL, when this deployment configures one. */
 export function resolveAccountApiUrl(): string | null {
   return resolveCloudPublicConfig().accountApiUrl;
+}
+
+/** Hosted services-gateway MCP endpoint, when this deployment configures one. */
+export function resolveHostedGatewayUrl(): string | null {
+  return resolveCloudPublicConfig().hostedGatewayUrl;
 }
 
 export function resolveRelayClerkTokenOptions() {

@@ -8,7 +8,11 @@ import {
 import { squashAtomCommandFailure } from "@dak/client-runtime/state/runtime";
 import { useCallback, useEffect, useRef, useState } from "react";
 
-import { hasClerkIdentityConfig, resolveAccountApiUrl } from "~/cloud/publicConfig";
+import {
+  hasClerkIdentityConfig,
+  resolveAccountApiUrl,
+  resolveHostedGatewayUrl,
+} from "~/cloud/publicConfig";
 import { useDakConnectAuthPrompt } from "../clerk/useDakConnectAuthPrompt";
 
 import { requestConfirmDialog } from "~/confirmDialog";
@@ -71,6 +75,7 @@ function McpConnectorsControls({ environmentId }: { environmentId: EnvironmentId
   const [customToken, setCustomToken] = useState("");
   const [openConnectorUrl, setOpenConnectorUrl] = useState(OPENCONNECTOR_DEFAULT_URL);
   const [openConnectorToken, setOpenConnectorToken] = useState("");
+  const [showSelfHostedGateway, setShowSelfHostedGateway] = useState(false);
   const [pendingAuth, setPendingAuth] = useState<{ target: string; url: string } | null>(null);
 
   const { data, refresh, dataUpdatedAt } = query;
@@ -89,6 +94,7 @@ function McpConnectorsControls({ environmentId }: { environmentId: EnvironmentId
   const groups = groupPresets(data?.presets ?? [], connectors);
   const atLimit = data !== null && data.remaining === 0;
   const urlCheck = checkCustomUrl(customUrl);
+  const hostedGatewayUrl = resolveHostedGatewayUrl();
 
   const runConnect = async (
     target: string,
@@ -192,6 +198,15 @@ function McpConnectorsControls({ environmentId }: { environmentId: EnvironmentId
     }
   };
 
+  const handleHostedGatewayConnect = () => {
+    if (hostedGatewayUrl === null || disabled || atLimit) return;
+    void runConnect(
+      OPENCONNECTOR_TARGET,
+      { url: hostedGatewayUrl, name: "Services gateway" },
+      "Services gateway",
+    );
+  };
+
   const existingOpenConnector = connectors.find(
     (connector) => connector.name === "Services gateway",
   );
@@ -245,7 +260,7 @@ function McpConnectorsControls({ environmentId }: { environmentId: EnvironmentId
   );
 
   const accountApiUrl = resolveAccountApiUrl();
-  const gatewayConsole = gatewayConsoleUrl(openConnectorUrl);
+  const gatewayConsole = gatewayConsoleUrl(hostedGatewayUrl ?? openConnectorUrl);
 
   return (
     <>
@@ -268,41 +283,72 @@ function McpConnectorsControls({ environmentId }: { environmentId: EnvironmentId
             <span>Your services gateway</span>
           </span>
         }
-        description="Connect your apps once — GitHub, Slack, Gmail, Notion and 1,700+ more — and agents here can use them in new sessions. Point this at your gateway runtime (run it locally with Docker, or use a hosted one), paste its token if it asks for one, then set up each service in its console. Tokens stay on this computer; your account syncs only the endpoint URL."
+        description={
+          hostedGatewayUrl !== null
+            ? "Connect your apps once — GitHub, Slack, Gmail, Notion and 1,700+ more — and agents here can use them in new sessions. One click signs you in to the hosted gateway; set up each service in its console. Tokens stay on this computer; your account syncs only the endpoint choice."
+            : "Connect your apps once — GitHub, Slack, Gmail, Notion and 1,700+ more — and agents here can use them in new sessions. Point this at your gateway runtime (run it locally with Docker, or use a hosted one), paste its token if it asks for one, then set up each service in its console. Tokens stay on this computer; your account syncs only the endpoint URL."
+        }
       >
-        <form className="mt-3 flex flex-col gap-2 sm:flex-row" onSubmit={handleOpenConnectorSubmit}>
-          <Input
-            aria-label="Gateway URL"
-            aria-invalid={openConnectorCheck.kind === "invalid"}
-            placeholder={OPENCONNECTOR_DEFAULT_URL}
-            value={openConnectorUrl}
-            disabled={disabled || atLimit}
-            onChange={(event) => setOpenConnectorUrl(event.target.value)}
-            font="mono"
-            autoComplete="off"
-            spellCheck={false}
-          />
-          <Input
-            aria-label="Gateway token (optional)"
-            type="password"
-            placeholder="Gateway token (optional)"
-            className="sm:w-56"
-            value={openConnectorToken}
-            disabled={disabled || atLimit}
-            onChange={(event) => setOpenConnectorToken(event.target.value)}
-            autoComplete="off"
-          />
-          <Button
-            type="submit"
-            size="sm"
-            disabled={disabled || atLimit || openConnectorCheck.kind !== "valid"}
-          >
-            {pending === OPENCONNECTOR_TARGET ? "Connecting…" : "Connect"}
-          </Button>
-        </form>
-        {openConnectorCheck.kind === "invalid" ? (
-          <p className="mt-1.5 text-xs text-muted-foreground">{openConnectorCheck.message}</p>
-        ) : null}
+        {hostedGatewayUrl !== null && !showSelfHostedGateway ? (
+          <div className="mt-3 flex flex-wrap items-center gap-2">
+            <Button size="sm" disabled={disabled || atLimit} onClick={handleHostedGatewayConnect}>
+              {pending === OPENCONNECTOR_TARGET ? "Connecting…" : "Connect hosted gateway"}
+            </Button>
+            <Button size="sm" variant="ghost" onClick={() => setShowSelfHostedGateway(true)}>
+              Use your own gateway
+            </Button>
+          </div>
+        ) : (
+          <>
+            <form
+              className="mt-3 flex flex-col gap-2 sm:flex-row"
+              onSubmit={handleOpenConnectorSubmit}
+            >
+              <Input
+                aria-label="Gateway URL"
+                aria-invalid={openConnectorCheck.kind === "invalid"}
+                placeholder={OPENCONNECTOR_DEFAULT_URL}
+                value={openConnectorUrl}
+                disabled={disabled || atLimit}
+                onChange={(event) => setOpenConnectorUrl(event.target.value)}
+                font="mono"
+                autoComplete="off"
+                spellCheck={false}
+              />
+              <Input
+                aria-label="Gateway token (optional)"
+                type="password"
+                placeholder="Gateway token (optional)"
+                className="sm:w-56"
+                value={openConnectorToken}
+                disabled={disabled || atLimit}
+                onChange={(event) => setOpenConnectorToken(event.target.value)}
+                autoComplete="off"
+              />
+              <Button
+                type="submit"
+                size="sm"
+                disabled={disabled || atLimit || openConnectorCheck.kind !== "valid"}
+              >
+                {pending === OPENCONNECTOR_TARGET ? "Connecting…" : "Connect"}
+              </Button>
+            </form>
+            {openConnectorCheck.kind === "invalid" ? (
+              <p className="mt-1.5 text-xs text-muted-foreground">{openConnectorCheck.message}</p>
+            ) : null}
+            {hostedGatewayUrl !== null ? (
+              <p className="mt-2">
+                <button
+                  type="button"
+                  className="text-xs text-muted-foreground underline underline-offset-2 hover:text-foreground"
+                  onClick={() => setShowSelfHostedGateway(false)}
+                >
+                  Use the hosted gateway instead
+                </button>
+              </p>
+            ) : null}
+          </>
+        )}
         <div className="mt-4 grid grid-cols-2 gap-2 sm:grid-cols-3">
           {POPULAR_MCP_SERVICES.map((service) => (
             <div

@@ -5,6 +5,7 @@ import {
   hasClerkIdentityConfig,
   hasCloudPublicConfig,
   resolveAccountApiUrl,
+  resolveHostedGatewayUrl,
   resolveRelayClerkTokenOptions,
 } from "./publicConfig.ts";
 
@@ -61,6 +62,20 @@ describe("hasCloudPublicConfig", () => {
 
     vi.stubEnv("VITE_DAK_ACCOUNT_API_URL", "");
     expect(resolveAccountApiUrl()).toBeNull();
+  });
+
+  it("accepts https and loopback hosted gateway URLs only", () => {
+    vi.stubEnv("VITE_DAK_HOSTED_GATEWAY_URL", "https://gateway.example.test/mcp");
+    expect(resolveHostedGatewayUrl()).toBe("https://gateway.example.test/mcp");
+
+    vi.stubEnv("VITE_DAK_HOSTED_GATEWAY_URL", "http://localhost:3000/mcp");
+    expect(resolveHostedGatewayUrl()).toBe("http://localhost:3000/mcp");
+
+    vi.stubEnv("VITE_DAK_HOSTED_GATEWAY_URL", "http://gateway.example.test/mcp");
+    expect(resolveHostedGatewayUrl()).toBeNull();
+
+    vi.stubEnv("VITE_DAK_HOSTED_GATEWAY_URL", "");
+    expect(resolveHostedGatewayUrl()).toBeNull();
   });
 
   it("reports the missing Clerk JWT template as structured configuration", () => {

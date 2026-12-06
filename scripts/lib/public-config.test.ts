@@ -93,6 +93,7 @@ describe("loadRepoEnv", () => {
       clerkCliOAuthClientId: "oauth_canonical",
       relayUrl: "https://legacy.example.test",
       accountApiUrl: undefined,
+      hostedGatewayUrl: undefined,
       mobileOtlpTracesUrl: "https://api.axiom.co/v1/traces",
       mobileOtlpTracesDataset: "mobile-traces",
       mobileOtlpTracesToken: "mobile-token",
@@ -116,6 +117,18 @@ describe("loadRepoEnv", () => {
       resolvePublicConfig({ VITE_DAK_ACCOUNT_API_URL: "https://legacy.example.test" }),
     ).toMatchObject({
       accountApiUrl: "https://legacy.example.test",
+    });
+  });
+
+  it("projects the hosted gateway URL to its web build alias", () => {
+    expect(
+      loadRepoEnv({
+        baseEnv: { DAK_HOSTED_GATEWAY_URL: "https://gateway.example.test/mcp" },
+        repoRoot: makeTemporaryDirectory(),
+      }),
+    ).toEqual({
+      DAK_HOSTED_GATEWAY_URL: "https://gateway.example.test/mcp",
+      VITE_DAK_HOSTED_GATEWAY_URL: "https://gateway.example.test/mcp",
     });
   });
 

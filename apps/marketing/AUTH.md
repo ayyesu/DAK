@@ -69,6 +69,14 @@ returned to clients), and sets up individual apps in the gateway console.
 The account syncs only the endpoint URL, never the token. Vendor presets
 and custom URLs remain as direct connections underneath.
 
+To remove the self-hosting step entirely, deploy the gateway runtime
+publicly (Docker/Cloudflare with Postgres state) and set
+`DAK_HOSTED_GATEWAY_URL=https://<your-gateway>/mcp` in desktop/web builds.
+Settings then offers one-click **Connect hosted gateway**, which uses the
+direct OAuth connector flow against the gateway's own authorization server
+(tokens refresh in the vault; nothing to paste). The self-hosted URL/token
+form stays available under "Use your own gateway".
+
 ## Environment variables
 
 Set these in Vercel (Production and Preview) and in a local
