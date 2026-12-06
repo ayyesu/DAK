@@ -35,6 +35,7 @@ import { Route as SettingsArchivedRouteImport } from './routes/settings.archived
 import { Route as SettingsAppearanceRouteImport } from './routes/settings.appearance'
 import { Route as ProjectsProjectKeyRouteImport } from './routes/projects.$projectKey'
 import { Route as DesignWorkIdRouteImport } from './routes/design.$workId'
+import { Route as AuthGithubReturnRouteImport } from './routes/auth.github-return'
 import { Route as ChatPullRequestsRouteImport } from './routes/_chat.pull-requests'
 import { Route as ChatDraftDraftIdRouteImport } from './routes/_chat.draft.$draftId'
 import { Route as ChatEnvironmentIdThreadIdRouteImport } from './routes/_chat.$environmentId.$threadId'
@@ -169,6 +170,11 @@ const DesignWorkIdRoute = DesignWorkIdRouteImport.update({
   path: '/$workId',
   getParentRoute: () => DesignRoute,
 } as any)
+const AuthGithubReturnRoute = AuthGithubReturnRouteImport.update({
+  id: '/auth/github-return',
+  path: '/auth/github-return',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ChatPullRequestsRoute = ChatPullRequestsRouteImport.update({
   id: '/pull-requests',
   path: '/pull-requests',
@@ -196,6 +202,7 @@ export interface FileRoutesByFullPath {
   '/usage': typeof UsageRoute
   '/welcome': typeof WelcomeRoute
   '/pull-requests': typeof ChatPullRequestsRoute
+  '/auth/github-return': typeof AuthGithubReturnRoute
   '/design/$workId': typeof DesignWorkIdRoute
   '/projects/$projectKey': typeof ProjectsProjectKeyRoute
   '/settings/appearance': typeof SettingsAppearanceRoute
@@ -224,6 +231,7 @@ export interface FileRoutesByTo {
   '/usage': typeof UsageRoute
   '/welcome': typeof WelcomeRoute
   '/pull-requests': typeof ChatPullRequestsRoute
+  '/auth/github-return': typeof AuthGithubReturnRoute
   '/design/$workId': typeof DesignWorkIdRoute
   '/projects/$projectKey': typeof ProjectsProjectKeyRoute
   '/settings/appearance': typeof SettingsAppearanceRoute
@@ -256,6 +264,7 @@ export interface FileRoutesById {
   '/usage': typeof UsageRoute
   '/welcome': typeof WelcomeRoute
   '/_chat/pull-requests': typeof ChatPullRequestsRoute
+  '/auth/github-return': typeof AuthGithubReturnRoute
   '/design/$workId': typeof DesignWorkIdRoute
   '/projects/$projectKey': typeof ProjectsProjectKeyRoute
   '/settings/appearance': typeof SettingsAppearanceRoute
@@ -289,6 +298,7 @@ export interface FileRouteTypes {
     | '/usage'
     | '/welcome'
     | '/pull-requests'
+    | '/auth/github-return'
     | '/design/$workId'
     | '/projects/$projectKey'
     | '/settings/appearance'
@@ -317,6 +327,7 @@ export interface FileRouteTypes {
     | '/usage'
     | '/welcome'
     | '/pull-requests'
+    | '/auth/github-return'
     | '/design/$workId'
     | '/projects/$projectKey'
     | '/settings/appearance'
@@ -348,6 +359,7 @@ export interface FileRouteTypes {
     | '/usage'
     | '/welcome'
     | '/_chat/pull-requests'
+    | '/auth/github-return'
     | '/design/$workId'
     | '/projects/$projectKey'
     | '/settings/appearance'
@@ -379,6 +391,7 @@ export interface RootRouteChildren {
   SettingsRoute: typeof SettingsRouteWithChildren
   UsageRoute: typeof UsageRoute
   WelcomeRoute: typeof WelcomeRoute
+  AuthGithubReturnRoute: typeof AuthGithubReturnRoute
   ProjectsProjectKeyRoute: typeof ProjectsProjectKeyRoute
 }
 
@@ -566,6 +579,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof DesignWorkIdRouteImport
       parentRoute: typeof DesignRoute
     }
+    '/auth/github-return': {
+      id: '/auth/github-return'
+      path: '/auth/github-return'
+      fullPath: '/auth/github-return'
+      preLoaderRoute: typeof AuthGithubReturnRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/_chat/pull-requests': {
       id: '/_chat/pull-requests'
       path: '/pull-requests'
@@ -666,6 +686,7 @@ const rootRouteChildren: RootRouteChildren = {
   SettingsRoute: SettingsRouteWithChildren,
   UsageRoute: UsageRoute,
   WelcomeRoute: WelcomeRoute,
+  AuthGithubReturnRoute: AuthGithubReturnRoute,
   ProjectsProjectKeyRoute: ProjectsProjectKeyRoute,
 }
 export const routeTree = rootRouteImport

@@ -65,14 +65,14 @@ const SnapShotIcon = createLucideIcon("snap-shot", [
   ["circle", { cx: "12", cy: "12", r: "1.5", key: "lens" }],
 ]);
 
-const DakConnectSidebarSignIn = lazy(() =>
-  import("../clerk/DakConnectSidebarSignIn").then((module) => ({
-    default: module.DakConnectSidebarSignIn,
+const GithubSidebarSignIn = lazy(() =>
+  import("../account/GithubAccountMenu").then((module) => ({
+    default: module.GithubSidebarSignIn,
   })),
 );
-const DakConnectSidebarAvatar = lazy(() =>
-  import("../clerk/DakConnectSidebarSignIn").then((module) => ({
-    default: module.DakConnectSidebarAvatar,
+const GithubSidebarAvatar = lazy(() =>
+  import("../account/GithubAccountMenu").then((module) => ({
+    default: module.GithubSidebarAvatar,
   })),
 );
 
@@ -357,14 +357,14 @@ export function SettingsSidebarNav({ pathname }: { pathname: string }) {
       </SidebarContent>
       <SidebarFooter>
         <Suspense fallback={null}>
-          <DakConnectSidebarSignIn />
+          <GithubSidebarSignIn />
         </Suspense>
         <div className="flex items-center gap-1">
           <div className="min-w-0 flex-1">
             <SidebarUtilityMenu />
           </div>
           <Suspense fallback={null}>
-            <DakConnectSidebarAvatar />
+            <GithubSidebarAvatar />
           </Suspense>
         </div>
       </SidebarFooter>

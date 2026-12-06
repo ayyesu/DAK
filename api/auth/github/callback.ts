@@ -2,11 +2,15 @@ import * as NodeCrypto from "node:crypto";
 import { upsertUser } from "../../_lib/users";
 import {
   cookieHeader,
+  desktopReturnUrl,
+  DESKTOP_EXCHANGE_TTL_SECONDS,
+  isPkceChallenge,
   readCookie,
   safeRedirectPath,
   SESSION_COOKIE,
   SESSION_TTL_SECONDS,
   sessionSigningKey,
+  signDesktopExchange,
   signSession,
 } from "../../_lib/session";
 import { STATE_COOKIE } from "./start";
@@ -71,7 +75,12 @@ export default async function handler(request: Request): Promise<Response> {
   const code = url.searchParams.get("code") ?? "";
   const state = url.searchParams.get("state") ?? "";
   const rawPending = readCookie(request, STATE_COOKIE);
-  let pending: { state: string; verifier: string; redirect: string };
+  let pending: {
+    state: string;
+    verifier: string;
+    redirect: string;
+    desktop?: { returnUrl: string; challenge: string; state: string };
+  };
   try {
     pending = JSON.parse(Buffer.from(rawPending ?? "", "base64url").toString("utf8"));
   } catch {
@@ -143,10 +152,37 @@ export default async function handler(request: Request): Promise<Response> {
       }
     }
 
+    // A desktop/web client that started this flow gets a one-time exchange
+    // code at its allowlisted return URL instead of an in-site page; the
+    // browser session cookie below still signs this browser in too.
+    const clientReturn = pending.desktop ? desktopReturnUrl(pending.desktop.returnUrl) : null;
+    const toClient =
+      clientReturn !== null &&
+      typeof pending.desktop?.challenge === "string" &&
+      isPkceChallenge(pending.desktop.challenge) &&
+      typeof pending.desktop?.state === "string" &&
+      pending.desktop.state.length > 0 &&
+      pending.desktop.state.length <= 128;
+    let location = safeRedirectPath(pending.redirect);
+    if (toClient) {
+      const code = signDesktopExchange(
+        {
+          ...claims,
+          ch: pending.desktop?.challenge ?? "",
+          exp: Math.floor(Date.now() / 1000) + DESKTOP_EXCHANGE_TTL_SECONDS,
+        },
+        key,
+      );
+      const target = new URL(clientReturn);
+      target.searchParams.set("code", code);
+      target.searchParams.set("state", pending.desktop?.state ?? "");
+      location = target.toString();
+    }
+
     const response = new Response(null, {
       status: 302,
       headers: {
-        Location: safeRedirectPath(pending.redirect),
+        Location: location,
         "Cache-Control": "no-store",
       },
     });

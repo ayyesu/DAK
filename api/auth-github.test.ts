@@ -1,13 +1,18 @@
+import * as NodeCrypto from "node:crypto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import accountMcpHandler from "./account-mcp";
 import { authenticate } from "./_lib/authenticate";
 import {
+  desktopReturnUrl,
   safeRedirectPath,
   SESSION_COOKIE,
   sessionSigningKey,
+  signDesktopExchange,
   signSession,
+  verifyDesktopExchange,
   verifySession,
 } from "./_lib/session";
+import exchangeHandler from "./auth/desktop/exchange";
 import callbackHandler from "./auth/github/callback";
 import startHandler from "./auth/github/start";
 import logoutHandler from "./auth/logout";
@@ -201,6 +206,133 @@ describe("GET /api/auth/github/callback", () => {
       }),
     );
     expect(response.headers.get("location")).toBe("/dashboard");
+  });
+});
+
+describe("desktop exchange handoff", () => {
+  const verifier = "v".repeat(64);
+  const challenge = NodeCrypto.createHash("sha256").update(verifier).digest("base64url");
+  const desktopStartUrl = (returnUrl: string) =>
+    `https://dak.example/api/auth/github/start?return_url=${encodeURIComponent(returnUrl)}&code_challenge=${challenge}&desktop_state=client-state`;
+
+  const exchange = (code: string, attemptVerifier = verifier) =>
+    exchangeHandler(
+      new Request("https://dak.example/api/auth/desktop/exchange", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", origin: "dak://app" },
+        body: JSON.stringify({ code, verifier: attemptVerifier }),
+      }),
+    );
+
+  it("only accepts allowlisted client return URLs", () => {
+    expect(desktopReturnUrl("dak://app/auth/callback?code=x")).toBe("dak://app/auth/callback");
+    expect(desktopReturnUrl("dak-dev://app/auth/callback")).toBe("dak-dev://app/auth/callback");
+    expect(desktopReturnUrl("https://app.dak.codes/auth/github-return")).toBe(
+      "https://app.dak.codes/auth/github-return",
+    );
+    expect(desktopReturnUrl("http://localhost:5173/auth/github-return")).toBe(
+      "http://localhost:5173/auth/github-return",
+    );
+    for (const bad of [
+      "https://evil.example/auth/callback",
+      "dak://app/evil",
+      "https://app.dak.codes.evil.example/auth/github-return",
+      "dak://app/auth/callback@evil.example",
+      "",
+      null,
+    ]) {
+      expect(desktopReturnUrl(bad)).toBeNull();
+    }
+  });
+
+  it("signs exchange tokens that only the verifier holder can redeem", async () => {
+    const code = signDesktopExchange({ ...claims(), ch: challenge }, key());
+    expect(verifyDesktopExchange(code, key())?.sub).toBe("github:42");
+    expect(verifyDesktopExchange(`${code}x`, key())).toBeNull();
+    expect(
+      verifyDesktopExchange(
+        signDesktopExchange({ ...claims({ exp: 5 }), ch: challenge }, key()),
+        key(),
+      ),
+    ).toBeNull();
+
+    const ok = await exchange(code);
+    expect(ok.status).toBe(200);
+    expect(ok.headers.get("access-control-allow-origin")).toBe("dak://app");
+    const body = (await ok.json()) as { token: string; user: { id: string; name: string } };
+    expect(body.user).toMatchObject({ id: "github:42", name: "Ada Lovelace" });
+    expect(verifySession(body.token, key())?.sub).toBe("github:42");
+
+    expect((await exchange(code, "w".repeat(64))).status).toBe(401);
+    expect((await exchange("dakx1.nope.nope")).status).toBe(401);
+  });
+
+  it("skips GitHub when the browser already holds a website session", async () => {
+    const sessionCookie = `${SESSION_COOKIE}=${signSession(claims(), key())}`;
+    const response = await startHandler(
+      new Request(desktopStartUrl("dak://app/auth/callback"), {
+        headers: { cookie: sessionCookie },
+      }),
+    );
+    expect(response.status).toBe(302);
+    const target = new URL(response.headers.get("location") ?? "");
+    expect(`${target.protocol}//${target.host}${target.pathname}`).toBe("dak://app/auth/callback");
+    expect(target.searchParams.get("state")).toBe("client-state");
+    const code = target.searchParams.get("code") ?? "";
+    expect(code.startsWith("dakx1.")).toBe(true);
+    expect(verifyDesktopExchange(code, key())?.ch).toBe(challenge);
+  });
+
+  it("returns to the desktop instead of an in-site page after GitHub sign-in", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: string | URL | Request) => {
+        const url = String(input);
+        if (url.endsWith("/login/oauth/access_token"))
+          return Response.json({ access_token: "gho_x" });
+        if (url.endsWith("/user"))
+          return Response.json({
+            id: 42,
+            login: "ada",
+            name: "Ada Lovelace",
+            email: "ada@example.com",
+            avatar_url: "https://avatars.example/ada.png",
+          });
+        if (url.endsWith("/user/emails")) return Response.json([]);
+        return new Response("", { status: 404 });
+      }),
+    );
+
+    const start = await startHandler(new Request(desktopStartUrl("dak://app/auth/callback")));
+    expect(new URL(start.headers.get("location") ?? "").origin).toBe("https://github.com");
+    const pending = JSON.parse(
+      Buffer.from(cookieValue(start, "dak_oauth") ?? "", "base64url").toString("utf8"),
+    ) as { desktop?: { challenge: string } };
+    expect(pending.desktop?.challenge).toBe(challenge);
+    const state = new URL(start.headers.get("location") ?? "").searchParams.get("state") ?? "";
+
+    const response = await callbackHandler(
+      new Request(`https://dak.example/api/auth/github/callback?code=abc&state=${state}`, {
+        headers: { cookie: `dak_oauth=${cookieValue(start, "dak_oauth")}` },
+      }),
+    );
+    expect(response.status).toBe(302);
+    const target = new URL(response.headers.get("location") ?? "");
+    expect(`${target.protocol}//${target.host}${target.pathname}`).toBe("dak://app/auth/callback");
+    expect(target.searchParams.get("state")).toBe("client-state");
+    const code = target.searchParams.get("code") ?? "";
+
+    const exchanged = await exchange(code);
+    expect(exchanged.status).toBe(200);
+    const body = (await exchanged.json()) as { user: { email: string } };
+    expect(body.user.email).toBe("ada@example.com");
+  });
+
+  it("ignores a client return URL that is not allowlisted", async () => {
+    const response = await startHandler(
+      new Request(desktopStartUrl("https://evil.example/auth/callback")),
+    );
+    expect(new URL(response.headers.get("location") ?? "").origin).toBe("https://github.com");
   });
 });
 

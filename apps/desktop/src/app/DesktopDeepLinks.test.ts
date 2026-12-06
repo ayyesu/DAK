@@ -5,28 +5,9 @@ import { codexAuthHandoffUrl, readCodexAuthDelivery } from "@dak/shared/codexAut
 import { EnvironmentId, ProviderInstanceId } from "@dak/contracts";
 import { HostProcessArguments } from "@dak/shared/hostProcess";
 import { assert, describe, it } from "@effect/vitest";
-import * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
-import { beforeEach, vi } from "vite-plus/test";
-
-const { createClerkBridgeMock, storageAdapter, storageMock } = vi.hoisted(() => ({
-  createClerkBridgeMock: vi.fn(),
-  storageAdapter: {
-    getItem: vi.fn(),
-    setItem: vi.fn(),
-    removeItem: vi.fn(),
-  },
-  storageMock: vi.fn(),
-}));
-
-vi.mock("@clerk/electron", () => ({
-  createClerkBridge: createClerkBridgeMock,
-}));
-
-vi.mock("@clerk/electron/storage", () => ({
-  storage: storageMock,
-}));
+import { expect, vi } from "vite-plus/test";
 
 import * as Option from "effect/Option";
 import * as Exit from "effect/Exit";
@@ -34,14 +15,14 @@ import * as FileSystem from "effect/FileSystem";
 import * as ElectronApp from "../electron/ElectronApp.ts";
 import * as ElectronShell from "../electron/ElectronShell.ts";
 import * as ElectronWindow from "../electron/ElectronWindow.ts";
-import * as DesktopClerk from "./DesktopClerk.ts";
+import * as DesktopDeepLinks from "./DesktopDeepLinks.ts";
 import * as DesktopEnvironment from "./DesktopEnvironment.ts";
 import * as DesktopPreReadyFileSystem from "./DesktopPreReadyFileSystem.ts";
 
-const layerDesktopClerk = (
+const layerDesktopDeepLinks = (
   isDevelopment = true,
   events: string[] = [],
-  platform: NodeJS.Platform = "darwin",
+  _platform: NodeJS.Platform = "darwin",
   fileSystemLayer: Layer.Layer<FileSystem.FileSystem> = FileSystem.layerNoop({
     exists: () => Effect.succeed(false),
   }),
@@ -50,12 +31,13 @@ const layerDesktopClerk = (
     openSystemSettings: () => Effect.succeed(false),
     copyText: () => Effect.void,
   },
+  isPrimaryInstance = true,
 ) => {
   const environment = DesktopEnvironment.DesktopEnvironment.of({
     stateDir: "/tmp/dak-state",
     isDevelopment,
     appDataDirectory: "/tmp/app-data",
-    platform,
+    platform: _platform,
   } as unknown as DesktopEnvironment.DesktopEnvironment["Service"]);
 
   const electronApp = {
@@ -63,9 +45,13 @@ const layerDesktopClerk = (
       Effect.sync(() => {
         events.push(`setPath:${name}:${value}`);
       }),
+    requestSingleInstanceLock: Effect.sync(() => {
+      events.push("lock");
+      return isPrimaryInstance;
+    }),
   } as unknown as ElectronApp.ElectronApp["Service"];
 
-  return DesktopClerk.layer.pipe(
+  return DesktopDeepLinks.layer.pipe(
     Layer.provide(
       Layer.mergeAll(
         NodePath.layerPosix,
@@ -78,131 +64,18 @@ const layerDesktopClerk = (
   );
 };
 
-describe("DesktopClerk", () => {
-  beforeEach(() => {
-    createClerkBridgeMock.mockReset();
-    storageMock.mockReset();
-  });
-
-  it.effect("acquires and releases the SDK bridge with the layer", () => {
-    const cleanup = vi.fn();
-    const events: string[] = [];
-    storageMock.mockReturnValue(storageAdapter);
-    createClerkBridgeMock.mockImplementation(() => {
-      events.push("createClerkBridge");
-      return { cleanup, isPrimaryInstance: true };
-    });
-
-    return Effect.gen(function* () {
-      yield* Effect.scoped(Layer.build(layerDesktopClerk(true, events)));
-
-      assert.deepEqual(createClerkBridgeMock.mock.calls, [
-        [
-          {
-            storage: storageAdapter,
-            passkeys: true,
-            renderer: { scheme: "dak-dev", host: "app" },
-          },
-        ],
-      ]);
-      assert.equal(cleanup.mock.calls.length, 1);
-      // The bridge acquires Electron's single-instance lock at creation, and
-      // the lock both lives in and creates the userData directory — so the
-      // real path must be set before the bridge exists.
-      assert.deepEqual(events, ["setPath:userData:/tmp/app-data/dak-dev", "createClerkBridge"]);
-      storageMock.mockClear();
-      createClerkBridgeMock.mockClear();
-    });
-  });
-
-  it.each([
-    {
-      name: "packaged Windows",
-      isDevelopment: false,
-      platform: "win32" as const,
-      userData: "/tmp/app-data/dak-v2",
-    },
-    {
-      name: "development",
-      isDevelopment: true,
-      platform: "win32" as const,
-      userData: "/tmp/app-data/dak-dev",
-    },
-  ])(
-    "creates the bridge before startup can yield to the event loop ($name)",
-    ({ isDevelopment, platform, userData }) => {
+describe("DesktopDeepLinks", () => {
+  it.effect("claims the single-instance lock after setting the profile path", () =>
+    Effect.gen(function* () {
       const events: string[] = [];
-      storageMock.mockReturnValue(storageAdapter);
-      createClerkBridgeMock.mockImplementation(() => {
-        events.push("createClerkBridge");
-        return { cleanup: vi.fn(), isPrimaryInstance: true };
-      });
-      // runSync throws if the layer ever suspends, which would let Electron emit
-      // ready before the bridge exists. main.ts provides the same FileSystem.
-      // oxlint-disable-next-line dak/no-manual-effect-runtime-in-tests -- The assertion IS that the layer builds synchronously; it.effect would mask a regression to async.
-      Effect.runSync(
-        Effect.scoped(
-          Layer.build(
-            layerDesktopClerk(isDevelopment, events, platform, DesktopPreReadyFileSystem.layer),
-          ),
-        ),
+      yield* Effect.scoped(
+        Layer.build(layerDesktopDeepLinks(true, events, "darwin", DesktopPreReadyFileSystem.layer)),
       );
-
-      assert.deepEqual(events, [`setPath:userData:${userData}`, "createClerkBridge"]);
-    },
+      assert.deepEqual(events, ["setPath:userData:/tmp/app-data/dak-dev", "lock"]);
+    }),
   );
 
-  it.effect("preserves bridge initialization failures", () => {
-    const cause = new Error("bridge initialization failed");
-    storageMock.mockReturnValue(storageAdapter);
-    createClerkBridgeMock.mockImplementationOnce(() => {
-      throw cause;
-    });
-
-    return Effect.gen(function* () {
-      const error = yield* Effect.scoped(Layer.build(layerDesktopClerk())).pipe(Effect.flip);
-
-      assert.instanceOf(error, DesktopClerk.DesktopClerkBridgeInitializationError);
-      assert.equal(error.stateDir, "/tmp/dak-state");
-      assert.equal(error.isDevelopment, true);
-      assert.strictEqual(error.cause, cause);
-      assert.equal(
-        error.message,
-        'Failed to initialize the desktop Clerk bridge for state directory "/tmp/dak-state" (development: true).',
-      );
-    });
-  });
-
-  it.effect("preserves bridge cleanup failures", () => {
-    const cause = new Error("bridge cleanup failed");
-    storageMock.mockReturnValue(storageAdapter);
-    createClerkBridgeMock.mockReturnValue({
-      cleanup: () => {
-        throw cause;
-      },
-    });
-
-    return Effect.gen(function* () {
-      const exit = yield* Effect.exit(Effect.scoped(Layer.build(layerDesktopClerk(false))));
-
-      assert.equal(exit._tag, "Failure");
-      if (exit._tag === "Failure") {
-        const error = Cause.squash(exit.cause);
-        assert.instanceOf(error, DesktopClerk.DesktopClerkBridgeCleanupError);
-        assert.equal(error.stateDir, "/tmp/dak-state");
-        assert.equal(error.isDevelopment, false);
-        assert.strictEqual(error.cause, cause);
-        assert.equal(
-          error.message,
-          'Failed to clean up the desktop Clerk bridge for state directory "/tmp/dak-state" (development: false).',
-        );
-      }
-    });
-  });
-
-  it.effect("registers the second-instance handler in the primary instance", () => {
-    storageMock.mockReturnValue(storageAdapter);
-    createClerkBridgeMock.mockReturnValue({ cleanup: vi.fn(), isPrimaryInstance: true });
+  it.effect("registers the deep-link handlers in the primary instance", () => {
     const quit = vi.fn();
     const registeredEvents: string[] = [];
     const electronApp = {
@@ -215,22 +88,20 @@ describe("DesktopClerk", () => {
     const electronWindow = {} as ElectronWindow.ElectronWindow["Service"];
 
     return Effect.gen(function* () {
-      const clerk = yield* DesktopClerk.DesktopClerk;
-      const exit = yield* Effect.exit(Effect.scoped(clerk.configure));
+      const deepLinks = yield* DesktopDeepLinks.DesktopDeepLinks;
+      const exit = yield* Effect.exit(Effect.scoped(deepLinks.configure));
 
       assert.isTrue(Exit.isSuccess(exit));
       assert.equal(quit.mock.calls.length, 0);
       assert.deepEqual(registeredEvents, ["open-url", "second-instance"]);
     }).pipe(
-      Effect.provide(layerDesktopClerk()),
+      Effect.provide(layerDesktopDeepLinks()),
       Effect.provideService(ElectronApp.ElectronApp, electronApp),
       Effect.provideService(ElectronWindow.ElectronWindow, electronWindow),
     );
   });
 
   it.effect("quits and interrupts startup in a secondary instance", () => {
-    storageMock.mockReturnValue(storageAdapter);
-    createClerkBridgeMock.mockReturnValue({ cleanup: vi.fn(), isPrimaryInstance: false });
     const quit = vi.fn();
     const registeredEvents: string[] = [];
     const electronApp = {
@@ -243,27 +114,21 @@ describe("DesktopClerk", () => {
     const electronWindow = {} as ElectronWindow.ElectronWindow["Service"];
 
     return Effect.gen(function* () {
-      const clerk = yield* DesktopClerk.DesktopClerk;
-      const exit = yield* Effect.exit(Effect.scoped(clerk.configure));
+      const deepLinks = yield* DesktopDeepLinks.DesktopDeepLinks;
+      const exit = yield* Effect.exit(Effect.scoped(deepLinks.configure));
 
       assert.isTrue(Exit.hasInterrupts(exit));
       assert.equal(quit.mock.calls.length, 1);
       assert.deepEqual(registeredEvents, []);
     }).pipe(
-      Effect.provide(layerDesktopClerk()),
+      Effect.provide(layerDesktopDeepLinks(true, [], "darwin", undefined, undefined, false)),
       Effect.provideService(ElectronApp.ElectronApp, electronApp),
       Effect.provideService(ElectronWindow.ElectronWindow, electronWindow),
     );
   });
-});
 
-it.effect(
-  "provider auth deep links navigate and reveal the running desktop without handling Clerk URLs",
-  () => {
-    storageMock.mockReturnValue(storageAdapter);
-    createClerkBridgeMock.mockReturnValue({ cleanup: vi.fn(), isPrimaryInstance: true });
+  it.effect("routes the GitHub sign-in callback to the hash return route", () => {
     const listeners = new Map<string, (...args: unknown[]) => void>();
-    const revealed = Promise.withResolvers<void>();
     const loadURL = vi.fn(async (_url: string) => undefined);
     const window = { loadURL };
     const electronApp = {
@@ -274,39 +139,48 @@ it.effect(
     } as unknown as ElectronApp.ElectronApp["Service"];
     const electronWindow = {
       currentMainOrFirst: Effect.succeed(Option.some(window)),
-      reveal: () => Effect.sync(() => revealed.resolve()),
+      reveal: () => Effect.void,
     } as unknown as ElectronWindow.ElectronWindow["Service"];
     return Effect.gen(function* () {
-      const clerk = yield* DesktopClerk.DesktopClerk;
-      yield* clerk.configure;
+      const deepLinks = yield* DesktopDeepLinks.DesktopDeepLinks;
+      yield* deepLinks.configure;
       const event = { preventDefault: vi.fn() };
-      listeners.get("open-url")!(event, "dak-dev://app/auth/callback?code=clerk-code");
+      listeners.get("open-url")!(event, "dak-dev://app/auth/callback?code=exchange&state=client");
+      yield* Effect.promise(async () => {
+        await vi.waitFor(() => {
+          expect(loadURL).toHaveBeenCalledTimes(1);
+        });
+      });
+      assert.deepEqual(loadURL.mock.calls, [
+        ["dak-dev://app/#/auth/github-return?code=exchange&state=client"],
+      ]);
+      assert.equal(event.preventDefault.mock.calls.length, 1);
+
+      // Unrelated URLs stay unhandled, and provider returns still strip codes.
       listeners.get("open-url")!(event, "dak://app/welcome");
-      assert.equal(loadURL.mock.calls.length, 0);
-      assert.equal(event.preventDefault.mock.calls.length, 0);
       listeners.get("second-instance")!({}, [
         "dak",
         "dak-dev://app/settings/providers?instanceId=work&code=never-forward",
       ]);
-      yield* Effect.promise(() => revealed.promise);
-      assert.deepEqual(loadURL.mock.calls, [["dak-dev://app/settings/providers?instanceId=work"]]);
-      listeners.get("open-url")!(event, "dak-dev://app/welcome#agents:machine-id");
-      assert.equal(event.preventDefault.mock.calls.length, 1);
+      yield* Effect.promise(async () => {
+        await vi.waitFor(() => {
+          expect(loadURL).toHaveBeenCalledTimes(2);
+        });
+      });
+      assert.deepEqual(loadURL.mock.calls[1], ["dak-dev://app/settings/providers?instanceId=work"]);
     }).pipe(
       Effect.scoped,
-      Effect.provide(layerDesktopClerk()),
+      Effect.provide(layerDesktopDeepLinks()),
       Effect.provideService(ElectronApp.ElectronApp, electronApp),
       Effect.provideService(ElectronWindow.ElectronWindow, electronWindow),
     );
-  },
-);
+  });
+});
 
 it.effect.each(["startup", "open-url"] as const)(
   "receives hosted web sign-in through the desktop %s handler",
   (entry) =>
     Effect.gen(function* () {
-      storageMock.mockReturnValue(storageAdapter);
-      createClerkBridgeMock.mockReturnValue({ cleanup: vi.fn(), isPrimaryInstance: true });
       const port = yield* Effect.promise(async () => {
         const server = NodeHttp.createServer();
         await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
@@ -359,8 +233,8 @@ it.effect.each(["startup", "open-url"] as const)(
           }),
       } as unknown as ElectronApp.ElectronApp["Service"];
       yield* Effect.gen(function* () {
-        const clerk = yield* DesktopClerk.DesktopClerk;
-        yield* clerk.configure;
+        const deepLinks = yield* DesktopDeepLinks.DesktopDeepLinks;
+        yield* deepLinks.configure;
         if (entry === "open-url") {
           const event = { preventDefault: vi.fn() };
           listeners.get("open-url")!(event, link);
@@ -372,7 +246,7 @@ it.effect.each(["startup", "open-url"] as const)(
         assert.strictEqual(delivery?.flowId, request.flowId);
         assert.strictEqual(delivery?.returnUrl, request.returnUrl);
       }).pipe(
-        Effect.provide(layerDesktopClerk(true, [], "darwin", undefined, shell)),
+        Effect.provide(layerDesktopDeepLinks(true, [], "darwin", undefined, shell)),
         Effect.provideService(HostProcessArguments, entry === "startup" ? ["dak", link] : ["dak"]),
         Effect.provideService(ElectronApp.ElectronApp, electronApp),
         Effect.provideService(

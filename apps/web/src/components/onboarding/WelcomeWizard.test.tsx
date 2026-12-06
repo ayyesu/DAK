@@ -86,7 +86,19 @@ vi.mock("../clerk/useDakConnectAuthPrompt", () => ({
 }));
 vi.mock("../../cloud/publicConfig", () => ({
   hasCloudPublicConfig: () => false,
-  hasClerkIdentityConfig: () => mocks.identityEnabled,
+}));
+vi.mock("../../cloud/githubAccount", () => ({
+  hasGithubAccountConfig: () => mocks.identityEnabled,
+  startGithubSignIn: async (...args: Array<unknown>) => {
+    mocks.openSignIn(...args);
+  },
+  useGithubAccount: () =>
+    mocks.signedIn
+      ? {
+          token: "dak1.test",
+          user: { id: "github:1", email: "ada@example.com", name: "Ada Lovelace", image: "" },
+        }
+      : null,
 }));
 vi.mock("@clerk/react", () => ({
   useAuth: () => ({
@@ -249,7 +261,7 @@ it("offers a skippable account step when identity is configured", async () => {
   const onDone = vi.fn();
   await act(async () => root.render(<WelcomeWizard localAvailable onDone={onDone} />));
   expect(document.body.textContent).toContain("Your DAK account");
-  await click("Sign in or create account");
+  await click("Continue with GitHub");
   expect(mocks.openSignIn).toHaveBeenCalledOnce();
   await click("Skip for now");
   expect(document.body.textContent).toContain("Connect your computers");
@@ -261,7 +273,7 @@ it("continues past the account step when already signed in", async () => {
   const onDone = vi.fn();
   await act(async () => root.render(<WelcomeWizard localAvailable onDone={onDone} />));
   expect(document.body.textContent).toContain("Ada Lovelace");
-  expect(document.body.textContent).not.toContain("Sign in or create account");
+  expect(document.body.textContent).not.toContain("Continue with GitHub");
   await click("Continue");
   expect(document.body.textContent).toContain("Connect your computers");
 });

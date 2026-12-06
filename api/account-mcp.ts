@@ -18,6 +18,8 @@ export function allowedAccountMcpOrigin(origin: string | null): string | null {
   if (origin === null) return null;
   if (
     origin === "null" ||
+    origin === "dak://app" ||
+    origin === "dak-dev://app" ||
     origin === "https://dak-code.vercel.app" ||
     origin === "https://app.dak.codes" ||
     /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/u.test(origin)
@@ -56,8 +58,8 @@ async function userIdFromRequest(request: Request): Promise<string | null> {
 /**
  * GET/PUT /api/account-mcp
  *
- * The signed-in user's saved MCP preset set. Desktop/web calls this with the
- * Clerk session token to save the connectors on one computer and apply them
+ * The signed-in user's saved MCP preset set. Desktop/web calls this with its
+ * DAK session token to save the connectors on one computer and apply them
  * on the next; agents on each computer then receive them through that
  * environment's normal connector flow.
  */

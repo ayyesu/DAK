@@ -1,5 +1,16 @@
 import * as NodeCrypto from "node:crypto";
-import { cookieHeader, safeRedirectPath, sessionSigningKey } from "../../_lib/session";
+import {
+  cookieHeader,
+  desktopReturnUrl,
+  DESKTOP_EXCHANGE_TTL_SECONDS,
+  isPkceChallenge,
+  readCookie,
+  safeRedirectPath,
+  SESSION_COOKIE,
+  sessionSigningKey,
+  signDesktopExchange,
+  verifySession,
+} from "../../_lib/session";
 
 export const STATE_COOKIE = "dak_oauth";
 const STATE_TTL_SECONDS = 10 * 60;
@@ -20,6 +31,13 @@ function html(message: string, status: number): Response {
  * Sends the browser to GitHub with a one-time state and a PKCE challenge. Both
  * secrets travel back in a short-lived HttpOnly cookie, so nothing is stored
  * server-side and nothing is shared between visitors.
+ *
+ * Desktop/web clients may add `return_url`, `code_challenge` and
+ * `desktop_state`: the flow then ends by redirecting to that allowlisted
+ * client URL with a one-time exchange code instead of to an in-site page. If
+ * this browser already holds a DAK session (signed in on the website), GitHub
+ * is skipped entirely and the exchange code is issued straight away — that is
+ * what makes the desktop sign-in sync with the website account.
  */
 export default async function handler(request: Request): Promise<Response> {
   if (request.method !== "GET") return new Response(null, { status: 405 });
@@ -31,6 +49,42 @@ export default async function handler(request: Request): Promise<Response> {
     );
   }
   const url = new URL(request.url);
+  const key = sessionSigningKey() as Buffer;
+  const clientReturn = desktopReturnUrl(url.searchParams.get("return_url"));
+  const clientChallenge = url.searchParams.get("code_challenge") ?? "";
+  const clientState = url.searchParams.get("desktop_state") ?? "";
+  const desktop =
+    clientReturn !== null &&
+    isPkceChallenge(clientChallenge) &&
+    clientState.length > 0 &&
+    clientState.length <= 128
+      ? { returnUrl: clientReturn, challenge: clientChallenge, state: clientState }
+      : null;
+
+  const toClient = (claims: { sub: string; email: string; name: string; image: string }) => {
+    const code = signDesktopExchange(
+      {
+        ...claims,
+        ch: desktop?.challenge ?? "",
+        exp: Math.floor(Date.now() / 1000) + DESKTOP_EXCHANGE_TTL_SECONDS,
+      },
+      key,
+    );
+    const target = new URL(desktop?.returnUrl ?? "");
+    target.searchParams.set("code", code);
+    target.searchParams.set("state", desktop?.state ?? "");
+    return new Response(null, {
+      status: 302,
+      headers: { Location: target.toString(), "Cache-Control": "no-store" },
+    });
+  };
+
+  if (desktop !== null) {
+    const existing = readCookie(request, SESSION_COOKIE);
+    const claims = existing ? verifySession(existing, key) : null;
+    if (claims) return toClient(claims);
+  }
+
   const state = NodeCrypto.randomBytes(24).toString("base64url");
   const verifier = NodeCrypto.randomBytes(48).toString("base64url");
   const challenge = NodeCrypto.createHash("sha256").update(verifier).digest("base64url");
@@ -45,7 +99,9 @@ export default async function handler(request: Request): Promise<Response> {
   authorize.searchParams.set("code_challenge_method", "S256");
 
   const secure = url.protocol === "https:";
-  const pending = Buffer.from(JSON.stringify({ state, verifier, redirect })).toString("base64url");
+  const pending = Buffer.from(
+    JSON.stringify({ state, verifier, redirect, ...(desktop ? { desktop } : {}) }),
+  ).toString("base64url");
   return new Response(null, {
     status: 302,
     headers: {

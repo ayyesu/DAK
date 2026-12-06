@@ -7,7 +7,7 @@ import { MobileClientsUserProfilePage } from "./MobileClientsUserProfilePage";
 import { DakConnectUserProfilePage } from "./DakConnectUserProfilePage";
 
 /** Custom pages in the Clerk account modal, in menu order. */
-export const DAK_CONNECT_ACCOUNT_PAGES = [
+const DAK_CONNECT_ACCOUNT_PAGES = [
   {
     label: "Mobile clients",
     url: "mobile-clients",

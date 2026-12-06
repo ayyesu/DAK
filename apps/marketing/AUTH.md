@@ -16,7 +16,8 @@ a `vercel.app` address.
 DAK keeps only a signed session cookie (`dak_session`, 30 days). The GitHub
 token is discarded right after the profile is read. Rotating
 `GITHUB_CLIENT_SECRET` (or `DAK_SESSION_SECRET`, if set) signs everyone out.
-The desktop and web app still use Clerk; accounts from the two are separate.
+The desktop and web app use this same GitHub sign-in (see below), so the
+website account and the app account are one identity.
 
 ---
 
@@ -48,28 +49,38 @@ account menu in the nav, and the in-app account surfaces described below.
 
 ## Desktop and web app
 
-The same Clerk application provides the optional account in `apps/web`
-(the desktop app wraps it):
+The optional account in `apps/web` (the desktop app wraps it) is GitHub-only,
+issued by this site's account API (`apps/web/src/cloud/githubAccount.ts`):
 
-- The first-run wizard shows a skippable **Account** step only when a Clerk
-  publishable key is configured (`hasClerkIdentityConfig`). Skipping changes
+- The first-run wizard shows a skippable **Account** step only when the build
+  has an account API configured (`DAK_ACCOUNT_API_URL`). Skipping changes
   nothing locally, and sign-in stays available later in Settings.
-- The Settings sidebar footer shows **Sign in** (or the account avatar when
-  signed in). With a full DAK Connect config (JWT template plus relay URL)
-  the label becomes "Sign in to DAK Connect" and relay environments activate
-  for the signed-in account.
-- Identity-only mode (publishable key without template/relay) is safe: the
-  managed relay auth provider does not request relay tokens there, so
-  sign-in works with no relay deployed.
+- The Settings sidebar footer shows **Sign in with GitHub** (or the GitHub
+  avatar menu when signed in, with dashboard and sign-out).
+- Sign-in opens this website in the system browser. A browser that already
+  holds a `dak_session` cookie skips GitHub entirely: `start` mints a
+  one-time `dakx1` exchange code bound to the app's PKCE challenge and
+  redirects to the app (`dak://app/auth/callback` on desktop,
+  `/auth/github-return` on web), which trades code + verifier at
+  `POST /api/auth/desktop/exchange` for the same 30-day `dak1` session the
+  website uses. That browser-app session sharing is the sync: one GitHub
+  identity, every device.
+- DAK Connect relay linking is separate and unchanged: only a full relay
+  config (Clerk publishable key + JWT template + relay URL, propagated from
+  `DAK_CLERK_PUBLISHABLE_KEY` by `scripts/lib/public-config.ts` to
+  `VITE_CLERK_PUBLISHABLE_KEY`) mounts the Clerk provider and lets relay
+  environments activate. Release builds bake `DAK_ACCOUNT_API_URL`
+  (repository variable, default `https://dak-code.vercel.app`) instead of a
+  Clerk key, so shipped desktop builds carry no Clerk identity flow.
 - Cross-device continuity is identity plus connection, honestly scoped: the
   account does not copy projects or threads between machines. Sign in with
-  the same account on another device, then connect or pair this computer
-  (`npx dak pair`, or DAK Connect where deployed) and the threads on this
-  machine are there to continue.
+  the same GitHub account on another device, then connect or pair this
+  computer (`npx dak pair`, or DAK Connect where deployed) and the threads
+  on this machine are there to continue.
 
-Builds pick the key up from `DAK_CLERK_PUBLISHABLE_KEY` (root `.env` or the
+Builds pick the account API up from `DAK_ACCOUNT_API_URL` (root `.env` or the
 release workflow), which `scripts/lib/public-config.ts` propagates to
-`VITE_CLERK_PUBLISHABLE_KEY`. App builds never contain the secret key.
+`VITE_DAK_ACCOUNT_API_URL`. App builds never contain secret keys.
 
 Signed-in users can also save their MCP connector presets to the account
 (`GET`/`PUT /api/account-mcp`, stored in the `account_mcp_presets` table) from
@@ -127,11 +138,11 @@ never enter the browser bundle.
    page. Either use a custom domain for the Clerk production instance, or
    use a development instance key (`pk_test_…`, `*.accounts.dev` domain)
    while on `vercel.app`.
-2. For desktop release builds, set the repository **variable**
-   `CLERK_PUBLISHABLE_KEY` (Settings → Secrets and variables → Actions →
-   Variables; it is public, so a variable, not a secret). The release
-   workflow bakes it into the bundle; without it desktop builds show no
-   sign-in entry point at all.
+2. For desktop release builds, the repository **variable**
+   `DAK_ACCOUNT_API_URL` may point builds at a self-hosted account API
+   (Settings → Secrets and variables → Actions → Variables; it is public).
+   Unset, release builds bake `https://dak-code.vercel.app`, which enables
+   the GitHub sign-in entry points in desktop builds.
 3. Create a webhook endpoint pointing at
    `https://dak-code.vercel.app/api/webhooks/clerk` with events
    `user.created`, `user.updated`, and `user.deleted`. Copy its signing

@@ -2,7 +2,6 @@ import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import {
   CloudPublicConfigMissingError,
-  hasClerkIdentityConfig,
   hasCloudPublicConfig,
   resolveAccountApiUrl,
   resolveHostedGatewayUrl,
@@ -35,18 +34,6 @@ describe("hasCloudPublicConfig", () => {
     vi.stubEnv("VITE_CLERK_JWT_TEMPLATE", "dak-relay");
     vi.stubEnv("VITE_DAK_RELAY_URL", "http://relay.example.test");
 
-    expect(hasCloudPublicConfig()).toBe(false);
-  });
-
-  it("enables identity-only sign-in with just the publishable key", () => {
-    vi.stubEnv("VITE_CLERK_PUBLISHABLE_KEY", "");
-    vi.stubEnv("VITE_CLERK_JWT_TEMPLATE", "");
-    vi.stubEnv("VITE_DAK_RELAY_URL", "");
-    expect(hasClerkIdentityConfig()).toBe(false);
-
-    vi.stubEnv("VITE_CLERK_PUBLISHABLE_KEY", "pk_test_example");
-    expect(hasClerkIdentityConfig()).toBe(true);
-    // Identity alone must not turn on relay-backed Connect features.
     expect(hasCloudPublicConfig()).toBe(false);
   });
 
