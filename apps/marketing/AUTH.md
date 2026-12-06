@@ -1,5 +1,25 @@
 # Website and app authentication
 
+## Free setup: GitHub sign-in (no vendor, no domain)
+
+The website can sign people in with GitHub alone. It costs nothing and works on
+a `vercel.app` address.
+
+1. Go to github.com/settings/developers, choose OAuth Apps, then New OAuth App.
+   Set the homepage to your site and the callback URL to
+   `https://<your-site>/api/auth/github/callback`.
+2. In Vercel, add `GITHUB_CLIENT_ID` and `GITHUB_CLIENT_SECRET` (generate the
+   secret on the GitHub page). Optionally add `DATABASE_URL` (free Neon) so
+   accounts are saved. Redeploy.
+3. Leave the Clerk keys unset on the website. When both are set, GitHub wins.
+
+DAK keeps only a signed session cookie (`dak_session`, 30 days). The GitHub
+token is discarded right after the profile is read. Rotating
+`GITHUB_CLIENT_SECRET` (or `DAK_SESSION_SECRET`, if set) signs everyone out.
+The desktop and web app still use Clerk; accounts from the two are separate.
+
+---
+
 Clerk-backed accounts for dak-code.vercel.app and the DAK desktop/web app.
 The account is optional everywhere: the homepage states that downloading DAK
 never needs one, nothing on the marketing pages is gated behind sign-in, and

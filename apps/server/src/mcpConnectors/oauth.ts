@@ -23,6 +23,8 @@ export interface OAuthDiscovery {
   readonly tokenEndpoint: string;
   readonly registrationEndpoint?: string;
   readonly scopesSupported?: ReadonlyArray<string>;
+  /** Scope to request: the server's own hint, never invented by DAK. */
+  readonly scope?: string;
 }
 
 export interface OAuthClientRegistration {
@@ -91,6 +93,33 @@ function resourceMetadataUrl(wwwAuthenticate: string | undefined): string | null
   return match?.[1] ?? null;
 }
 
+/** Parses `scope="..."` out of a WWW-Authenticate challenge. */
+function challengeScope(wwwAuthenticate: string | undefined): string | undefined {
+  if (wwwAuthenticate === undefined) return undefined;
+  const match = /(?:^|[\s,])scope="([^"]+)"/u.exec(wwwAuthenticate);
+  const value = match?.[1]?.trim();
+  return value === undefined || value.length === 0 ? undefined : value;
+}
+
+/**
+ * Where an authorization server may publish its metadata, in the order the MCP
+ * authorization spec tells clients to try: RFC 8414 first (the form MCP servers,
+ * including DAK's own, publish), then the two OIDC discovery spellings. For an
+ * issuer with a path, RFC 8414 inserts the well-known segment between host and
+ * path, while OIDC discovery appends it.
+ */
+export const authorizationServerMetadataUrls = (issuer: string): string[] => {
+  const parsed = new URL(issuer);
+  const path = parsed.pathname.replace(/\/+$/u, "");
+  return [
+    ...new Set([
+      `${parsed.origin}/.well-known/oauth-authorization-server${path}`,
+      `${parsed.origin}/.well-known/openid-configuration${path}`,
+      `${parsed.origin}${path}/.well-known/openid-configuration`,
+    ]),
+  ];
+};
+
 const protectedResourceMetadataUrls = (mcpUrl: string, challenge?: string): string[] => {
   const parsed = new URL(mcpUrl);
   const wellKnown = `${parsed.origin}/.well-known/oauth-protected-resource`;
@@ -127,6 +156,7 @@ export const discoverAuthorizationServer = (mcpUrl: string) =>
         : undefined;
 
     let authorizationServer: string | undefined;
+    let resourceScope: string | undefined = challengeScope(challenge);
     for (const metadataUrl of protectedResourceMetadataUrls(mcpUrl, challenge)) {
       const fetched = yield* fetchJson(metadataUrl).pipe(Effect.option);
       if (fetched._tag !== "Some") continue;
@@ -137,6 +167,16 @@ export const discoverAuthorizationServer = (mcpUrl: string) =>
         const first = servers.find((value): value is string => typeof value === "string");
         if (first !== undefined) {
           authorizationServer = first;
+          // Without a scope in the challenge, the resource's own list is the next hint.
+          const supported = isRecord(fetched.value.json)
+            ? fetched.value.json.scopes_supported
+            : undefined;
+          if (resourceScope === undefined && Array.isArray(supported)) {
+            const names = supported.filter(
+              (value): value is string => typeof value === "string" && value.length > 0,
+            );
+            if (names.length > 0) resourceScope = names.join(" ");
+          }
           break;
         }
       }
@@ -145,22 +185,33 @@ export const discoverAuthorizationServer = (mcpUrl: string) =>
       return yield* Effect.fail(fail("no authorization server metadata found"));
     }
 
-    const base = authorizationServer.replace(/\/+$/, "");
-    const configuration = yield* fetchJson(`${base}/.well-known/openid-configuration`);
-    if (!isRecord(configuration.json)) {
-      return yield* Effect.fail(fail("authorization server metadata was not an object"));
+    let configuration: Record<string, unknown> | undefined;
+    const issuerUrl = yield* Effect.try({
+      try: () => new URL(authorizationServer),
+      catch: () => fail("authorization server address was not a URL"),
+    });
+    for (const metadataUrl of authorizationServerMetadataUrls(issuerUrl.href)) {
+      const fetched = yield* fetchJson(metadataUrl).pipe(Effect.option);
+      if (fetched._tag === "Some" && isRecord(fetched.value.json)) {
+        configuration = fetched.value.json;
+        break;
+      }
     }
-    const authorizationEndpoint = stringField(configuration.json, "authorization_endpoint");
-    const tokenEndpoint = stringField(configuration.json, "token_endpoint");
+    if (configuration === undefined) {
+      return yield* Effect.fail(fail("authorization server metadata could not be found"));
+    }
+    const authorizationEndpoint = stringField(configuration, "authorization_endpoint");
+    const tokenEndpoint = stringField(configuration, "token_endpoint");
     if (authorizationEndpoint === undefined || tokenEndpoint === undefined) {
       return yield* Effect.fail(fail("authorization server metadata is incomplete"));
     }
-    const scopes = configuration.json.scopes_supported;
-    const registrationEndpoint = stringField(configuration.json, "registration_endpoint");
+    const scopes = configuration.scopes_supported;
+    const registrationEndpoint = stringField(configuration, "registration_endpoint");
     return {
       authorizationEndpoint,
       tokenEndpoint,
       ...(registrationEndpoint === undefined ? {} : { registrationEndpoint }),
+      ...(resourceScope === undefined ? {} : { scope: resourceScope }),
       ...(Array.isArray(scopes)
         ? { scopesSupported: scopes.filter((value): value is string => typeof value === "string") }
         : {}),
@@ -205,6 +256,7 @@ export function buildAuthorizationUrl(input: {
   readonly state: string;
   readonly codeChallenge: string;
   readonly resource: string;
+  readonly scope?: string;
 }): string {
   const url = new URL(input.discovery.authorizationEndpoint);
   url.searchParams.set("client_id", input.clientId);
@@ -214,6 +266,9 @@ export function buildAuthorizationUrl(input: {
   url.searchParams.set("code_challenge_method", "S256");
   url.searchParams.set("state", input.state);
   url.searchParams.set("resource", input.resource);
+  if (input.scope !== undefined && input.scope.length > 0) {
+    url.searchParams.set("scope", input.scope);
+  }
   return url.toString();
 }
 

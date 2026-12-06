@@ -264,7 +264,91 @@ function renderUnavailable(): void {
   renderAuthState(null);
 }
 
+const GITHUB_SIGN_IN_PATH = "/api/auth/github/start";
+
+/**
+ * Sign-in without an auth vendor: the site sends visitors to GitHub (see
+ * AUTH.md) and the server keeps a signed HttpOnly session cookie. Drives the
+ * same data attributes as the Clerk path, so pages need no changes.
+ */
+export function initGithubAuth(): void {
+  const modeRoot = document.querySelector<HTMLElement>("[data-auth-mode]");
+  const guardRoot = document.querySelector<HTMLElement>("[data-auth-guard]");
+
+  const targetFor = (trigger: HTMLElement): string => {
+    if (trigger.dataset.redirectUrl) {
+      return safeRedirectPath(trigger.dataset.redirectUrl, currentPath());
+    }
+    return modeRoot || guardRoot ? initialRedirectTarget() : currentPath();
+  };
+  const goToGithub = (trigger: HTMLElement): void => {
+    window.location.assign(
+      `${GITHUB_SIGN_IN_PATH}?redirect_url=${encodeURIComponent(targetFor(trigger))}`,
+    );
+  };
+  const signOut = async (): Promise<void> => {
+    try {
+      await fetch("/api/auth/logout", { method: "POST", credentials: "same-origin" });
+    } catch (error) {
+      console.error("Failed to sign out", error);
+    }
+    setAuthHint(false);
+    renderAuthState(null);
+    window.location.assign(guardRoot ? "/" : currentPath());
+  };
+
+  const bind = (selector: string, handler: (trigger: HTMLElement) => void): void => {
+    document.querySelectorAll<HTMLElement>(selector).forEach((trigger) => {
+      trigger.addEventListener("click", (event) => {
+        event.preventDefault();
+        handler(trigger);
+      });
+    });
+  };
+  bind("[data-clerk-sign-in]", goToGithub);
+  bind("[data-clerk-sign-up]", goToGithub);
+  bind("[data-clerk-profile]", () => window.location.assign("/dashboard"));
+  bind("[data-clerk-sign-out]", () => void signOut());
+
+  // Anonymous readers never call the API; returning visitors and auth pages do.
+  if (!modeRoot && !guardRoot && !hasAuthHint()) {
+    renderAuthState(null);
+    return;
+  }
+  void (async () => {
+    try {
+      const response = await fetch("/api/me", { credentials: "same-origin", cache: "no-store" });
+      if (!response.ok) throw new Error(`Not signed in (${response.status})`);
+      const body = (await response.json()) as {
+        user: { id: string; email: string; firstName: string; lastName: string; imageUrl: string };
+        synced?: boolean;
+      };
+      const snapshot: AuthUserSnapshot = {
+        id: body.user.id,
+        email: body.user.email,
+        firstName: body.user.firstName,
+        fullName: `${body.user.firstName} ${body.user.lastName}`.trim(),
+        imageUrl: body.user.imageUrl,
+      };
+      setAuthHint(true);
+      renderAuthState(snapshot);
+      if (modeRoot) {
+        window.location.replace(initialRedirectTarget());
+        return;
+      }
+      setText("[data-auth-sync-status]", body.synced ? "Account saved." : "");
+    } catch {
+      setAuthHint(false);
+      renderAuthState(null);
+    }
+  })();
+}
+
 export function initAuth(): void {
+  if (document.documentElement.dataset.githubAuth === "1") {
+    initGithubAuth();
+    return;
+  }
   const publishableKey = document.documentElement.dataset.clerkPublishableKey ?? "";
   const hasAuthTriggers =
     document.querySelector(
