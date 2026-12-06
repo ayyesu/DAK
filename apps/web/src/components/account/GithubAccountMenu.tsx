@@ -55,12 +55,12 @@ export function GithubSidebarSignIn() {
 
 export function GithubSidebarAvatar() {
   const account = useGithubAccount();
+  const token = account?.token ?? null;
 
+  // Validate the stored session whenever it changes.
   useEffect(() => {
-    if (account !== null) void refreshGithubAccount();
-    // Validate the stored session once when the avatar first appears.
-    // oxlint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+    if (token !== null) void refreshGithubAccount();
+  }, [token]);
 
   if (!hasGithubAccountConfig() || account === null) return null;
 
