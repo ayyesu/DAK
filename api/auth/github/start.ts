@@ -10,7 +10,7 @@ import {
   sessionSigningKey,
   signDesktopExchange,
   verifySession,
-} from "../../_lib/session";
+} from "../../_lib/session.js";
 
 export const STATE_COOKIE = "dak_oauth";
 const STATE_TTL_SECONDS = 10 * 60;

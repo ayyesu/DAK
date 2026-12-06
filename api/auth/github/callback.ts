@@ -1,5 +1,5 @@
 import * as NodeCrypto from "node:crypto";
-import { upsertUser } from "../../_lib/users";
+import { upsertUser } from "../../_lib/users.js";
 import {
   cookieHeader,
   desktopReturnUrl,
@@ -12,8 +12,8 @@ import {
   sessionSigningKey,
   signDesktopExchange,
   signSession,
-} from "../../_lib/session";
-import { STATE_COOKIE } from "./start";
+} from "../../_lib/session.js";
+import { STATE_COOKIE } from "./start.js";
 
 function fail(message: string, status = 400): Response {
   return new Response(

@@ -1,4 +1,4 @@
-import { authConfigured, authenticate } from "./_lib/authenticate";
+import { authConfigured, authenticate } from "./_lib/authenticate.js";
 import {
   describeAccountMcpPresets,
   getAccountMcpPresetIds,
@@ -7,7 +7,7 @@ import {
   setAccountOpenConnectorSetup,
   validateAccountMcpPresetIds,
   validateOpenConnectorSetup,
-} from "./_lib/accountMcp";
+} from "./_lib/accountMcp.js";
 
 /**
  * The desktop app (file:// origin), local web dev, the deployed website, and

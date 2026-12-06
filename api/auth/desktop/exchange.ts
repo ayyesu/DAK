@@ -4,7 +4,7 @@ import {
   sessionSigningKey,
   signSession,
   verifyDesktopExchange,
-} from "../../_lib/session";
+} from "../../_lib/session.js";
 
 /**
  * The desktop app (dak://app), local web dev, the deployed website, and the

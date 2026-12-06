@@ -1,5 +1,5 @@
 import { Webhook } from "svix";
-import { clerkUserToRow, deleteUser, upsertUser, type ClerkUserLike } from "../_lib/users";
+import { clerkUserToRow, deleteUser, upsertUser, type ClerkUserLike } from "../_lib/users.js";
 
 interface ClerkWebhookEvent {
   type: string;

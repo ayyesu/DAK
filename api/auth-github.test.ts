@@ -1,7 +1,7 @@
 import * as NodeCrypto from "node:crypto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
-import { GET as accountMcpHandler } from "./account-mcp";
-import { authenticate } from "./_lib/authenticate";
+import { GET as accountMcpHandler } from "./account-mcp.js";
+import { authenticate } from "./_lib/authenticate.js";
 import {
   desktopReturnUrl,
   safeRedirectPath,
@@ -11,12 +11,12 @@ import {
   signSession,
   verifyDesktopExchange,
   verifySession,
-} from "./_lib/session";
-import { POST as exchangeHandler } from "./auth/desktop/exchange";
-import { GET as callbackHandler } from "./auth/github/callback";
-import { GET as startHandler } from "./auth/github/start";
-import { POST as logoutHandler } from "./auth/logout";
-import { GET as meHandler } from "./me";
+} from "./_lib/session.js";
+import { POST as exchangeHandler } from "./auth/desktop/exchange.js";
+import { GET as callbackHandler } from "./auth/github/callback.js";
+import { GET as startHandler } from "./auth/github/start.js";
+import { POST as logoutHandler } from "./auth/logout.js";
+import { GET as meHandler } from "./me.js";
 
 const ENV_KEYS = [
   "CLERK_SECRET_KEY",

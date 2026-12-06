@@ -1,6 +1,6 @@
 import { createClerkClient } from "@clerk/backend";
-import { authConfigured, authenticate } from "./_lib/authenticate";
-import { clerkUserToRow, upsertUser, type UserRow } from "./_lib/users";
+import { authConfigured, authenticate } from "./_lib/authenticate.js";
+import { clerkUserToRow, upsertUser, type UserRow } from "./_lib/users.js";
 
 function json(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), {

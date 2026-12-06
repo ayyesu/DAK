@@ -1,4 +1,4 @@
-import { cookieHeader, SESSION_COOKIE } from "../_lib/session";
+import { cookieHeader, SESSION_COOKIE } from "../_lib/session.js";
 
 /** POST /api/auth/logout. Same-origin only, so another site cannot sign a visitor out. */
 async function handler(request: Request): Promise<Response> {
