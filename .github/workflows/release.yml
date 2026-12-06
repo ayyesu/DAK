@@ -348,10 +348,11 @@ jobs:
       - name: Test
         run: vp run --filter dak test --shard ${{ matrix.shard }}/${{ strategy.job-total }}
 
-  # Public Clerk/relay values come from repository variables (Settings ->
+  # Public account/relay values come from repository variables (Settings ->
   # Secrets and variables -> Actions -> Variables). They are public by design
-  # and baked into the bundle. Leave them unset to build without hosted
-  # sign-in; set CLERK_PUBLISHABLE_KEY to enable the optional account.
+  # and baked into the bundle. The account API URL enables the optional
+  # GitHub sign-in in desktop/web builds and defaults to the hosted website;
+  # the Clerk/relay values additionally enable DAK Connect relay linking.
   relay_public_config:
     name: Resolve DAK Connect public config
     needs: [resolve_commit]
@@ -363,6 +364,7 @@ jobs:
       clerk_jwt_template: ${{ steps.config.outputs.clerk_jwt_template }}
       clerk_cli_oauth_client_id: ${{ steps.config.outputs.clerk_cli_oauth_client_id }}
       relay_url: ${{ steps.config.outputs.relay_url }}
+      account_api_url: ${{ steps.config.outputs.account_api_url }}
     steps:
       - id: config
         name: Emit DAK Connect public config from repository variables
@@ -372,17 +374,21 @@ jobs:
           CLERK_JWT_TEMPLATE: ${{ vars.CLERK_JWT_TEMPLATE }}
           CLERK_CLI_OAUTH_CLIENT_ID: ${{ vars.CLERK_CLI_OAUTH_CLIENT_ID }}
           DAK_RELAY_URL: ${{ vars.DAK_RELAY_URL }}
+          DAK_ACCOUNT_API_URL: ${{ vars.DAK_ACCOUNT_API_URL }}
         run: |
+          ACCOUNT_API_URL="${DAK_ACCOUNT_API_URL:-https://dak-code.vercel.app}"
+          echo "::notice::GitHub account sign-in will use the account API at ${ACCOUNT_API_URL}."
           if [ -n "$CLERK_PUBLISHABLE_KEY" ]; then
-            echo "::notice::Clerk publishable key configured; optional sign-in will be available in this build."
+            echo "::notice::Clerk publishable key configured; DAK Connect relay linking will be available in this build."
           else
-            echo "::notice::No Clerk publishable key configured; the bundle is built without hosted sign-in."
+            echo "::notice::No Clerk publishable key configured; the bundle is built without relay linking."
           fi
           {
             echo "clerk_publishable_key=${CLERK_PUBLISHABLE_KEY}"
             echo "clerk_jwt_template=${CLERK_JWT_TEMPLATE}"
             echo "clerk_cli_oauth_client_id=${CLERK_CLI_OAUTH_CLIENT_ID}"
             echo "relay_url=${DAK_RELAY_URL}"
+            echo "account_api_url=${ACCOUNT_API_URL}"
           } >> "$GITHUB_OUTPUT"
 
   # The platform-independent JS (server bundle, web client, Electron main) is
@@ -402,6 +408,7 @@ jobs:
       DAK_CLERK_JWT_TEMPLATE: ${{ needs.relay_public_config.outputs.clerk_jwt_template }}
       DAK_CLERK_CLI_OAUTH_CLIENT_ID: ${{ needs.relay_public_config.outputs.clerk_cli_oauth_client_id }}
       DAK_RELAY_URL: ${{ needs.relay_public_config.outputs.relay_url }}
+      DAK_ACCOUNT_API_URL: ${{ needs.relay_public_config.outputs.account_api_url }}
     steps:
       - name: Checkout
         uses: actions/checkout@v6

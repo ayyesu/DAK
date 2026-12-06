@@ -68,6 +68,8 @@ interface StoredOAuth {
   readonly tokenEndpoint: string;
   readonly authorizationEndpoint: string;
   readonly redirectUri: string;
+  /** Scope the server asked for when DAK registered, reused on every re-sign-in. */
+  readonly scope?: string;
   readonly accessToken?: string;
   readonly refreshToken?: string;
   readonly expiresAtMs?: number;
@@ -120,6 +122,7 @@ const sanitizeStoredOAuth = (value: unknown, nowMs: number): StoredOAuth | undef
     pendingStartedAtMs !== undefined &&
     nowMs - pendingStartedAtMs <= OAUTH_PENDING_TTL_MS;
   const clientSecret = str("clientSecret");
+  const scope = str("scope");
   const accessToken = str("accessToken");
   const refreshToken = str("refreshToken");
   return {
@@ -129,6 +132,7 @@ const sanitizeStoredOAuth = (value: unknown, nowMs: number): StoredOAuth | undef
     tokenEndpoint,
     authorizationEndpoint,
     redirectUri,
+    ...(scope === undefined ? {} : { scope }),
     ...(accessToken === undefined ? {} : { accessToken }),
     ...(refreshToken === undefined ? {} : { refreshToken }),
     ...(typeof record.expiresAtMs === "number" ? { expiresAtMs: record.expiresAtMs } : {}),
@@ -810,6 +814,7 @@ export const make: Effect.Effect<
           tokenEndpoint: discovery.tokenEndpoint,
           authorizationEndpoint: discovery.authorizationEndpoint,
           redirectUri: callback.redirectUri,
+          ...(discovery.scope === undefined ? {} : { scope: discovery.scope }),
         };
       }
       const randomToken = Effect.gen(function* () {
@@ -840,6 +845,7 @@ export const make: Effect.Effect<
         state,
         codeChallenge: challenge,
         resource: input.url,
+        ...(base.scope === undefined ? {} : { scope: base.scope }),
       });
       const uuid = (yield* crypto.randomUUIDv4.pipe(Effect.orDie)).replaceAll("-", "");
       const updatedAt = DateTime.formatIso(yield* DateTime.now);

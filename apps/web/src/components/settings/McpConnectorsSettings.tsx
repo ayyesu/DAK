@@ -1,4 +1,3 @@
-import { useAuth } from "@clerk/react";
 import {
   AuthSettingsWriteScope,
   type EnvironmentId,
@@ -9,11 +8,13 @@ import { squashAtomCommandFailure } from "@dak/client-runtime/state/runtime";
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import {
-  hasClerkIdentityConfig,
-  resolveAccountApiUrl,
-  resolveHostedGatewayUrl,
-} from "~/cloud/publicConfig";
-import { useDakConnectAuthPrompt } from "../clerk/useDakConnectAuthPrompt";
+  currentRoutePath,
+  readStoredGithubAccount,
+  refreshGithubAccount,
+  startGithubSignIn,
+  useGithubAccount,
+} from "~/cloud/githubAccount";
+import { resolveAccountApiUrl, resolveHostedGatewayUrl } from "~/cloud/publicConfig";
 
 import { requestConfirmDialog } from "~/confirmDialog";
 import { useEnvironmentQuery } from "~/state/query";
@@ -474,7 +475,7 @@ function McpConnectorsControls({ environmentId }: { environmentId: EnvironmentId
         {authLinkFor(OPENCONNECTOR_TARGET)}
       </SettingsRow>
 
-      {hasClerkIdentityConfig() && accountApiUrl !== null ? (
+      {accountApiUrl !== null ? (
         <AccountMcpControls
           accountApiUrl={accountApiUrl}
           connectors={connectors}
@@ -677,8 +678,8 @@ function AccountMcpControls({
   readonly onApplyOpenConnectorSetup: (endpointUrl: string) => void;
   readonly onApplyPreset: (preset: McpConnectorPreset) => Promise<boolean>;
 }) {
-  const { getToken, isLoaded, isSignedIn } = useAuth({ treatPendingAsSignedOut: false });
-  const { openAuthPrompt } = useDakConnectAuthPrompt();
+  const account = useGithubAccount();
+  const isSignedIn = account !== null;
   const [savedIds, setSavedIds] = useState<ReadonlyArray<string> | null>(null);
   const [savedOpenConnector, setSavedOpenConnector] = useState<AccountOpenConnectorSetup | null>(
     null,
@@ -689,7 +690,7 @@ function AccountMcpControls({
 
   const accountRequest = useCallback(
     async (init?: RequestInit): Promise<{ presetIds?: unknown; openConnector?: unknown }> => {
-      const token = await getToken();
+      const token = readStoredGithubAccount()?.token;
       if (!token) throw new Error("Your sign-in expired. Sign in again.");
       const response = await fetch(`${accountApiUrl}/api/account-mcp`, {
         ...init,
@@ -707,7 +708,7 @@ function AccountMcpControls({
       }
       return (await response.json()) as { presetIds?: unknown; openConnector?: unknown };
     },
-    [accountApiUrl, getToken],
+    [accountApiUrl],
   );
 
   const readOpenConnector = useCallback((value: unknown): AccountOpenConnectorSetup | null => {
@@ -718,11 +719,19 @@ function AccountMcpControls({
       : null;
   }, []);
 
+  const handleSignIn = () => {
+    setNotice(null);
+    void startGithubSignIn({ next: currentRoutePath() }).catch((error: unknown) => {
+      setNotice(error instanceof Error ? error.message : "GitHub sign-in could not be opened.");
+    });
+  };
+
   useEffect(() => {
     if (!isSignedIn || loadAttemptedRef.current) return;
     loadAttemptedRef.current = true;
     void (async () => {
       try {
+        await refreshGithubAccount();
         const body = await accountRequest();
         setSavedIds(
           Array.isArray(body.presetIds)
@@ -736,19 +745,23 @@ function AccountMcpControls({
     })();
   }, [accountRequest, isSignedIn, readOpenConnector]);
 
-  if (!isLoaded) return null;
-
   if (!isSignedIn) {
     return (
       <SettingsRow
         title="MCPs on every computer"
-        description="Sign in to save this computer's MCP servers to your account and apply them on your other computers with one click."
+        description="Sign in with GitHub to save this computer's MCP servers to your account and apply them on your other computers with one click."
         control={
-          <Button size="xs" variant="outline" onClick={openAuthPrompt}>
-            Sign in
+          <Button size="xs" variant="outline" onClick={handleSignIn}>
+            Sign in with GitHub
           </Button>
         }
-      />
+      >
+        {notice !== null ? (
+          <p role="status" className="mt-2 text-xs text-muted-foreground">
+            {notice}
+          </p>
+        ) : null}
+      </SettingsRow>
     );
   }
 

@@ -56,7 +56,11 @@ vi.mock("../../hooks/useCopyToClipboard", () => ({
 }));
 vi.mock("../../cloud/publicConfig", () => ({
   hasCloudPublicConfig: () => false,
-  hasClerkIdentityConfig: () => false,
+}));
+vi.mock("../../cloud/githubAccount", () => ({
+  hasGithubAccountConfig: () => false,
+  startGithubSignIn: vi.fn(),
+  useGithubAccount: () => null,
 }));
 vi.mock("../clerk/useDakConnectAuthPrompt", () => ({ useDakConnectAuthPrompt: vi.fn() }));
 vi.mock("../../onboarding/firstRun", () => ({

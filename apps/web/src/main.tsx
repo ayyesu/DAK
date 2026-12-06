@@ -6,7 +6,7 @@ import "./index.css";
 
 import { prepareProviderAuthDelivery } from "./providerAuthDelivery";
 import { isElectron } from "./env";
-import { hasClerkIdentityConfig } from "./cloud/publicConfig";
+import { hasCloudPublicConfig } from "./cloud/publicConfig";
 import { getRouter } from "./router";
 import {
   syncDocumentElectronPlatformClasses,
@@ -43,14 +43,16 @@ window.addEventListener("vite:preloadError", (event) => {
 
 const app = <AppRoot router={router} />;
 
-// Managed auth mounts whenever a Clerk publishable key is configured: the
-// full cloud config additionally enables relay-backed DAK Connect, while a
-// key alone enables the optional account sign-in. The Electron Clerk provider
-// bundles the full clerk-js runtime. Loading only the selected runtime as a
-// split chunk keeps every Clerk byte out of the startup graph for local-mode
-// users, and keeps the bundled clerk-js out of the browser build entirely.
+// The optional account is GitHub sign-in through the hosted account API (see
+// cloud/githubAccount.ts) and needs no provider here. Clerk mounts only for a
+// full DAK Connect cloud config (publishable key + JWT template + relay),
+// where relay linking still authenticates with Clerk tokens. The Electron
+// Clerk provider bundles the full clerk-js runtime. Loading only the selected
+// runtime as a split chunk keeps every Clerk byte out of the startup graph
+// for local-mode and GitHub-account users, and keeps the bundled clerk-js out
+// of the browser build entirely.
 const managedAuthShellModule =
-  clerkPublishableKey && hasClerkIdentityConfig()
+  clerkPublishableKey && hasCloudPublicConfig()
     ? isElectron
       ? import("./components/clerk/ElectronManagedAuthShell")
       : import("./components/clerk/BrowserManagedAuthShell")

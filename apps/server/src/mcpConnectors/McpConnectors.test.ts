@@ -11,6 +11,7 @@ import { HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http";
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import * as McpConnectors from "./McpConnectors.ts";
 import * as injection from "./injection.ts";
+import * as oauth from "./oauth.ts";
 
 const makeSecretStore = () => {
   const values = new Map<string, Uint8Array>();
@@ -51,17 +52,24 @@ const layerFor = (status = 200, seenAuthorization?: Array<string | undefined>) =
   );
 
 /** Router fake for one MCP authorization server rooted on the loopback test host. */
-const makeOAuthHttpClient = (seen: Array<string>) =>
+const makeOAuthHttpClient = (seen: Array<string>, style: OAuthServerStyle = "legacy") =>
   Layer.succeed(
     HttpClient.HttpClient,
     HttpClient.make((request) =>
-      Effect.succeed(HttpClientResponse.fromWeb(request, routeOAuthRequest(request, seen))),
+      Effect.succeed(HttpClientResponse.fromWeb(request, routeOAuthRequest(request, seen, style))),
     ),
   );
+
+/**
+ * `standard` mirrors a server that publishes only RFC 8414 metadata (as DAK's own
+ * `/mcp` does) and names scopes on the resource; `legacy` is the OIDC-only server.
+ */
+type OAuthServerStyle = "legacy" | "standard";
 
 const routeOAuthRequest = (
   request: HttpClientRequest.HttpClientRequest,
   seen: Array<string>,
+  style: OAuthServerStyle = "legacy",
 ): Response => {
   const url = new URL(String(request.url));
   seen.push(`${request.method} ${url.pathname}`);
@@ -82,9 +90,22 @@ const routeOAuthRequest = (
         });
   }
   if (url.pathname === "/.well-known/oauth-protected-resource") {
-    return json({ authorization_servers: ["http://127.0.0.1:9/as"] });
+    return json({
+      authorization_servers: ["http://127.0.0.1:9/as"],
+      ...(style === "standard"
+        ? { scopes_supported: ["orchestration:read", "orchestration:operate"] }
+        : {}),
+    });
   }
-  if (url.pathname === "/as/.well-known/openid-configuration") {
+  if (style === "standard" && url.pathname === "/.well-known/oauth-authorization-server/as") {
+    return json({
+      authorization_endpoint: "http://127.0.0.1:9/as/authorize",
+      token_endpoint: "http://127.0.0.1:9/as/token",
+      registration_endpoint: "http://127.0.0.1:9/as/register",
+      token_endpoint_auth_methods_supported: ["none"],
+    });
+  }
+  if (style === "legacy" && url.pathname === "/as/.well-known/openid-configuration") {
     return json({
       authorization_endpoint: "http://127.0.0.1:9/as/authorize",
       token_endpoint: "http://127.0.0.1:9/as/token",
@@ -99,12 +120,12 @@ const routeOAuthRequest = (
   return new Response("", { status: 404 });
 };
 
-const layerForOAuth = (seen: Array<string>) =>
+const layerForOAuth = (seen: Array<string>, style: OAuthServerStyle = "legacy") =>
   McpConnectors.make.pipe(
     Effect.map((service) => service),
     Layer.effect(McpConnectors.McpConnectors),
     Layer.provide(makeSecretStore()),
-    Layer.provide(makeOAuthHttpClient(seen)),
+    Layer.provide(makeOAuthHttpClient(seen, style)),
     Layer.provide(NodeCrypto.layer),
   );
 
@@ -231,6 +252,51 @@ describe("McpConnectors", () => {
       assert.isTrue(seen.includes("POST /as/token"));
     }),
   );
+
+  it.effect(
+    "signs in to a server that only publishes RFC 8414 metadata and asks for its scopes",
+    () =>
+      Effect.gen(function* () {
+        const seen: Array<string> = [];
+        yield* Effect.gen(function* () {
+          const connectors = yield* McpConnectors.McpConnectors;
+          const started = yield* connectors.connect({ url: LOCAL, name: "Standard" });
+          assert.strictEqual(started.connector.status, "needs-sign-in");
+          assert.ok(started.authorizationUrl);
+          const authorize = new URL(started.authorizationUrl ?? "http://invalid");
+          assert.strictEqual(authorize.pathname, "/as/authorize");
+          assert.strictEqual(
+            authorize.searchParams.get("scope"),
+            "orchestration:read orchestration:operate",
+          );
+        }).pipe(Effect.provide(layerForOAuth(seen, "standard")));
+        assert.isTrue(seen.includes("GET /.well-known/oauth-authorization-server/as"));
+      }),
+  );
+
+  it.effect("sends no scope when the server names none", () =>
+    Effect.gen(function* () {
+      const seen: Array<string> = [];
+      yield* Effect.gen(function* () {
+        const connectors = yield* McpConnectors.McpConnectors;
+        const started = yield* connectors.connect({ url: LOCAL, name: "Legacy" });
+        const authorize = new URL(started.authorizationUrl ?? "http://invalid");
+        assert.isFalse(authorize.searchParams.has("scope"));
+      }).pipe(Effect.provide(layerForOAuth(seen)));
+    }),
+  );
+
+  it("lists authorization-server metadata locations in MCP spec order", () => {
+    assert.deepEqual(oauth.authorizationServerMetadataUrls("https://auth.example.com"), [
+      "https://auth.example.com/.well-known/oauth-authorization-server",
+      "https://auth.example.com/.well-known/openid-configuration",
+    ]);
+    assert.deepEqual(oauth.authorizationServerMetadataUrls("https://example.com/tenant1/"), [
+      "https://example.com/.well-known/oauth-authorization-server/tenant1",
+      "https://example.com/.well-known/openid-configuration/tenant1",
+      "https://example.com/tenant1/.well-known/openid-configuration",
+    ]);
+  });
 
   it.effect("parses gateway service lists tolerantly", () =>
     Effect.sync(() => {

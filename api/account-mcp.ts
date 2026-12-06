@@ -1,4 +1,4 @@
-import { verifyToken } from "@clerk/backend";
+import { authConfigured, authenticate } from "./_lib/authenticate";
 import {
   describeAccountMcpPresets,
   getAccountMcpPresetIds,
@@ -18,6 +18,8 @@ export function allowedAccountMcpOrigin(origin: string | null): string | null {
   if (origin === null) return null;
   if (
     origin === "null" ||
+    origin === "dak://app" ||
+    origin === "dak-dev://app" ||
     origin === "https://dak-code.vercel.app" ||
     origin === "https://app.dak.codes" ||
     /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/u.test(origin)
@@ -50,24 +52,14 @@ function json(request: Request, body: unknown, status = 200): Response {
 }
 
 async function userIdFromRequest(request: Request): Promise<string | null> {
-  const secretKey = process.env.CLERK_SECRET_KEY;
-  if (!secretKey) return null;
-  const authorization = request.headers.get("authorization") ?? "";
-  const token = authorization.startsWith("Bearer ") ? authorization.slice("Bearer ".length) : "";
-  if (!token) return null;
-  try {
-    const claims = await verifyToken(token, { secretKey });
-    return claims.sub ?? null;
-  } catch {
-    return null;
-  }
+  return (await authenticate(request))?.id ?? null;
 }
 
 /**
  * GET/PUT /api/account-mcp
  *
- * The signed-in user's saved MCP preset set. Desktop/web calls this with the
- * Clerk session token to save the connectors on one computer and apply them
+ * The signed-in user's saved MCP preset set. Desktop/web calls this with its
+ * DAK session token to save the connectors on one computer and apply them
  * on the next; agents on each computer then receive them through that
  * environment's normal connector flow.
  */
@@ -78,7 +70,7 @@ export default async function handler(request: Request): Promise<Response> {
   if (request.method !== "GET" && request.method !== "PUT") {
     return json(request, { error: "method_not_allowed" }, 405);
   }
-  if (!process.env.CLERK_SECRET_KEY) {
+  if (!authConfigured()) {
     return json(request, { error: "auth_not_configured" }, 500);
   }
   if (!process.env.DATABASE_URL) {

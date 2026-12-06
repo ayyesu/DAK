@@ -1,4 +1,4 @@
-import { useAuth, useUser } from "@clerk/react";
+import { useAuth } from "@clerk/react";
 import { useAtomValue } from "@effect/atom-react";
 import type {
   AgentSessionProjectCandidate,
@@ -37,7 +37,12 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { TYPOGRAPHY_ADVANCED_STORAGE_KEY } from "../../appearanceFonts";
 import { useLocalStorage } from "../../hooks/useLocalStorage";
-import { hasClerkIdentityConfig, hasCloudPublicConfig } from "../../cloud/publicConfig";
+import {
+  hasGithubAccountConfig,
+  startGithubSignIn,
+  useGithubAccount,
+} from "../../cloud/githubAccount";
+import { hasCloudPublicConfig } from "../../cloud/publicConfig";
 import { PRIVACY_POLICY_URL } from "../../legalLinks";
 import { useDakConnectAuthPrompt } from "../clerk/useDakConnectAuthPrompt";
 import { useCompleteOnboarding } from "../../onboarding/firstRun";
@@ -104,7 +109,7 @@ import { formatRelativeTime } from "../../timestampFormat";
  * First-run welcome wizard. Rendered over the workspace at `/welcome` on a
  * fresh install (no completed-onboarding flag, empty workspace). Flow per the
  * onboarding overhaul spec: optional account (only in builds configured with
- * a Clerk publishable key) → connection choice → sign-in/pair (remote paths) →
+ * an account API, signed in with GitHub) → connection choice → sign-in/pair (remote paths) →
  * managed Codex setup or an inline CLI terminal → project import → main screen.
  * Every step past the connection gate is skippable, and the account step is
  * skippable too; the whole wizard is re-runnable by clearing the flag.
@@ -128,7 +133,7 @@ export function WelcomeWizard({
   readonly onDone: (projectRef?: ScopedProjectRef) => void | Promise<void>;
 }) {
   const completeOnboarding = useCompleteOnboarding();
-  const identityEnabled = hasClerkIdentityConfig();
+  const identityEnabled = hasGithubAccountConfig();
   const cloudEnabled = hasCloudPublicConfig();
   const [step, setStep] = useState<WizardStep>(() =>
     resumeEnvironmentId ? "agents" : identityEnabled ? "account" : "connection",
@@ -331,10 +336,12 @@ export function WelcomeWizard({
 // ── Step 0: optional account ─────────────────────────────────
 
 /**
- * Optional identity sign-in, shown only in builds configured with a Clerk
- * publishable key. Signing in never gates local work: it gives the user one
- * account across devices, so connecting this computer (DAK Connect, or a
- * pairing link) makes their threads available wherever they sign in next.
+ * Optional identity sign-in, shown only in builds configured with an account
+ * API. Signing in runs through GitHub on the DAK website, so someone already
+ * signed in there lands straight back signed in here. Signing in never gates
+ * local work: it gives the user one account across devices, so connecting
+ * this computer (DAK Connect, or a pairing link) makes their threads
+ * available wherever they sign in next.
  */
 function AccountStep({
   cloudEnabled,
@@ -345,10 +352,18 @@ function AccountStep({
   readonly onContinue: () => void;
   readonly onFunnelEvent: (event: InstallFunnelEventName) => void;
 }) {
-  const { isLoaded, isSignedIn } = useAuth({ treatPendingAsSignedOut: false });
-  const { user } = useUser();
-  const { openAuthPrompt } = useDakConnectAuthPrompt();
-  const signedInAs = user?.fullName ?? user?.primaryEmailAddress?.emailAddress ?? null;
+  const account = useGithubAccount();
+  const isSignedIn = account !== null;
+  const [signInError, setSignInError] = useState<string | null>(null);
+  const signedInAs = account?.user.name || account?.user.email || null;
+  const handleSignIn = () => {
+    setSignInError(null);
+    void startGithubSignIn({ next: "/welcome" }).catch((error: unknown) => {
+      setSignInError(
+        error instanceof Error ? error.message : "GitHub sign-in could not be opened.",
+      );
+    });
+  };
   const funnelRecordedRef = useRef(false);
   useEffect(() => {
     if (isSignedIn && !funnelRecordedRef.current) {
@@ -419,13 +434,18 @@ function AccountStep({
               >
                 Skip for now
               </Button>
-              <Button autoFocus disabled={!isLoaded} onClick={openAuthPrompt}>
-                Sign in or create account
+              <Button autoFocus onClick={handleSignIn}>
+                Continue with GitHub
               </Button>
             </>
           )}
         </div>
       </div>
+      {signInError !== null ? (
+        <p role="alert" className="mt-3 text-sm text-destructive">
+          {signInError}
+        </p>
+      ) : null}
     </StepShell>
   );
 }

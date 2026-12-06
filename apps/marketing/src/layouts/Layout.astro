@@ -37,6 +37,12 @@ const clerkPublishableKey =
   import.meta.env.VITE_CLERK_PUBLISHABLE_KEY ||
   "";
 
+// Free sign-in (see AUTH.md): GitHub sign-in is on when its OAuth app is set up.
+// The client id is public by design; the secret stays with the /api functions.
+const githubAuth = Boolean(
+  process.env.GITHUB_CLIENT_ID && (process.env.GITHUB_CLIENT_SECRET || process.env.DAK_SESSION_SECRET),
+);
+
 // Social preview card, shared by og:image and twitter:image. Link unfurlers
 // (Instagram, iMessage, X, Slack) want a 1200x630 jpg or png at an absolute URL.
 // The source is a 2x export so the downscale stays sharp.
@@ -62,7 +68,11 @@ const assetPrefix = "../".repeat(Astro.url.pathname.split("/").filter(Boolean).l
 const relativeAsset = (src: string) => `${assetPrefix}${src.replace(/^\//, "")}`;
 ---
 
-<html lang="en" data-clerk-publishable-key={clerkPublishableKey || undefined}>
+<html
+  lang="en"
+  data-clerk-publishable-key={clerkPublishableKey || undefined}
+  data-github-auth={githubAuth ? "1" : undefined}
+>
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
