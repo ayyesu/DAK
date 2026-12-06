@@ -104,22 +104,50 @@ function setAuthHint(signedIn: boolean): void {
   }
 }
 
+const CLERK_LOAD_TIMEOUT_MS = 15_000;
+
 function loadClerkUiBundle(domain: string): Promise<void> {
   return new Promise((resolve, reject) => {
+    let settled = false;
+    const finish = (complete: () => void): void => {
+      if (settled) return;
+      settled = true;
+      globalThis.clearTimeout(timer);
+      complete();
+    };
+    const timer = globalThis.setTimeout(
+      () => finish(() => reject(new Error("Timed out loading the Clerk UI bundle"))),
+      CLERK_LOAD_TIMEOUT_MS,
+    );
     const script = document.createElement("script");
     script.src = `https://${domain}/npm/@clerk/ui@1/dist/ui.browser.js`;
     script.async = true;
     script.crossOrigin = "anonymous";
-    script.addEventListener("load", () => resolve(), { once: true });
+    script.addEventListener("load", () => finish(resolve), { once: true });
     script.addEventListener(
       "error",
-      () => reject(new Error("Failed to load the Clerk UI bundle")),
+      () => finish(() => reject(new Error("Failed to load the Clerk UI bundle"))),
       {
         once: true,
       },
     );
     document.head.appendChild(script);
   });
+}
+
+export async function withClerkLoadTimeout<T>(promise: Promise<T>): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<never>((_resolve, reject) => {
+    timer = globalThis.setTimeout(
+      () => reject(new Error("Timed out loading Clerk")),
+      CLERK_LOAD_TIMEOUT_MS,
+    );
+  });
+  try {
+    return await Promise.race([promise, timeout]);
+  } finally {
+    if (timer !== undefined) globalThis.clearTimeout(timer);
+  }
 }
 
 function currentPath(): string {
@@ -144,15 +172,17 @@ async function loadClerk(publishableKey: string): Promise<ClerkInstance> {
   const target = initialRedirectTarget();
   const uiCtor = (window as { __internal_ClerkUICtor?: unknown }).__internal_ClerkUICtor;
   const ui = uiCtor ? ({ ClerkUI: uiCtor } as NonNullable<LoadOptions>["ui"]) : undefined;
-  await clerk.load({
-    ui,
-    appearance: APPEARANCE,
-    signInUrl: "/sign-in",
-    signUpUrl: "/sign-up",
-    signInFallbackRedirectUrl: target,
-    signUpFallbackRedirectUrl: target,
-    afterSignOutUrl: "/",
-  });
+  await withClerkLoadTimeout(
+    clerk.load({
+      ui,
+      appearance: APPEARANCE,
+      signInUrl: "/sign-in",
+      signUpUrl: "/sign-up",
+      signInFallbackRedirectUrl: target,
+      signUpFallbackRedirectUrl: target,
+      afterSignOutUrl: "/",
+    }),
+  );
   return clerk;
 }
 
@@ -291,41 +321,75 @@ export function initAuth(): void {
 
   const openSignIn = async (trigger: HTMLElement): Promise<void> => {
     if (!publishableKey) return;
-    const clerk = await loadClerkOnce();
-    const target = resolveTarget(trigger);
-    clerk.openSignIn({
-      appearance: APPEARANCE,
-      forceRedirectUrl: target,
-      signInUrl: "/sign-in",
-      signUpUrl: "/sign-up",
-    });
+    try {
+      const clerk = await loadClerkOnce();
+      const target = resolveTarget(trigger);
+      clerk.openSignIn({
+        appearance: APPEARANCE,
+        forceRedirectUrl: target,
+        signInUrl: "/sign-in",
+        signUpUrl: "/sign-up",
+      });
+    } catch (error) {
+      // A sign-in control must never look dead: fall back to the dedicated
+      // page, which reports the failure instead of doing nothing.
+      console.error("Failed to open sign-in", error);
+      if (window.location.pathname !== "/sign-in") {
+        const redirect = trigger.dataset.redirectUrl
+          ? `?redirect_url=${encodeURIComponent(safeRedirectPath(trigger.dataset.redirectUrl, "/dashboard"))}`
+          : "";
+        window.location.assign(`/sign-in${redirect}`);
+      }
+    }
   };
 
   const openSignUp = async (trigger: HTMLElement): Promise<void> => {
     if (!publishableKey) return;
-    const clerk = await loadClerkOnce();
-    const target = resolveTarget(trigger);
-    clerk.openSignUp({
-      appearance: APPEARANCE,
-      forceRedirectUrl: target,
-      signInUrl: "/sign-in",
-    });
+    try {
+      const clerk = await loadClerkOnce();
+      const target = resolveTarget(trigger);
+      clerk.openSignUp({
+        appearance: APPEARANCE,
+        forceRedirectUrl: target,
+        signInUrl: "/sign-in",
+      });
+    } catch (error) {
+      console.error("Failed to open sign-up", error);
+      if (window.location.pathname !== "/sign-up") {
+        const redirect = trigger.dataset.redirectUrl
+          ? `?redirect_url=${encodeURIComponent(safeRedirectPath(trigger.dataset.redirectUrl, "/dashboard"))}`
+          : "";
+        window.location.assign(`/sign-up${redirect}`);
+      }
+    }
   };
 
   const openProfile = async (): Promise<void> => {
     if (!publishableKey) return;
-    const clerk = await loadClerkOnce();
-    clerk.openUserProfile({ appearance: APPEARANCE });
+    try {
+      const clerk = await loadClerkOnce();
+      clerk.openUserProfile({ appearance: APPEARANCE });
+    } catch (error) {
+      console.error("Failed to open account profile", error);
+      if (window.location.pathname !== "/dashboard") {
+        window.location.assign("/dashboard");
+      }
+    }
   };
 
   const signOut = async (): Promise<void> => {
     if (!publishableKey) return;
-    const clerk = await loadClerkOnce();
-    lastSyncedUserId = null;
-    await clerk.signOut();
-    renderAuthState(null);
-    if (document.querySelector("[data-auth-guard]")) {
-      window.location.assign("/");
+    try {
+      const clerk = await loadClerkOnce();
+      lastSyncedUserId = null;
+      await clerk.signOut();
+    } catch (error) {
+      console.error("Failed to sign out", error);
+    } finally {
+      renderAuthState(null);
+      if (document.querySelector("[data-auth-guard]")) {
+        window.location.assign("/");
+      }
     }
   };
 
