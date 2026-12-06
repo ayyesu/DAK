@@ -128,3 +128,8 @@ export default async function handler(request: Request): Promise<Response> {
     return json(request, { error: "database_write_failed" }, 500);
   }
 }
+
+// Vercel's Node runtime dispatches /api files by named method exports.
+export const GET = handler;
+export const PUT = handler;
+export const OPTIONS = handler;

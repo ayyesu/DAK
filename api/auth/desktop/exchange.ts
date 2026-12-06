@@ -104,3 +104,7 @@ export default async function handler(request: Request): Promise<Response> {
     user: { id: claims.sub, email: claims.email, name: claims.name, image: claims.image },
   });
 }
+
+// Vercel's Node runtime dispatches /api files by named method exports.
+export const POST = handler;
+export const OPTIONS = handler;

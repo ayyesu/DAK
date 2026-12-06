@@ -12,9 +12,9 @@ import {
   verifyDesktopExchange,
   verifySession,
 } from "./_lib/session";
-import exchangeHandler from "./auth/desktop/exchange";
+import exchangeHandler, { POST as exchangePOST } from "./auth/desktop/exchange";
 import callbackHandler from "./auth/github/callback";
-import startHandler from "./auth/github/start";
+import startHandler, { GET as startGET } from "./auth/github/start";
 import logoutHandler from "./auth/logout";
 import meHandler from "./me";
 
@@ -58,6 +58,16 @@ const cookieValue = (response: Response, name: string) =>
     .find((entry) => entry.startsWith(`${name}=`))
     ?.split(";")[0]
     ?.slice(name.length + 1);
+
+describe("vercel handler signature", () => {
+  // Vercel's Node runtime dispatches /api files by named method exports, not
+  // the legacy default-export function. Without these the deployed function
+  // throws before the handler body ever runs (500 FUNCTION_INVOCATION_FAILED).
+  it("wires the named method exports to the handlers", () => {
+    expect(startGET).toBe(startHandler);
+    expect(exchangePOST).toBe(exchangeHandler);
+  });
+});
 
 describe("session tokens", () => {
   it("round-trips and rejects tampering, expiry and the wrong key", () => {
