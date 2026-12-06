@@ -188,10 +188,14 @@ export function WelcomeWizard({
     (event: InstallFunnelEventName) => {
       const environmentId = primaryEnvironment?.environmentId ?? setupIds[0];
       if (!environmentId) return;
-      void recordFunnelCommand({
-        environmentId,
-        input: { event, identityConfigured: identityEnabled },
-      });
+      try {
+        void recordFunnelCommand({
+          environmentId,
+          input: { event, identityConfigured: identityEnabled },
+        });
+      } catch {
+        // Best-effort telemetry must never break setup completion.
+      }
     },
     [identityEnabled, primaryEnvironment, recordFunnelCommand, setupIds],
   );

@@ -42,6 +42,7 @@ const state = vi.hoisted(() => ({
   pair: vi.fn(),
   createProject: vi.fn(),
   importThreads: vi.fn(),
+  recordFunnel: vi.fn(),
   complete: vi.fn<() => Promise<void>>(),
   done: vi.fn(),
 }));
@@ -66,6 +67,7 @@ vi.mock("../../state/server", () => ({
     providersValueAtom: (id: EnvironmentId) => state.providers.get(id)!,
     configValueAtom: (id: EnvironmentId) => state.configs.get(id)!,
     refreshProviders: "refresh",
+    recordInstallFunnelEvent: "recordFunnel",
   },
 }));
 vi.mock("../../state/terminal", () => ({
@@ -73,7 +75,15 @@ vi.mock("../../state/terminal", () => ({
 }));
 vi.mock("../../state/use-atom-command", () => ({
   useAtomCommand: (
-    command: "open" | "write" | "close" | "refresh" | "pair" | "createProject" | "importThreads",
+    command:
+      | "open"
+      | "write"
+      | "close"
+      | "refresh"
+      | "pair"
+      | "createProject"
+      | "importThreads"
+      | "recordFunnel",
   ) => state[command],
 }));
 vi.mock("../../connection/onboarding", () => ({ connectPairing: "pair" }));

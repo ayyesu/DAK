@@ -28,6 +28,7 @@ const state = vi.hoisted(() => ({
   candidates: [] as AgentSessionProjectCandidate[],
   createProject: vi.fn(),
   importThreads: vi.fn(),
+  recordFunnel: vi.fn(),
   refreshProviders: vi.fn(),
   connectPairing: vi.fn(),
   completeOnboarding: vi.fn(),
@@ -80,6 +81,7 @@ vi.mock("../../state/server", () => ({
     providersValueAtom: () => state.providers,
     configValueAtom: () => state.config,
     refreshProviders: "refreshProviders",
+    recordInstallFunnelEvent: "recordFunnel",
   },
 }));
 vi.mock("../../state/entities", async () => {
@@ -124,7 +126,12 @@ vi.mock("../ui/tooltip", () => ({ Tooltip: "div", TooltipTrigger: "span", Toolti
 vi.mock("../../connection/onboarding", () => ({ connectPairing: "connectPairing" }));
 vi.mock("../../state/use-atom-command", () => ({
   useAtomCommand: (
-    command: "createProject" | "importThreads" | "refreshProviders" | "connectPairing",
+    command:
+      | "createProject"
+      | "importThreads"
+      | "refreshProviders"
+      | "connectPairing"
+      | "recordFunnel",
   ) => state[command],
 }));
 vi.mock("../../state/terminal", () => ({ terminalEnvironment: {} }));
