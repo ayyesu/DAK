@@ -63,7 +63,7 @@ async function userIdFromRequest(request: Request): Promise<string | null> {
  * on the next; agents on each computer then receive them through that
  * environment's normal connector flow.
  */
-export default async function handler(request: Request): Promise<Response> {
+async function handler(request: Request): Promise<Response> {
   if (request.method === "OPTIONS") {
     return new Response(null, { status: 204, headers: corsHeaders(request) });
   }

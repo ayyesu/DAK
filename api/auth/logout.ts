@@ -1,7 +1,7 @@
 import { cookieHeader, SESSION_COOKIE } from "../_lib/session";
 
 /** POST /api/auth/logout. Same-origin only, so another site cannot sign a visitor out. */
-export default async function handler(request: Request): Promise<Response> {
+async function handler(request: Request): Promise<Response> {
   if (request.method !== "POST") return new Response(null, { status: 405 });
   const origin = request.headers.get("origin");
   if (origin !== null && origin !== new URL(request.url).origin) {

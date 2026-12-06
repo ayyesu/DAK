@@ -17,7 +17,7 @@ function json(body: unknown, status = 200): Response {
  * Clerk webhook remains the durable path, so a database problem downgrades
  * to `synced: false` instead of failing the request.
  */
-export default async function handler(request: Request): Promise<Response> {
+async function handler(request: Request): Promise<Response> {
   if (request.method !== "GET") {
     return json({ error: "method_not_allowed" }, 405);
   }

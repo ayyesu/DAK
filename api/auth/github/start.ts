@@ -39,7 +39,7 @@ function html(message: string, status: number): Response {
  * is skipped entirely and the exchange code is issued straight away — that is
  * what makes the desktop sign-in sync with the website account.
  */
-export default async function handler(request: Request): Promise<Response> {
+async function handler(request: Request): Promise<Response> {
   if (request.method !== "GET") return new Response(null, { status: 405 });
   const clientId = process.env.GITHUB_CLIENT_ID;
   if (!clientId || !sessionSigningKey()) {

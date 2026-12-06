@@ -52,7 +52,7 @@ const githubHeaders = (token: string) => ({
  * once, then drops the GitHub token: DAK keeps only a signed session and never
  * gets to act on the user's GitHub account.
  */
-export default async function handler(request: Request): Promise<Response> {
+async function handler(request: Request): Promise<Response> {
   if (request.method !== "GET") return new Response(null, { status: 405 });
   const clientId = process.env.GITHUB_CLIENT_ID;
   const clientSecret = process.env.GITHUB_CLIENT_SECRET;

@@ -21,7 +21,7 @@ function json(body: unknown, status = 200): Response {
  * Dashboard's webhook key page. Requests without a valid signature are
  * rejected before any database work happens.
  */
-export default async function handler(request: Request): Promise<Response> {
+async function handler(request: Request): Promise<Response> {
   if (request.method !== "POST") {
     return json({ error: "method_not_allowed" }, 405);
   }

@@ -1,6 +1,6 @@
 import * as NodeCrypto from "node:crypto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
-import accountMcpHandler from "./account-mcp";
+import { GET as accountMcpHandler } from "./account-mcp";
 import { authenticate } from "./_lib/authenticate";
 import {
   desktopReturnUrl,
@@ -12,11 +12,11 @@ import {
   verifyDesktopExchange,
   verifySession,
 } from "./_lib/session";
-import exchangeHandler, { POST as exchangePOST } from "./auth/desktop/exchange";
-import callbackHandler from "./auth/github/callback";
-import startHandler, { GET as startGET } from "./auth/github/start";
-import logoutHandler from "./auth/logout";
-import meHandler from "./me";
+import { POST as exchangeHandler } from "./auth/desktop/exchange";
+import { GET as callbackHandler } from "./auth/github/callback";
+import { GET as startHandler } from "./auth/github/start";
+import { POST as logoutHandler } from "./auth/logout";
+import { GET as meHandler } from "./me";
 
 const ENV_KEYS = [
   "CLERK_SECRET_KEY",
@@ -63,9 +63,11 @@ describe("vercel handler signature", () => {
   // Vercel's Node runtime dispatches /api files by named method exports, not
   // the legacy default-export function. Without these the deployed function
   // throws before the handler body ever runs (500 FUNCTION_INVOCATION_FAILED).
-  it("wires the named method exports to the handlers", () => {
-    expect(startGET).toBe(startHandler);
-    expect(exchangePOST).toBe(exchangeHandler);
+  // These tests import through the named exports themselves.
+  it("handles requests through the named GET export", async () => {
+    delete process.env.GITHUB_CLIENT_ID;
+    const response = await startHandler(new Request("https://dak.example/api/auth/github/start"));
+    expect(response.status).toBe(503);
   });
 });
 
