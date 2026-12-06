@@ -111,9 +111,13 @@ function loadClerkUiBundle(domain: string): Promise<void> {
     script.async = true;
     script.crossOrigin = "anonymous";
     script.addEventListener("load", () => resolve(), { once: true });
-    script.addEventListener("error", () => reject(new Error("Failed to load the Clerk UI bundle")), {
-      once: true,
-    });
+    script.addEventListener(
+      "error",
+      () => reject(new Error("Failed to load the Clerk UI bundle")),
+      {
+        once: true,
+      },
+    );
     document.head.appendChild(script);
   });
 }
