@@ -1,4 +1,4 @@
-import { ensureUsersTable, getPool } from "./db";
+import { ensureUsersTable, getPool } from "./db.js";
 
 export interface UserRow {
   clerkId: string;

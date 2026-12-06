@@ -4,7 +4,7 @@ import {
   sessionSigningKey,
   signSession,
   verifyDesktopExchange,
-} from "../../_lib/session";
+} from "../../_lib/session.js";
 
 /**
  * The desktop app (dak://app), local web dev, the deployed website, and the
@@ -58,7 +58,7 @@ function json(request: Request, body: unknown, status = 200): Response {
  * five-minute life. The returned session is the same dak1 token the website
  * uses, so the desktop account and the website account are one identity.
  */
-export default async function handler(request: Request): Promise<Response> {
+async function handler(request: Request): Promise<Response> {
   if (request.method === "OPTIONS") {
     return new Response(null, { status: 204, headers: corsHeaders(request) });
   }

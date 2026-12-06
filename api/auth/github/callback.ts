@@ -1,5 +1,5 @@
 import * as NodeCrypto from "node:crypto";
-import { upsertUser } from "../../_lib/users";
+import { upsertUser } from "../../_lib/users.js";
 import {
   cookieHeader,
   desktopReturnUrl,
@@ -12,8 +12,8 @@ import {
   sessionSigningKey,
   signDesktopExchange,
   signSession,
-} from "../../_lib/session";
-import { STATE_COOKIE } from "./start";
+} from "../../_lib/session.js";
+import { STATE_COOKIE } from "./start.js";
 
 function fail(message: string, status = 400): Response {
   return new Response(
@@ -52,7 +52,7 @@ const githubHeaders = (token: string) => ({
  * once, then drops the GitHub token: DAK keeps only a signed session and never
  * gets to act on the user's GitHub account.
  */
-export default async function handler(request: Request): Promise<Response> {
+async function handler(request: Request): Promise<Response> {
   if (request.method !== "GET") return new Response(null, { status: 405 });
   const clientId = process.env.GITHUB_CLIENT_ID;
   const clientSecret = process.env.GITHUB_CLIENT_SECRET;

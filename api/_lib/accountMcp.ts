@@ -1,4 +1,4 @@
-import { ensureAccountMcpPresetsTable, ensureAccountOpenConnectorTable, getPool } from "./db";
+import { ensureAccountMcpPresetsTable, ensureAccountOpenConnectorTable, getPool } from "./db.js";
 
 export interface AccountMcpPresetInfo {
   readonly presetId: string;

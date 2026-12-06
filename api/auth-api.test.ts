@@ -1,10 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it } from "vite-plus/test";
-import accountMcpHandler, { allowedAccountMcpOrigin } from "./account-mcp";
-import { validateAccountMcpPresetIds, validateOpenConnectorSetup } from "./_lib/accountMcp";
-import { CREATE_USERS_TABLE } from "./_lib/db";
-import { clerkUserToRow } from "./_lib/users";
-import meHandler from "./me";
-import clerkWebhookHandler from "./webhooks/clerk";
+import { allowedAccountMcpOrigin, GET as accountMcpHandler } from "./account-mcp.js";
+import { validateAccountMcpPresetIds, validateOpenConnectorSetup } from "./_lib/accountMcp.js";
+import { CREATE_USERS_TABLE } from "./_lib/db.js";
+import { clerkUserToRow } from "./_lib/users.js";
+import { GET as meHandler } from "./me.js";
+import { POST as clerkWebhookHandler } from "./webhooks/clerk.js";
 
 const ENV_KEYS = ["CLERK_SECRET_KEY", "CLERK_WEBHOOK_SIGNING_SECRET", "DATABASE_URL"] as const;
 let savedEnv: Record<string, string | undefined> = {};

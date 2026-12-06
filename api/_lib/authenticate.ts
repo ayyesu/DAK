@@ -5,7 +5,7 @@ import {
   SESSION_COOKIE,
   sessionSigningKey,
   verifySession,
-} from "./session";
+} from "./session.js";
 
 export interface AuthenticatedUser {
   /** `github:<id>` for first-party sessions, a Clerk user id otherwise. */

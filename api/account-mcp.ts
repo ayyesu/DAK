@@ -1,4 +1,4 @@
-import { authConfigured, authenticate } from "./_lib/authenticate";
+import { authConfigured, authenticate } from "./_lib/authenticate.js";
 import {
   describeAccountMcpPresets,
   getAccountMcpPresetIds,
@@ -7,7 +7,7 @@ import {
   setAccountOpenConnectorSetup,
   validateAccountMcpPresetIds,
   validateOpenConnectorSetup,
-} from "./_lib/accountMcp";
+} from "./_lib/accountMcp.js";
 
 /**
  * The desktop app (file:// origin), local web dev, the deployed website, and
@@ -63,7 +63,7 @@ async function userIdFromRequest(request: Request): Promise<string | null> {
  * on the next; agents on each computer then receive them through that
  * environment's normal connector flow.
  */
-export default async function handler(request: Request): Promise<Response> {
+async function handler(request: Request): Promise<Response> {
   if (request.method === "OPTIONS") {
     return new Response(null, { status: 204, headers: corsHeaders(request) });
   }

@@ -1,6 +1,6 @@
 import { createClerkClient } from "@clerk/backend";
-import { authConfigured, authenticate } from "./_lib/authenticate";
-import { clerkUserToRow, upsertUser, type UserRow } from "./_lib/users";
+import { authConfigured, authenticate } from "./_lib/authenticate.js";
+import { clerkUserToRow, upsertUser, type UserRow } from "./_lib/users.js";
 
 function json(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), {
@@ -17,7 +17,7 @@ function json(body: unknown, status = 200): Response {
  * Clerk webhook remains the durable path, so a database problem downgrades
  * to `synced: false` instead of failing the request.
  */
-export default async function handler(request: Request): Promise<Response> {
+async function handler(request: Request): Promise<Response> {
   if (request.method !== "GET") {
     return json({ error: "method_not_allowed" }, 405);
   }
