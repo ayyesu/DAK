@@ -1,4 +1,7 @@
+// @effect-diagnostics nodeBuiltinImport:off - The install-age stat reads one file directly so telemetry needs no FileSystem service.
+import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";
+import * as Clock from "effect/Clock";
 import * as Crypto from "effect/Crypto";
 import * as Effect from "effect/Effect";
 import * as Hex from "effect/encoding/Hex";
@@ -314,3 +317,28 @@ export const getTelemetryIdentifierForHome = Effect.fn("getTelemetryIdentifierFo
 export const getTelemetryIdentifier = Effect.suspend(() =>
   getTelemetryIdentifierForHome(NodeOS.homedir()),
 );
+
+/** Whole days between an install's first-seen time and now, never negative. */
+export function installAgeDaysBetween(createdAtMs: number, nowMs: number): number {
+  return Math.max(0, Math.floor((nowMs - createdAtMs) / 86_400_000));
+}
+
+/**
+ * Age of this install in whole days, from the anonymous-id file's creation
+ * time. Installs identified via Codex/Claude may have no such file; those
+ * report no age rather than a wrong one. Takes the path explicitly so it
+ * needs no services beyond the clock.
+ */
+export const getTelemetryInstallAgeDays = (anonymousIdPath: string) =>
+  Effect.gen(function* () {
+    const stats = yield* Effect.tryPromise({
+      try: () => NodeFSP.stat(anonymousIdPath),
+      catch: () => "stat-failed" as const,
+    }).pipe(Effect.option);
+    if (Option.isNone(stats)) {
+      return Option.none<number>();
+    }
+    const createdAtMs = stats.value.birthtimeMs > 0 ? stats.value.birthtimeMs : stats.value.mtimeMs;
+    const nowMs = yield* Clock.currentTimeMillis;
+    return Option.some(installAgeDaysBetween(createdAtMs, nowMs));
+  });

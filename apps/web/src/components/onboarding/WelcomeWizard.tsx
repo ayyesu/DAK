@@ -3,6 +3,7 @@ import { useAtomValue } from "@effect/atom-react";
 import type {
   AgentSessionProjectCandidate,
   EnvironmentId,
+  InstallFunnelEventName,
   ProjectId,
   ProviderInstanceId,
   ScopedProjectRef,
@@ -178,6 +179,22 @@ export function WelcomeWizard({
     : ["connection", "agents", "import"];
   const stages = identityEnabled ? ["Account", ...ONBOARDING_STAGES] : ONBOARDING_STAGES;
   const stageIndex = Math.max(0, orderedSteps.indexOf(step));
+  const recordFunnelCommand = useAtomCommand(serverEnvironment.recordInstallFunnelEvent, {
+    reportFailure: false,
+  });
+  // Anonymous funnel: fixed event names against the hashed install identity,
+  // recorded best-effort through whichever environment is at hand.
+  const recordFunnelEvent = useCallback(
+    (event: InstallFunnelEventName) => {
+      const environmentId = primaryEnvironment?.environmentId ?? setupIds[0];
+      if (!environmentId) return;
+      void recordFunnelCommand({
+        environmentId,
+        input: { event, identityConfigured: identityEnabled },
+      });
+    },
+    [identityEnabled, primaryEnvironment, recordFunnelCommand, setupIds],
+  );
   const finish = useCallback(
     (projectRef?: ScopedProjectRef, importWarning?: string, importedThreadCount = 0) => {
       if (finishingPromiseRef.current !== null) return finishingPromiseRef.current;
@@ -192,6 +209,7 @@ export function WelcomeWizard({
             toastManager.close(completionErrorToastIdRef.current);
             completionErrorToastIdRef.current = null;
           }
+          recordFunnelEvent("onboarding_completed");
           await onDone(projectRef);
           if (importWarning) {
             toastManager.add({
@@ -229,7 +247,7 @@ export function WelcomeWizard({
       finishingPromiseRef.current = completion;
       return completion;
     },
-    [completeOnboarding, onDone],
+    [completeOnboarding, onDone, recordFunnelEvent],
   );
 
   return (
@@ -263,7 +281,11 @@ export function WelcomeWizard({
 
         <WizardPanel holdHeight={isLoadingProjects}>
           {step === "account" ? (
-            <AccountStep cloudEnabled={cloudEnabled} onContinue={() => setStep("connection")} />
+            <AccountStep
+              cloudEnabled={cloudEnabled}
+              onContinue={() => setStep("connection")}
+              onFunnelEvent={recordFunnelEvent}
+            />
           ) : step === "connection" ? (
             <ConnectionStep
               expandPairingInitially={!localAvailable && !hasCloudPublicConfig()}
@@ -313,14 +335,23 @@ export function WelcomeWizard({
 function AccountStep({
   cloudEnabled,
   onContinue,
+  onFunnelEvent,
 }: {
   readonly cloudEnabled: boolean;
   readonly onContinue: () => void;
+  readonly onFunnelEvent: (event: InstallFunnelEventName) => void;
 }) {
   const { isLoaded, isSignedIn } = useAuth({ treatPendingAsSignedOut: false });
   const { user } = useUser();
   const { openAuthPrompt } = useDakConnectAuthPrompt();
   const signedInAs = user?.fullName ?? user?.primaryEmailAddress?.emailAddress ?? null;
+  const funnelRecordedRef = useRef(false);
+  useEffect(() => {
+    if (isSignedIn && !funnelRecordedRef.current) {
+      funnelRecordedRef.current = true;
+      onFunnelEvent("account_signed_in");
+    }
+  }, [isSignedIn, onFunnelEvent]);
 
   return (
     <StepShell
@@ -375,7 +406,13 @@ function AccountStep({
             </Button>
           ) : (
             <>
-              <Button variant="ghost" onClick={onContinue}>
+              <Button
+                variant="ghost"
+                onClick={() => {
+                  onFunnelEvent("account_skipped");
+                  onContinue();
+                }}
+              >
                 Skip for now
               </Button>
               <Button autoFocus disabled={!isLoaded} onClick={openAuthPrompt}>

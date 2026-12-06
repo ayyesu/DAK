@@ -2447,6 +2447,12 @@ const layerWsRpc = (
         [WS_METHODS.serverGetUsageSummary]: (input) => usage.readSummary(input),
         [WS_METHODS.serverRefreshUsageRates]: (_input) => usage.refreshRates,
         [WS_METHODS.serverRetryResourceTelemetry]: (_input) => resourceTelemetry.retry,
+        [WS_METHODS.serverRecordInstallFunnelEvent]: (input) =>
+          analytics
+            .record(`install.funnel.${input.event}`, {
+              identityConfigured: input.identityConfigured,
+            })
+            .pipe(Effect.as({ recorded: true })),
         [WS_METHODS.serverSignalProcess]: (input) => processDiagnostics.signal(input),
         [WS_METHODS.serverReportClientActivity]: (input, metadata) =>
           Ref.update(rpcClientIds, (clientIds) => {

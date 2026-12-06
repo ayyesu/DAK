@@ -341,6 +341,7 @@ import {
   ResourceTelemetryRetryResult,
   ResourceTelemetrySnapshot,
 } from "./resourceTelemetry.ts";
+import { InstallFunnelEventInput, InstallFunnelEventResult } from "./installFunnel.ts";
 import {
   UsageLimitSourceError,
   ProviderConsumeResetCreditInput,
@@ -577,6 +578,7 @@ export const WS_METHODS = {
   serverGetProcessResourceHistory: "server.getProcessResourceHistory",
   serverGetResourceTelemetryHistory: "server.getResourceTelemetryHistory",
   serverRetryResourceTelemetry: "server.retryResourceTelemetry",
+  serverRecordInstallFunnelEvent: "server.recordInstallFunnelEvent",
   serverSignalProcess: "server.signalProcess",
   serverReportClientActivity: "server.reportClientActivity",
   serverReportHostPowerState: "server.reportHostPowerState",
@@ -977,6 +979,12 @@ const WsServerGetResourceTelemetryHistoryRpc = Rpc.make(
 const WsServerRetryResourceTelemetryRpc = Rpc.make(WS_METHODS.serverRetryResourceTelemetry, {
   payload: Schema.Struct({}),
   success: ResourceTelemetryRetryResult,
+  error: EnvironmentAuthorizationError,
+});
+
+const WsServerRecordInstallFunnelEventRpc = Rpc.make(WS_METHODS.serverRecordInstallFunnelEvent, {
+  payload: InstallFunnelEventInput,
+  success: InstallFunnelEventResult,
   error: EnvironmentAuthorizationError,
 });
 
@@ -2188,6 +2196,7 @@ export const WsRpcGroup = RpcGroup.make(
   WsServerGetProcessResourceHistoryRpc,
   WsServerGetResourceTelemetryHistoryRpc,
   WsServerRetryResourceTelemetryRpc,
+  WsServerRecordInstallFunnelEventRpc,
   WsServerGetUsageSummaryRpc,
   WsServerRefreshUsageRatesRpc,
   WsServerSignalProcessRpc,
