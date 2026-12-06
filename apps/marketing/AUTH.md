@@ -99,11 +99,24 @@ never enter the browser bundle.
 1. Add `https://dak-code.vercel.app` (and `http://localhost:4173` for local
    dev) as an allowed origin, and set the sign-in and sign-up URLs to
    `https://dak-code.vercel.app/sign-in` and `/sign-up`.
-2. Create a webhook endpoint pointing at
+   The production frontend domain encoded in the publishable key (for
+   example `clerk.dak-code.vercel.app`) must actually resolve to Clerk:
+   production instances need DNS you control (a CNAME on your own domain),
+   which a `vercel.app` subdomain cannot provide. Without it the modal
+   bundle fails to load and sign-in buttons fall back to the `/sign-in`
+   page. Either use a custom domain for the Clerk production instance, or
+   use a development instance key (`pk_test_…`, `*.accounts.dev` domain)
+   while on `vercel.app`.
+2. For desktop release builds, set the repository **variable**
+   `CLERK_PUBLISHABLE_KEY` (Settings → Secrets and variables → Actions →
+   Variables; it is public, so a variable, not a secret). The release
+   workflow bakes it into the bundle; without it desktop builds show no
+   sign-in entry point at all.
+3. Create a webhook endpoint pointing at
    `https://dak-code.vercel.app/api/webhooks/clerk` with events
    `user.created`, `user.updated`, and `user.deleted`. Copy its signing
    secret into Vercel as `CLERK_WEBHOOK_SIGNING_SECRET`.
-3. Run `vp run auth:db:setup` once with `DATABASE_URL` set to confirm the
+4. Run `vp run auth:db:setup` once with `DATABASE_URL` set to confirm the
    `users` table exists.
 
 ## Notes

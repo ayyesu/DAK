@@ -348,11 +348,10 @@ jobs:
       - name: Test
         run: vp run --filter dak test --shard ${{ matrix.shard }}/${{ strategy.job-total }}
 
-  # This fork has no deployed relay and no Clerk application, so there is nothing
-  # to read and no service to authenticate against. The job keeps its name and its
-  # (empty) outputs so the bundle and desktop jobs downstream keep the same shape.
-  # Fill these in from your own DAK Connect relay and Clerk project to turn the
-  # hosted sign-in path back on; until then clients pair manually with a token.
+  # Public Clerk/relay values come from repository variables (Settings ->
+  # Secrets and variables -> Actions -> Variables). They are public by design
+  # and baked into the bundle. Leave them unset to build without hosted
+  # sign-in; set CLERK_PUBLISHABLE_KEY to enable the optional account.
   relay_public_config:
     name: Resolve DAK Connect public config
     needs: [resolve_commit]
@@ -360,21 +359,30 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 2
     outputs:
-      clerk_publishable_key: ${{ steps.empty.outputs.clerk_publishable_key }}
-      clerk_jwt_template: ${{ steps.empty.outputs.clerk_jwt_template }}
-      clerk_cli_oauth_client_id: ${{ steps.empty.outputs.clerk_cli_oauth_client_id }}
-      relay_url: ${{ steps.empty.outputs.relay_url }}
+      clerk_publishable_key: ${{ steps.config.outputs.clerk_publishable_key }}
+      clerk_jwt_template: ${{ steps.config.outputs.clerk_jwt_template }}
+      clerk_cli_oauth_client_id: ${{ steps.config.outputs.clerk_cli_oauth_client_id }}
+      relay_url: ${{ steps.config.outputs.relay_url }}
     steps:
-      - id: empty
-        name: Emit empty DAK Connect config
+      - id: config
+        name: Emit DAK Connect public config from repository variables
         shell: bash
+        env:
+          CLERK_PUBLISHABLE_KEY: ${{ vars.CLERK_PUBLISHABLE_KEY }}
+          CLERK_JWT_TEMPLATE: ${{ vars.CLERK_JWT_TEMPLATE }}
+          CLERK_CLI_OAUTH_CLIENT_ID: ${{ vars.CLERK_CLI_OAUTH_CLIENT_ID }}
+          DAK_RELAY_URL: ${{ vars.DAK_RELAY_URL }}
         run: |
-          echo "::notice::DAK Connect is not configured on this fork; the bundle is built without relay configuration."
+          if [ -n "$CLERK_PUBLISHABLE_KEY" ]; then
+            echo "::notice::Clerk publishable key configured; optional sign-in will be available in this build."
+          else
+            echo "::notice::No Clerk publishable key configured; the bundle is built without hosted sign-in."
+          fi
           {
-            echo "clerk_publishable_key="
-            echo "clerk_jwt_template="
-            echo "clerk_cli_oauth_client_id="
-            echo "relay_url="
+            echo "clerk_publishable_key=${CLERK_PUBLISHABLE_KEY}"
+            echo "clerk_jwt_template=${CLERK_JWT_TEMPLATE}"
+            echo "clerk_cli_oauth_client_id=${CLERK_CLI_OAUTH_CLIENT_ID}"
+            echo "relay_url=${DAK_RELAY_URL}"
           } >> "$GITHUB_OUTPUT"
 
   # The platform-independent JS (server bundle, web client, Electron main) is

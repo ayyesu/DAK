@@ -1,5 +1,11 @@
-import { describe, expect, it } from "vite-plus/test";
-import { clerkFrontendDomain, displayNameFor, initialsFor, safeRedirectPath } from "./auth";
+import { describe, expect, it, vi } from "vite-plus/test";
+import {
+  clerkFrontendDomain,
+  displayNameFor,
+  initialsFor,
+  safeRedirectPath,
+  withClerkLoadTimeout,
+} from "./auth";
 
 describe("safeRedirectPath", () => {
   it("keeps same-origin paths with query and hash", () => {
@@ -17,6 +23,24 @@ describe("safeRedirectPath", () => {
   it("falls back when missing", () => {
     expect(safeRedirectPath(null)).toBe("/dashboard");
     expect(safeRedirectPath(undefined, "/")).toBe("/");
+  });
+});
+
+describe("withClerkLoadTimeout", () => {
+  it("rejects a load that never settles instead of hanging the click", async () => {
+    vi.useFakeTimers();
+    try {
+      const pending = withClerkLoadTimeout(new Promise(() => {}));
+      const assertion = expect(pending).rejects.toThrow("Timed out loading Clerk");
+      await vi.advanceTimersByTimeAsync(15_000);
+      await assertion;
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("passes through a load that settles in time", async () => {
+    await expect(withClerkLoadTimeout(Promise.resolve("ok"))).resolves.toBe("ok");
   });
 });
 
