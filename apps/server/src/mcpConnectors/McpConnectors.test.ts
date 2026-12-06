@@ -19,27 +19,31 @@ const makeSecretStore = () => {
 };
 
 /** Answers every MCP handshake with a plain JSON-RPC result, or the given status. */
-const makeHttpClient = (status = 200) =>
+const makeHttpClient = (status = 200, seenAuthorization?: Array<string | undefined>) =>
   Layer.succeed(
     HttpClient.HttpClient,
     HttpClient.make((request) =>
-      Effect.succeed(
-        HttpClientResponse.fromWeb(
-          request,
-          status === 200
-            ? Response.json({ jsonrpc: "2.0", id: 1, result: { protocolVersion: "2025-03-26" } })
-            : new Response("", { status }),
+      Effect.sync(() => {
+        seenAuthorization?.push(request.headers.authorization);
+      }).pipe(
+        Effect.as(
+          HttpClientResponse.fromWeb(
+            request,
+            status === 200
+              ? Response.json({ jsonrpc: "2.0", id: 1, result: { protocolVersion: "2025-03-26" } })
+              : new Response("", { status }),
+          ),
         ),
       ),
     ),
   );
 
-const layerFor = (status = 200) =>
+const layerFor = (status = 200, seenAuthorization?: Array<string | undefined>) =>
   McpConnectors.make.pipe(
     Effect.map((service) => service),
     Layer.effect(McpConnectors.McpConnectors),
     Layer.provide(makeSecretStore()),
-    Layer.provide(makeHttpClient(status)),
+    Layer.provide(makeHttpClient(status, seenAuthorization)),
     Layer.provide(NodeCrypto.layer),
   );
 
@@ -91,6 +95,36 @@ describe("McpConnectors", () => {
       assert.strictEqual(failure.reason, "sign-in-required");
       assert.strictEqual((yield* connectors.list).connectors.length, 0);
     }).pipe(Effect.provide(layerFor(401))),
+  );
+
+  it.effect("sends the stored bearer token on probe and forward without returning it", () =>
+    Effect.gen(function* () {
+      const seenAuthorization: Array<string | undefined> = [];
+      yield* Effect.gen(function* () {
+        const connectors = yield* McpConnectors.McpConnectors;
+        const { connector } = yield* connectors.connect({
+          url: LOCAL,
+          name: "OpenConnector",
+          authorizationToken: "runtime-token-1",
+        });
+        assert.strictEqual(connector.status, "connected");
+        assert.isFalse(JSON.stringify(connector).includes("runtime-token-1"));
+        const listed = yield* connectors.list;
+        assert.isFalse(JSON.stringify(listed).includes("runtime-token-1"));
+
+        yield* connectors.forward({
+          connectorId: connector.connectorId,
+          method: "POST",
+          // A provider-supplied credential must never override DAK's own.
+          headers: { authorization: "Bearer provider-token", "content-type": "application/json" },
+          body: new TextEncoder().encode(
+            JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list", params: {} }),
+          ),
+        });
+      }).pipe(Effect.provide(layerFor(200, seenAuthorization)));
+      assert.isTrue(seenAuthorization.length >= 2);
+      assert.isTrue(seenAuthorization.every((value) => value === "Bearer runtime-token-1"));
+    }),
   );
 
   it.effect("disconnect removes the connector from the injection snapshot", () =>

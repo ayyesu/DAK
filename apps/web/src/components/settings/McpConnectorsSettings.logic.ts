@@ -139,7 +139,11 @@ export function connectorLogoKey(presetId: string | null, url: string): string |
     return null;
   }
   for (const key of KNOWN_LOGO_KEYS) {
-    if (key === "github" ? hostname.includes("github") : hostname.includes(key)) return key;
+    const matches =
+      key === "gmail"
+        ? hostname.includes("gmail") || hostname === "mail.google.com"
+        : hostname.includes(key);
+    if (matches) return key;
   }
   return null;
 }
@@ -150,13 +154,48 @@ const KNOWN_LOGO_KEYS: ReadonlySet<string> = new Set([
   "cloudflare",
   "context7",
   "github",
+  "gmail",
   "linear",
   "neon",
+  "notion",
   "sentry",
+  "slack",
   "stripe",
   "supabase",
   "vercel",
 ]);
+
+/**
+ * Services users most often want their agents to reach through the gateway.
+ * Setup happens in the gateway's own console (its account authorization);
+ * DAK only deep-links there, because credentials never enter DAK.
+ */
+export interface PopularService {
+  readonly serviceId: string;
+  readonly name: string;
+}
+
+export const POPULAR_MCP_SERVICES: ReadonlyArray<PopularService> = [
+  { serviceId: "github", name: "GitHub" },
+  { serviceId: "slack", name: "Slack" },
+  { serviceId: "gmail", name: "Gmail" },
+  { serviceId: "notion", name: "Notion" },
+  { serviceId: "linear", name: "Linear" },
+  { serviceId: "supabase", name: "Supabase" },
+  { serviceId: "stripe", name: "Stripe" },
+  { serviceId: "sentry", name: "Sentry" },
+  { serviceId: "cloudflare", name: "Cloudflare" },
+  { serviceId: "vercel", name: "Vercel" },
+];
+
+/** Console root for a gateway endpoint URL, or null when it cannot be parsed. */
+export function gatewayConsoleUrl(endpointUrl: string): string | null {
+  try {
+    return `${new URL(endpointUrl).origin}/`;
+  } catch {
+    return null;
+  }
+}
 
 export interface AccountMcpApplyPlan {
   /** Saved presets this environment can connect right now. */

@@ -27,7 +27,9 @@ import {
   connectorDisplayUrl,
   connectorStatusPresentation,
   describeConnectorProviders,
+  gatewayConsoleUrl,
   groupPresets,
+  POPULAR_MCP_SERVICES,
   planAccountMcpApply,
   shouldPollConnectors,
 } from "./McpConnectorsSettings.logic";
@@ -36,6 +38,8 @@ import { useSettingsScope } from "./SettingsScopeContext";
 import { SettingsRow, SettingsSection } from "./settingsLayout";
 
 const CUSTOM_TARGET = "custom";
+const OPENCONNECTOR_TARGET = "open-connector";
+const OPENCONNECTOR_DEFAULT_URL = "http://localhost:3000/mcp";
 
 export function McpConnectorsSettings() {
   const { environment: selected } = useSettingsScope();
@@ -64,7 +68,9 @@ function McpConnectorsControls({ environmentId }: { environmentId: EnvironmentId
   const [pending, setPending] = useState<string | null>(null);
   const [notice, setNotice] = useState<{ target: string; message: string } | null>(null);
   const [customUrl, setCustomUrl] = useState("");
-  const [customName, setCustomName] = useState("");
+  const [customToken, setCustomToken] = useState("");
+  const [openConnectorUrl, setOpenConnectorUrl] = useState(OPENCONNECTOR_DEFAULT_URL);
+  const [openConnectorToken, setOpenConnectorToken] = useState("");
   const [showNeedsSignIn, setShowNeedsSignIn] = useState(false);
 
   const { data, refresh, dataUpdatedAt } = query;
@@ -86,7 +92,7 @@ function McpConnectorsControls({ environmentId }: { environmentId: EnvironmentId
 
   const runConnect = async (
     target: string,
-    input: { presetId?: string; url?: string; name?: string },
+    input: { presetId?: string; url?: string; name?: string; authorizationToken?: string },
     label: string,
   ): Promise<boolean> => {
     if (!readEnvironmentScope(environmentId, AuthSettingsWriteScope)) return false;
@@ -143,17 +149,49 @@ function McpConnectorsControls({ environmentId }: { environmentId: EnvironmentId
   const handleCustomSubmit = async (event: { preventDefault: () => void }) => {
     event.preventDefault();
     if (urlCheck.kind !== "valid" || disabled || atLimit) return;
-    const name = customName.trim();
+    const token = customToken.trim();
     const connected = await runConnect(
       CUSTOM_TARGET,
-      { url: urlCheck.url, ...(name.length > 0 ? { name } : {}) },
-      name.length > 0 ? name : connectorDisplayUrl(urlCheck.url),
+      {
+        url: urlCheck.url,
+        ...(token.length > 0 ? { authorizationToken: token } : {}),
+      },
+      connectorDisplayUrl(urlCheck.url),
     );
     if (connected) {
       setCustomUrl("");
-      setCustomName("");
+      setCustomToken("");
     }
   };
+
+  const openConnectorCheck = checkCustomUrl(openConnectorUrl);
+  const handleOpenConnectorSubmit = async (event: { preventDefault: () => void }) => {
+    event.preventDefault();
+    if (openConnectorCheck.kind !== "valid" || disabled || atLimit) return;
+    const token = openConnectorToken.trim();
+    const connected = await runConnect(
+      OPENCONNECTOR_TARGET,
+      {
+        url: openConnectorCheck.url,
+        name: "Services gateway",
+        ...(token.length > 0 ? { authorizationToken: token } : {}),
+      },
+      "Services gateway",
+    );
+    if (connected) {
+      setOpenConnectorToken("");
+    }
+  };
+
+  const existingOpenConnector = connectors.find(
+    (connector) => connector.name === "Services gateway",
+  );
+  const openConnectorDraft =
+    openConnectorToken.trim().length > 0 && openConnectorCheck.kind === "valid"
+      ? { endpointUrl: openConnectorCheck.url, hasToken: true }
+      : existingOpenConnector !== undefined
+        ? { endpointUrl: existingOpenConnector.url, hasToken: false }
+        : null;
 
   if (data === null && query.error !== null) {
     return (
@@ -180,6 +218,7 @@ function McpConnectorsControls({ environmentId }: { environmentId: EnvironmentId
     ) : null;
 
   const accountApiUrl = resolveAccountApiUrl();
+  const gatewayConsole = gatewayConsoleUrl(openConnectorUrl);
 
   return (
     <>
@@ -195,6 +234,88 @@ function McpConnectorsControls({ environmentId }: { environmentId: EnvironmentId
         }
       />
 
+      <SettingsRow
+        title={
+          <span className="inline-flex items-center gap-2.5">
+            <McpConnectorLogo presetId={null} url={openConnectorUrl} name="Services gateway" />
+            <span>Your services gateway</span>
+          </span>
+        }
+        description="Connect your apps once — GitHub, Slack, Gmail, Notion and 1,700+ more — and agents here can use them in new sessions. Point this at your gateway runtime (run it locally with Docker, or use a hosted one), paste its token if it asks for one, then set up each service in its console. Tokens stay on this computer; your account syncs only the endpoint URL."
+      >
+        <form className="mt-3 flex flex-col gap-2 sm:flex-row" onSubmit={handleOpenConnectorSubmit}>
+          <Input
+            aria-label="Gateway URL"
+            aria-invalid={openConnectorCheck.kind === "invalid"}
+            placeholder={OPENCONNECTOR_DEFAULT_URL}
+            value={openConnectorUrl}
+            disabled={disabled || atLimit}
+            onChange={(event) => setOpenConnectorUrl(event.target.value)}
+            font="mono"
+            autoComplete="off"
+            spellCheck={false}
+          />
+          <Input
+            aria-label="Gateway token (optional)"
+            type="password"
+            placeholder="Gateway token (optional)"
+            className="sm:w-56"
+            value={openConnectorToken}
+            disabled={disabled || atLimit}
+            onChange={(event) => setOpenConnectorToken(event.target.value)}
+            autoComplete="off"
+          />
+          <Button
+            type="submit"
+            size="sm"
+            disabled={disabled || atLimit || openConnectorCheck.kind !== "valid"}
+          >
+            {pending === OPENCONNECTOR_TARGET ? "Connecting…" : "Connect"}
+          </Button>
+        </form>
+        {openConnectorCheck.kind === "invalid" ? (
+          <p className="mt-1.5 text-xs text-muted-foreground">{openConnectorCheck.message}</p>
+        ) : null}
+        <div className="mt-4 grid grid-cols-2 gap-2 sm:grid-cols-3">
+          {POPULAR_MCP_SERVICES.map((service) => (
+            <div
+              key={service.serviceId}
+              className="flex items-center justify-between gap-2 rounded-lg border border-border bg-background px-3 py-2.5"
+            >
+              <span className="inline-flex min-w-0 items-center gap-2.5">
+                <McpConnectorLogo presetId={service.serviceId} url="" name={service.name} />
+                <span className="truncate text-sm">{service.name}</span>
+              </span>
+              {gatewayConsole === null ? (
+                <span className="shrink-0 text-xs text-muted-foreground">Set up</span>
+              ) : (
+                <a
+                  href={gatewayConsole}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="shrink-0 text-xs text-muted-foreground underline underline-offset-2 hover:text-foreground"
+                >
+                  Set up ↗
+                </a>
+              )}
+            </div>
+          ))}
+        </div>
+        <p className="mt-2 text-xs text-muted-foreground">
+          Self-host with <code className="font-mono">docker compose up</code>{" "}
+          (ghcr.io/oomol-lab/open-connector) or use a hosted gateway.{" "}
+          <a
+            href="https://github.com/oomol-lab/open-connector"
+            target="_blank"
+            rel="noreferrer"
+            className="underline underline-offset-2 hover:text-foreground"
+          >
+            How gateways work
+          </a>
+        </p>
+        {noticeFor(OPENCONNECTOR_TARGET)}
+      </SettingsRow>
+
       {hasClerkIdentityConfig() && accountApiUrl !== null ? (
         <AccountMcpControls
           accountApiUrl={accountApiUrl}
@@ -202,6 +323,8 @@ function McpConnectorsControls({ environmentId }: { environmentId: EnvironmentId
           presets={data.presets}
           disabled={disabled}
           atLimit={atLimit}
+          openConnectorDraft={openConnectorDraft}
+          onApplyOpenConnectorSetup={(endpointUrl) => setOpenConnectorUrl(endpointUrl)}
           onApplyPreset={(preset) =>
             runConnect(`preset:${preset.presetId}`, { presetId: preset.presetId }, preset.name)
           }
@@ -307,6 +430,11 @@ function McpConnectorsControls({ environmentId }: { environmentId: EnvironmentId
       ))}
 
       <SettingsRow
+        title="Direct connections"
+        description="Vendor MCP servers connected one by one, without a gateway. Anything available through the gateway above does not need a row here."
+      />
+
+      <SettingsRow
         title="Custom server"
         description={
           atLimit
@@ -327,12 +455,13 @@ function McpConnectorsControls({ environmentId }: { environmentId: EnvironmentId
             spellCheck={false}
           />
           <Input
-            aria-label="Name (optional)"
-            placeholder="Name (optional)"
+            aria-label="Access token (optional)"
+            type="password"
+            placeholder="Access token (optional)"
             className="sm:w-48"
-            value={customName}
+            value={customToken}
             disabled={disabled || atLimit}
-            onChange={(event) => setCustomName(event.target.value)}
+            onChange={(event) => setCustomToken(event.target.value)}
             autoComplete="off"
           />
           <Button
@@ -352,7 +481,7 @@ function McpConnectorsControls({ environmentId }: { environmentId: EnvironmentId
       {groups.needsSignIn.length === 0 ? null : (
         <SettingsRow
           title="Needs sign-in"
-          description={`${groups.needsSignIn.length} popular servers sign you in with your account, which is not supported yet. They cannot be connected until it is.`}
+          description={`${groups.needsSignIn.length} popular servers sign you in with your account, which direct connections cannot do yet. Connect them through your services gateway above instead — it handles their sign-in for you.`}
           control={
             <Button
               size="xs"
@@ -396,12 +525,19 @@ function McpConnectorsControls({ environmentId }: { environmentId: EnvironmentId
  * themselves still run through each environment, so agents on that computer
  * receive them in new sessions.
  */
+interface AccountOpenConnectorSetup {
+  readonly endpointUrl: string;
+  readonly hasToken: boolean;
+}
+
 function AccountMcpControls({
   accountApiUrl,
   connectors,
   presets,
   disabled,
   atLimit,
+  openConnectorDraft,
+  onApplyOpenConnectorSetup,
   onApplyPreset,
 }: {
   readonly accountApiUrl: string;
@@ -409,17 +545,22 @@ function AccountMcpControls({
   readonly presets: ReadonlyArray<McpConnectorPreset>;
   readonly disabled: boolean;
   readonly atLimit: boolean;
+  readonly openConnectorDraft: AccountOpenConnectorSetup | null;
+  readonly onApplyOpenConnectorSetup: (endpointUrl: string) => void;
   readonly onApplyPreset: (preset: McpConnectorPreset) => Promise<boolean>;
 }) {
   const { getToken, isLoaded, isSignedIn } = useAuth({ treatPendingAsSignedOut: false });
   const { openAuthPrompt } = useDakConnectAuthPrompt();
   const [savedIds, setSavedIds] = useState<ReadonlyArray<string> | null>(null);
+  const [savedOpenConnector, setSavedOpenConnector] = useState<AccountOpenConnectorSetup | null>(
+    null,
+  );
   const [busy, setBusy] = useState<"save" | "apply" | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const loadAttemptedRef = useRef(false);
 
   const accountRequest = useCallback(
-    async (init?: RequestInit): Promise<{ presetIds?: unknown }> => {
+    async (init?: RequestInit): Promise<{ presetIds?: unknown; openConnector?: unknown }> => {
       const token = await getToken();
       if (!token) throw new Error("Your sign-in expired. Sign in again.");
       const response = await fetch(`${accountApiUrl}/api/account-mcp`, {
@@ -436,10 +577,18 @@ function AccountMcpControls({
             : "Account MCPs could not be reached. Try again.",
         );
       }
-      return (await response.json()) as { presetIds?: unknown };
+      return (await response.json()) as { presetIds?: unknown; openConnector?: unknown };
     },
     [accountApiUrl, getToken],
   );
+
+  const readOpenConnector = useCallback((value: unknown): AccountOpenConnectorSetup | null => {
+    if (typeof value !== "object" || value === null) return null;
+    const { endpointUrl, hasToken } = value as Record<string, unknown>;
+    return typeof endpointUrl === "string" && endpointUrl.length > 0
+      ? { endpointUrl, hasToken: hasToken === true }
+      : null;
+  }, []);
 
   useEffect(() => {
     if (!isSignedIn || loadAttemptedRef.current) return;
@@ -452,11 +601,12 @@ function AccountMcpControls({
             ? body.presetIds.filter((id): id is string => typeof id === "string")
             : [],
         );
+        setSavedOpenConnector(readOpenConnector(body.openConnector));
       } catch (error) {
         setNotice(error instanceof Error ? error.message : "Account MCPs could not be loaded.");
       }
     })();
-  }, [accountRequest, isSignedIn]);
+  }, [accountRequest, isSignedIn, readOpenConnector]);
 
   if (!isLoaded) return null;
 
@@ -488,12 +638,18 @@ function AccountMcpControls({
     try {
       const body = await accountRequest({
         method: "PUT",
-        body: JSON.stringify({ presetIds: connectedPresetIds }),
+        body: JSON.stringify({
+          presetIds: connectedPresetIds,
+          ...(openConnectorDraft === null ? {} : { openConnector: openConnectorDraft }),
+        }),
       });
       const saved = Array.isArray(body.presetIds)
         ? body.presetIds.filter((id): id is string => typeof id === "string")
         : connectedPresetIds;
       setSavedIds(saved);
+      if (openConnectorDraft !== null) {
+        setSavedOpenConnector(readOpenConnector(body.openConnector) ?? openConnectorDraft);
+      }
       toastManager.add({
         type: "success",
         title: `Saved ${saved.length} MCP ${saved.length === 1 ? "server" : "servers"} to your account`,
@@ -516,6 +672,21 @@ function AccountMcpControls({
         if (await onApplyPreset(preset)) connected += 1;
       }
       const parts: Array<string> = [];
+      if (savedOpenConnector !== null) {
+        const alreadyHere = connectors.some(
+          (connector) => connector.url === savedOpenConnector.endpointUrl,
+        );
+        if (alreadyHere) {
+          parts.push("Services gateway already here");
+        } else {
+          onApplyOpenConnectorSetup(savedOpenConnector.endpointUrl);
+          parts.push(
+            savedOpenConnector.hasToken
+              ? "Services gateway endpoint filled from your account — paste your gateway token below to finish"
+              : "Services gateway endpoint filled from your account",
+          );
+        }
+      }
       if (connected > 0) parts.push(`Connected ${connected}`);
       if (plan.alreadyConnected > 0) {
         parts.push(`${plan.alreadyConnected} already here`);
@@ -543,16 +714,20 @@ function AccountMcpControls({
       description={
         savedIds === null
           ? "Loading your account MCPs…"
-          : savedIds.length === 0
+          : savedIds.length === 0 && savedOpenConnector === null
             ? "No MCPs saved to your account yet. Connect a server below, then save it here so your other computers get it too."
-            : `Saved to your account: ${savedNames}. Apply them here, or on any other computer where you sign in.`
+            : `Saved to your account: ${[savedNames, savedOpenConnector === null ? null : `Services gateway (${savedOpenConnector.endpointUrl})`].filter(Boolean).join(", ") || "nothing yet"}. Apply them here, or on any other computer where you sign in. Gateway tokens stay on each computer and are never synced.`
       }
       control={
         <div className="flex items-center gap-2">
           <Button
             size="xs"
             variant="outline"
-            disabled={disabled || busy !== null || connectedPresetIds.length === 0}
+            disabled={
+              disabled ||
+              busy !== null ||
+              (connectedPresetIds.length === 0 && openConnectorDraft === null)
+            }
             onClick={() => void handleSave()}
           >
             {busy === "save" ? "Saving…" : "Save connected to account"}
@@ -560,7 +735,12 @@ function AccountMcpControls({
           <Button
             size="xs"
             variant="outline"
-            disabled={disabled || atLimit || busy !== null || (savedIds?.length ?? 0) === 0}
+            disabled={
+              disabled ||
+              atLimit ||
+              busy !== null ||
+              ((savedIds?.length ?? 0) === 0 && savedOpenConnector === null)
+            }
             onClick={() => void handleApply()}
           >
             {busy === "apply" ? "Applying…" : "Apply to this computer"}

@@ -8,6 +8,7 @@ import pg from "pg";
 let pool: pg.Pool | null = null;
 let tableReady: Promise<void> | null = null;
 let accountMcpTableReady: Promise<void> | null = null;
+let accountOpenConnectorTableReady: Promise<void> | null = null;
 
 export const CREATE_USERS_TABLE = `
   CREATE TABLE IF NOT EXISTS users (
@@ -45,6 +46,15 @@ export const CREATE_ACCOUNT_MCP_PRESETS_TABLE = `
   )
 `;
 
+export const CREATE_ACCOUNT_OPEN_CONNECTOR_TABLE = `
+  CREATE TABLE IF NOT EXISTS account_open_connector (
+    clerk_id TEXT PRIMARY KEY,
+    endpoint_url TEXT NOT NULL,
+    has_token BOOLEAN NOT NULL DEFAULT false,
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+  )
+`;
+
 /** Idempotent schema setup, cached per instance after the first call. */
 export function ensureUsersTable(): Promise<void> {
   const ready = (tableReady ??= getPool()
@@ -64,6 +74,18 @@ export function ensureAccountMcpPresetsTable(): Promise<void> {
     .then(() => undefined)
     .catch((error: unknown) => {
       accountMcpTableReady = null;
+      throw error;
+    }));
+  return ready;
+}
+
+/** Idempotent schema setup for account-saved OpenConnector setups. */
+export function ensureAccountOpenConnectorTable(): Promise<void> {
+  const ready = (accountOpenConnectorTableReady ??= getPool()
+    .query(CREATE_ACCOUNT_OPEN_CONNECTOR_TABLE)
+    .then(() => undefined)
+    .catch((error: unknown) => {
+      accountOpenConnectorTableReady = null;
       throw error;
     }));
   return ready;

@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from "vite-plus/test";
 import accountMcpHandler, { allowedAccountMcpOrigin } from "./account-mcp";
-import { validateAccountMcpPresetIds } from "./_lib/accountMcp";
+import { validateAccountMcpPresetIds, validateOpenConnectorSetup } from "./_lib/accountMcp";
 import { CREATE_USERS_TABLE } from "./_lib/db";
 import { clerkUserToRow } from "./_lib/users";
 import meHandler from "./me";
@@ -94,6 +94,20 @@ describe("account MCP presets", () => {
     expect(validateAccountMcpPresetIds(["not-a-preset"])).toBeNull();
     expect(validateAccountMcpPresetIds("github")).toBeNull();
     expect(validateAccountMcpPresetIds([42])).toBeNull();
+  });
+
+  it("validates OpenConnector setups without storing credentials", () => {
+    expect(
+      validateOpenConnectorSetup({ endpointUrl: "https://oc.example.com/mcp", hasToken: true }),
+    ).toEqual({ endpointUrl: "https://oc.example.com/mcp", hasToken: true });
+    expect(
+      validateOpenConnectorSetup({ endpointUrl: "http://localhost:3000/mcp#frag", hasToken: 1 }),
+    ).toEqual({ endpointUrl: "http://localhost:3000/mcp", hasToken: false });
+    expect(
+      validateOpenConnectorSetup({ endpointUrl: "https://u:p@oc.example.com/mcp" }),
+    ).toBeNull();
+    expect(validateOpenConnectorSetup({ endpointUrl: "http://oc.example.com/mcp" })).toBeNull();
+    expect(validateOpenConnectorSetup("https://oc.example.com/mcp")).toBeNull();
   });
 
   it("only grants CORS to the app origins", () => {

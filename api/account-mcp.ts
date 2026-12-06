@@ -2,8 +2,11 @@ import { verifyToken } from "@clerk/backend";
 import {
   describeAccountMcpPresets,
   getAccountMcpPresetIds,
+  getAccountOpenConnectorSetup,
   setAccountMcpPresetIds,
+  setAccountOpenConnectorSetup,
   validateAccountMcpPresetIds,
+  validateOpenConnectorSetup,
 } from "./_lib/accountMcp";
 
 /**
@@ -90,7 +93,12 @@ export default async function handler(request: Request): Promise<Response> {
   try {
     if (request.method === "GET") {
       const presetIds = await getAccountMcpPresetIds(userId);
-      return json(request, { presetIds, presets: describeAccountMcpPresets(presetIds) });
+      const openConnector = await getAccountOpenConnectorSetup(userId);
+      return json(request, {
+        presetIds,
+        presets: describeAccountMcpPresets(presetIds),
+        openConnector,
+      });
     }
 
     let body: unknown;
@@ -99,14 +107,30 @@ export default async function handler(request: Request): Promise<Response> {
     } catch {
       return json(request, { error: "invalid_json" }, 400);
     }
-    const presetIds = validateAccountMcpPresetIds(
-      (body as { presetIds?: unknown } | null)?.presetIds,
-    );
+    const record = body as { presetIds?: unknown; openConnector?: unknown } | null;
+    const presetIds = validateAccountMcpPresetIds(record?.presetIds);
     if (presetIds === null) {
       return json(request, { error: "invalid_preset" }, 400);
     }
+    const hasOpenConnectorField =
+      record !== null && typeof record === "object" && "openConnector" in record;
+    const openConnector = hasOpenConnectorField
+      ? record.openConnector === null
+        ? null
+        : validateOpenConnectorSetup(record.openConnector)
+      : undefined;
+    if (hasOpenConnectorField && openConnector === null && record.openConnector !== null) {
+      return json(request, { error: "invalid_open_connector" }, 400);
+    }
     await setAccountMcpPresetIds(userId, presetIds);
-    return json(request, { presetIds, presets: describeAccountMcpPresets(presetIds) });
+    if (hasOpenConnectorField) {
+      await setAccountOpenConnectorSetup(userId, openConnector ?? null);
+    }
+    return json(request, {
+      presetIds,
+      presets: describeAccountMcpPresets(presetIds),
+      openConnector: await getAccountOpenConnectorSetup(userId),
+    });
   } catch (error) {
     console.error("Account MCP preset request failed", error);
     return json(request, { error: "database_write_failed" }, 500);

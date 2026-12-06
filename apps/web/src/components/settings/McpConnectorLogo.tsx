@@ -3,9 +3,11 @@ import {
   siClickhouse,
   siCloudflare,
   siGithub,
+  siGmail,
   siLinear,
-  siNeon,
+  siNotion,
   siSentry,
+  siSlack,
   siStripe,
   siSupabase,
   siVercel,
@@ -20,9 +22,11 @@ const PRESET_ICONS: Readonly<Record<string, SimpleIcon>> = {
   clickhouse: siClickhouse,
   cloudflare: siCloudflare,
   github: siGithub,
+  gmail: siGmail,
   linear: siLinear,
-  neon: siNeon,
+  notion: siNotion,
   sentry: siSentry,
+  slack: siSlack,
   stripe: siStripe,
   supabase: siSupabase,
   vercel: siVercel,
@@ -31,7 +35,8 @@ const PRESET_ICONS: Readonly<Record<string, SimpleIcon>> = {
 /**
  * Brand mark for a connector. Known vendors render their real logo glyph
  * (currentColor, so the mark stays legible in both themes); anything else,
- * including Context7 which has no simple-icons entry, gets a letter tile.
+ * including Context7 and Neon which have no simple-icons entry at the pinned
+ * version, gets a letter tile.
  */
 export function McpConnectorLogo({
   presetId,

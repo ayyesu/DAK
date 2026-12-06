@@ -44,8 +44,22 @@ const STORE_NAME = "mcp-connectors";
  */
 const LIST_REFRESH_WAIT = "3 seconds";
 
+/**
+ * A saved connector plus the runtime bearer token DAK holds for it (for
+ * example an OpenConnector runtime token). The token lives only in the
+ * secret-store document and is stripped from every client-facing result.
+ */
+interface StoredConnector extends McpConnector {
+  readonly authorizationToken?: string;
+}
+
+const toWireConnector = (connector: StoredConnector): McpConnector => {
+  const { authorizationToken: _authorizationToken, ...wire } = connector;
+  return wire;
+};
+
 interface ConnectorsState {
-  readonly connectors: readonly McpConnector[];
+  readonly connectors: readonly StoredConnector[];
   /** When statuses were last probed; 0 forces one probe on first read. */
   readonly lastProbeAt: number;
 }
@@ -120,19 +134,28 @@ const isStoredConnector = (value: unknown): value is McpConnector => {
  * that fails validation is dropped rather than persisted back malformed; a
  * wholly unreadable document starts empty instead of failing startup.
  */
-const decodeDocument = (bytes: Uint8Array): readonly McpConnector[] => {
+const MAX_AUTHORIZATION_TOKEN_LENGTH = 4096;
+
+const decodeDocument = (bytes: Uint8Array): readonly StoredConnector[] => {
   try {
     const parsed: unknown = JSON.parse(new TextDecoder().decode(bytes));
     if (typeof parsed !== "object" || parsed === null) return [];
     const connectors = (parsed as { connectors?: unknown }).connectors;
     if (!Array.isArray(connectors)) return [];
-    return connectors.filter(isStoredConnector);
+    return connectors.filter(isStoredConnector).map((connector) => {
+      const token = (connector as unknown as Record<string, unknown>).authorizationToken;
+      return typeof token === "string" &&
+        token.trim().length > 0 &&
+        token.length <= MAX_AUTHORIZATION_TOKEN_LENGTH
+        ? { ...connector, authorizationToken: token.trim() }
+        : connector;
+    });
   } catch {
     return [];
   }
 };
 
-const encodeDocument = (connectors: readonly McpConnector[]): Uint8Array =>
+const encodeDocument = (connectors: readonly StoredConnector[]): Uint8Array =>
   new TextEncoder().encode(JSON.stringify({ version: 1, connectors }));
 
 const probeStatus = (outcome: proxy.ProbeOutcome): McpConnectorStatus =>
@@ -164,7 +187,7 @@ const displayNameFor = (
  * until someone opened settings. Only a connector that needs a sign-in is held
  * back, because nothing the provider does can fix that.
  */
-function injectionEntries(connectors: readonly McpConnector[]): injection.ConnectedConnector[] {
+function injectionEntries(connectors: readonly StoredConnector[]): injection.ConnectedConnector[] {
   return connectors
     .filter((connector) => connector.status !== "needs-sign-in")
     .map((connector) => ({
@@ -203,8 +226,10 @@ export const make: Effect.Effect<
   const httpClient = yield* HttpClient.HttpClient;
   const scope = yield* Effect.scope;
   // All service methods are pure bookkeeping; probes run on the shared client.
-  const probe = (url: string) =>
-    proxy.probe(url).pipe(Effect.provideService(HttpClient.HttpClient, httpClient));
+  const probe = (url: string, authorizationToken?: string) =>
+    proxy
+      .probe(url, authorizationToken)
+      .pipe(Effect.provideService(HttpClient.HttpClient, httpClient));
   const forwardViaClient = (input: proxy.ForwardRequest) =>
     proxy.forward(input).pipe(Effect.provideService(HttpClient.HttpClient, httpClient));
 
@@ -227,7 +252,7 @@ export const make: Effect.Effect<
   injection.setConnectedConnectors(injectionEntries(stored));
 
   /** Persists under the ref's semaphore; a disk failure keeps memory authoritative. */
-  const persist = (connectors: readonly McpConnector[]) =>
+  const persist = (connectors: readonly StoredConnector[]) =>
     secrets
       .set(STORE_NAME, encodeDocument(connectors))
       .pipe(
@@ -241,7 +266,9 @@ export const make: Effect.Effect<
    * re-syncing injection only when the list actually changed.
    */
   const commit = <A>(
-    transition: (connectors: readonly McpConnector[]) => readonly [A, readonly McpConnector[]],
+    transition: (
+      connectors: readonly StoredConnector[],
+    ) => readonly [A, readonly StoredConnector[]],
   ): Effect.Effect<A> =>
     SynchronizedRef.modifyEffect(stateRef, (state) =>
       Effect.gen(function* () {
@@ -288,7 +315,7 @@ export const make: Effect.Effect<
         yield* Effect.forEach(
           snapshot,
           (connector) =>
-            probe(connector.url).pipe(
+            probe(connector.url, connector.authorizationToken).pipe(
               Effect.map((outcome) => [connector.connectorId, probeStatus(outcome)] as const),
             ),
           { concurrency: 4 },
@@ -325,7 +352,7 @@ export const make: Effect.Effect<
     yield* Fiber.join(pass).pipe(Effect.timeoutOption(LIST_REFRESH_WAIT));
     const state = yield* SynchronizedRef.get(stateRef);
     return {
-      connectors: [...state.connectors],
+      connectors: state.connectors.map(toWireConnector),
       presets: [...MCP_CONNECTOR_PRESETS],
       remaining: Math.max(0, MCP_CONNECTOR_MAX_COUNT - state.connectors.length),
       checking: yield* Ref.get(refreshInFlight),
@@ -357,21 +384,56 @@ export const make: Effect.Effect<
         );
       }
       const displayName = displayNameFor(input, preset?.name, normalized.url);
+      const trimmedToken = input.authorizationToken?.trim();
+      const authorizationToken =
+        trimmedToken !== undefined && trimmedToken.length > 0 ? trimmedToken : undefined;
+      if (
+        authorizationToken !== undefined &&
+        authorizationToken.length > MAX_AUTHORIZATION_TOKEN_LENGTH
+      ) {
+        return yield* Effect.fail(
+          new McpConnectorError({ reason: "invalid-input", detail: "Access token is too long." }),
+        );
+      }
 
       // Reconnecting an existing row retries its probe rather than duplicating it.
       const existing = (yield* SynchronizedRef.get(stateRef)).connectors.find(
         (connector) => connector.url === normalized.url,
       );
       if (existing !== undefined) {
-        const status = probeStatus(yield* probe(existing.url));
+        if (authorizationToken !== undefined) {
+          const updatedAt = DateTime.formatIso(yield* DateTime.now);
+          yield* commit(
+            (connectors) =>
+              [
+                undefined,
+                connectors.map((connector) =>
+                  connector.connectorId === existing.connectorId
+                    ? { ...connector, authorizationToken, updatedAt }
+                    : connector,
+                ),
+              ] as const,
+          );
+        }
+        const status = probeStatus(
+          yield* probe(existing.url, authorizationToken ?? existing.authorizationToken),
+        );
         yield* updateStatus(existing.connectorId, status);
         const current = (yield* SynchronizedRef.get(stateRef)).connectors.find(
           (connector) => connector.connectorId === existing.connectorId,
         );
-        return { connector: current ?? { ...existing, status } };
+        return {
+          connector: toWireConnector(
+            current ?? {
+              ...existing,
+              status,
+              ...(authorizationToken === undefined ? {} : { authorizationToken }),
+            },
+          ),
+        };
       }
 
-      const outcome = yield* probe(normalized.url);
+      const outcome = yield* probe(normalized.url, authorizationToken);
       if (outcome.kind === "needs-sign-in") {
         return yield* Effect.fail(
           new McpConnectorError({
@@ -392,7 +454,7 @@ export const make: Effect.Effect<
       const uuid = (yield* crypto.randomUUIDv4.pipe(Effect.orDie)).replaceAll("-", "");
       const now = yield* DateTime.now;
       type Landed =
-        | { readonly kind: "created" | "existing"; readonly connector: McpConnector }
+        | { readonly kind: "created" | "existing"; readonly connector: StoredConnector }
         | { readonly kind: "limit" };
       // The duplicate and limit checks run here, under the ref's semaphore: two
       // connects of one URL can both pass the pre-check above while probing.
@@ -411,9 +473,10 @@ export const make: Effect.Effect<
             mcpConnectorServerName(displayName, uuid.slice(0, 4)),
             mcpConnectorServerName(displayName, uuid.slice(0, 6)),
           ].find((candidate) => !taken.has(candidate)) ?? mcpConnectorServerName(displayName, uuid);
-        const connector: McpConnector = {
+        const connector: StoredConnector = {
           connectorId: `${mcpConnectorSlug(displayName)}-${uuid.slice(0, 12)}`,
           presetId: preset?.presetId ?? null,
+          ...(authorizationToken === undefined ? {} : { authorizationToken }),
           name: displayName,
           serverName,
           transport: mcpConnectorLoopbackHostname(new URL(normalized.url).hostname)
@@ -434,7 +497,7 @@ export const make: Effect.Effect<
       if (landed.kind === "limit") {
         return yield* Effect.fail(new McpConnectorError({ reason: "limit" }));
       }
-      return { connector: landed.connector };
+      return { connector: toWireConnector(landed.connector) };
     });
 
   const disconnect: McpConnectorsShape["disconnect"] = (input) =>
@@ -455,6 +518,9 @@ export const make: Effect.Effect<
         url: connector.url,
         method: input.method,
         headers: input.headers,
+        ...(connector.authorizationToken === undefined
+          ? {}
+          : { authorizationToken: connector.authorizationToken }),
         ...(input.body === undefined ? {} : { body: input.body }),
       });
       switch (outcome.kind) {

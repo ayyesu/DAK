@@ -55,7 +55,7 @@ catalog:
   undici: 8.11.2
   pg: 8.23.1
   svix: 1.99.1
-  simple-icons: 16.39.0
+  simple-icons: 13.19.0
   vite: npm:@voidzero-dev/vite-plus-core@1.0.0
   vite-plus: 1.0.0
   ws: 8.22.0

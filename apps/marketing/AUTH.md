@@ -59,6 +59,16 @@ root `.env` so desktop/web builds can reach that API; without it the account
 MCP section stays hidden. OAuth-gated presets are remembered on the account
 and become connectable once connector sign-in exists.
 
+The primary connector flow is a services gateway: one MCP endpoint (a
+self-hosted or hosted OpenConnector runtime, `github.com/oomol-lab/open-connector`)
+that aggregates 1,700+ provider connections behind a single MCP server.
+Settings presents it brand-free as "Your services gateway": the user pastes
+the endpoint URL and an optional runtime token (stored only in the
+environment's connector vault, sent as a bearer header by the proxy, never
+returned to clients), and sets up individual apps in the gateway console.
+The account syncs only the endpoint URL, never the token. Vendor presets
+and custom URLs remain as direct connections underneath.
+
 ## Environment variables
 
 Set these in Vercel (Production and Preview) and in a local

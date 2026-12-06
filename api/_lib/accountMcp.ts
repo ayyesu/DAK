@@ -1,4 +1,4 @@
-import { ensureAccountMcpPresetsTable, getPool } from "./db";
+import { ensureAccountMcpPresetsTable, ensureAccountOpenConnectorTable, getPool } from "./db";
 
 export interface AccountMcpPresetInfo {
   readonly presetId: string;
@@ -77,6 +77,67 @@ export async function getAccountMcpPresetIds(clerkId: string): Promise<ReadonlyA
     [clerkId],
   );
   return result.rows.map((row) => row.preset_id);
+}
+
+export interface AccountOpenConnectorSetup {
+  readonly endpointUrl: string;
+  /** Whether the saving device held a runtime token. The token itself is never synced. */
+  readonly hasToken: boolean;
+}
+
+/**
+ * Validates an account-synced OpenConnector setup: an https MCP endpoint (or
+ * loopback http for a local runtime), no embedded credentials, no query or
+ * fragment. Returns the normalized setup, or null when invalid.
+ */
+export function validateOpenConnectorSetup(input: unknown): AccountOpenConnectorSetup | null {
+  if (typeof input !== "object" || input === null) return null;
+  const { endpointUrl, hasToken } = input as Record<string, unknown>;
+  if (typeof endpointUrl !== "string" || endpointUrl.length > 2048) return null;
+  let parsed: URL;
+  try {
+    parsed = new URL(endpointUrl);
+  } catch {
+    return null;
+  }
+  const isLoopback = parsed.hostname === "localhost" || parsed.hostname === "127.0.0.1";
+  if (parsed.protocol !== "https:" && !(isLoopback && parsed.protocol === "http:")) return null;
+  if (parsed.username.length > 0 || parsed.password.length > 0) return null;
+  parsed.hash = "";
+  parsed.search = "";
+  return { endpointUrl: parsed.toString(), hasToken: hasToken === true };
+}
+
+export async function getAccountOpenConnectorSetup(
+  clerkId: string,
+): Promise<AccountOpenConnectorSetup | null> {
+  await ensureAccountOpenConnectorTable();
+  const result = await getPool().query<{ endpoint_url: string; has_token: boolean }>(
+    "SELECT endpoint_url, has_token FROM account_open_connector WHERE clerk_id = $1",
+    [clerkId],
+  );
+  const row = result.rows[0];
+  return row === undefined ? null : { endpointUrl: row.endpoint_url, hasToken: row.has_token };
+}
+
+export async function setAccountOpenConnectorSetup(
+  clerkId: string,
+  setup: AccountOpenConnectorSetup | null,
+): Promise<void> {
+  await ensureAccountOpenConnectorTable();
+  if (setup === null) {
+    await getPool().query("DELETE FROM account_open_connector WHERE clerk_id = $1", [clerkId]);
+    return;
+  }
+  await getPool().query(
+    `INSERT INTO account_open_connector (clerk_id, endpoint_url, has_token)
+     VALUES ($1, $2, $3)
+     ON CONFLICT (clerk_id) DO UPDATE SET
+       endpoint_url = EXCLUDED.endpoint_url,
+       has_token = EXCLUDED.has_token,
+       updated_at = now()`,
+    [clerkId, setup.endpointUrl, setup.hasToken],
+  );
 }
 
 export async function setAccountMcpPresetIds(

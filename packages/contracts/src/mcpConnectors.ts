@@ -64,11 +64,17 @@ export const McpConnectorsListResult = Schema.Struct({
 });
 export type McpConnectorsListResult = typeof McpConnectorsListResult.Type;
 
-/** Connect by catalog preset, by explicit URL, or both (preset id for provenance). */
+/**
+ * Connect by catalog preset, by explicit URL, or both (preset id for
+ * provenance). `authorizationToken` is a bearer token for runtimes that
+ * require one (for example OpenConnector); it is stored only in the
+ * environment's connector vault and never returned by list/connect results.
+ */
 export const McpConnectorConnectInput = Schema.Struct({
   presetId: Schema.optional(TrimmedNonEmptyString),
   url: Schema.optional(TrimmedNonEmptyString),
   name: Schema.optional(TrimmedNonEmptyString),
+  authorizationToken: Schema.optionalKey(TrimmedNonEmptyString),
 });
 export type McpConnectorConnectInput = typeof McpConnectorConnectInput.Type;
 

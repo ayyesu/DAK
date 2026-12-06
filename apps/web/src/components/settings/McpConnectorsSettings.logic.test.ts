@@ -8,7 +8,9 @@ import {
   connectorLogoKey,
   connectorStatusPresentation,
   describeConnectorProviders,
+  gatewayConsoleUrl,
   groupPresets,
+  POPULAR_MCP_SERVICES,
   planAccountMcpApply,
   shouldPollConnectors,
 } from "./McpConnectorsSettings.logic";
@@ -112,6 +114,16 @@ describe("presentation helpers", () => {
     expect(plan.toConnect.map((p) => p.presetId)).toEqual(["a"]);
     expect(plan.awaitingSignIn.map((p) => p.presetId)).toEqual(["b"]);
     expect(plan.alreadyConnected).toBe(1);
+  });
+
+  it("maps popular services to logo keys and derives the gateway console URL", () => {
+    expect(POPULAR_MCP_SERVICES.map((s) => s.serviceId)).toContain("github");
+    expect(connectorLogoKey("slack", "")).toBe("slack");
+    expect(connectorLogoKey("gmail", "")).toBe("gmail");
+    expect(connectorLogoKey(null, "https://mail.google.com/mail/u/0/")).toBe("gmail");
+    expect(gatewayConsoleUrl("http://localhost:3000/mcp")).toBe("http://localhost:3000/");
+    expect(gatewayConsoleUrl("https://oc.example.com/mcp?x=1")).toBe("https://oc.example.com/");
+    expect(gatewayConsoleUrl("not a url")).toBeNull();
   });
 
   it("polls only while the server reports a health pass in flight", () => {
