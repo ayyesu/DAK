@@ -54,33 +54,24 @@ const fetchJson = (
   url: string,
   init?: { readonly headers?: Record<string, string>; readonly body?: string },
 ) =>
-  outboundFetch({
-    url,
-    method: init?.body === undefined ? "GET" : "POST",
-    headers: { accept: "application/json", ...(init?.headers ?? {}) },
-    ...(init?.body === undefined ? {} : { body: new TextEncoder().encode(init.body) }),
-    timeoutMs: MCP_CONNECTOR_CONNECT_TIMEOUT_MS,
-    maxResponseBytes: MAX_RESPONSE_BYTES,
-  }).pipe(
-    Effect.map((response) => {
-      if (response.status < 200 || response.status >= 300) {
-        throw fail(`discovery request failed with HTTP ${response.status}`);
-      }
-      try {
-        return {
-          headers: response.headers,
-          json: decodeJson(new TextDecoder().decode(response.body)),
-        };
-      } catch {
-        throw fail("discovery response was not JSON");
-      }
-    }),
-    Effect.catch((error) =>
-      error instanceof McpConnectorOAuthError
-        ? Effect.fail(error)
-        : Effect.fail(fail("discovery request failed")),
-    ),
-  );
+  Effect.gen(function* () {
+    const response = yield* outboundFetch({
+      url,
+      method: init?.body === undefined ? "GET" : "POST",
+      headers: { accept: "application/json", ...(init?.headers ?? {}) },
+      ...(init?.body === undefined ? {} : { body: new TextEncoder().encode(init.body) }),
+      timeoutMs: MCP_CONNECTOR_CONNECT_TIMEOUT_MS,
+      maxResponseBytes: MAX_RESPONSE_BYTES,
+    }).pipe(Effect.catch(() => Effect.fail(fail("discovery request failed"))));
+    if (response.status < 200 || response.status >= 300) {
+      return yield* Effect.fail(fail(`discovery request failed with HTTP ${response.status}`));
+    }
+    const json = yield* Effect.try({
+      try: () => decodeJson(new TextDecoder().decode(response.body)),
+      catch: () => fail("discovery response was not JSON"),
+    });
+    return { headers: response.headers, json };
+  });
 
 const initializeBody = encodeJson({
   jsonrpc: "2.0",
