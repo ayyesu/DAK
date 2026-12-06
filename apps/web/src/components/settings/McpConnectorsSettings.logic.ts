@@ -33,15 +33,15 @@ export function connectorStatusPresentation(
       return {
         label: "Needs sign-in",
         variant: "error",
-        hint: "This server wants a sign-in, which is not supported yet. Agents do not receive it.",
+        hint: "Finish the sign-in in your browser, and this turns connected. Agents do not receive it until then.",
       };
   }
 }
 
 export interface PresetGroups {
-  /** Presets that can connect today. */
+  /** Every open preset; OAuth ones connect through the browser sign-in flow. */
   readonly available: ReadonlyArray<McpConnectorPreset>;
-  /** Presets that need a sign-in this build cannot complete. */
+  /** Retained for compatibility; OAuth presets are connectable now. */
   readonly needsSignIn: ReadonlyArray<McpConnectorPreset>;
 }
 
@@ -65,8 +65,8 @@ export function groupPresets(
       !connectedPresetIds.has(preset.presetId) && !connectedUrls.has(comparableUrl(preset.url)),
   );
   return {
-    available: open.filter((preset) => preset.auth === "none"),
-    needsSignIn: open.filter((preset) => preset.auth !== "none"),
+    available: open,
+    needsSignIn: [],
   };
 }
 
@@ -123,6 +123,115 @@ export function describeConnectorProviders(
 /** Re-read while the server is still checking statuses; stop once it settles. */
 export function shouldPollConnectors(data: McpConnectorsListResult | null): boolean {
   return data?.checking === true;
+}
+
+/**
+ * Brand key for a connector's logo, from its catalog preset id first and its
+ * hostname second, so custom servers on a known vendor's domain still get
+ * the vendor mark. Unknown servers return null and render a letter tile.
+ */
+export function connectorLogoKey(presetId: string | null, url: string): string | null {
+  if (presetId !== null && KNOWN_LOGO_KEYS.has(presetId)) return presetId;
+  let hostname = "";
+  try {
+    hostname = new URL(url).hostname.toLowerCase();
+  } catch {
+    return null;
+  }
+  for (const key of KNOWN_LOGO_KEYS) {
+    const matches =
+      key === "gmail"
+        ? hostname.includes("gmail") || hostname === "mail.google.com"
+        : hostname.includes(key);
+    if (matches) return key;
+  }
+  return null;
+}
+
+const KNOWN_LOGO_KEYS: ReadonlySet<string> = new Set([
+  "atlassian",
+  "clickhouse",
+  "cloudflare",
+  "context7",
+  "github",
+  "gmail",
+  "linear",
+  "neon",
+  "notion",
+  "sentry",
+  "slack",
+  "stripe",
+  "supabase",
+  "vercel",
+]);
+
+/**
+ * Services users most often want their agents to reach through the gateway.
+ * Setup happens in the gateway's own console (its account authorization);
+ * DAK only deep-links there, because credentials never enter DAK.
+ */
+export interface PopularService {
+  readonly serviceId: string;
+  readonly name: string;
+}
+
+export const POPULAR_MCP_SERVICES: ReadonlyArray<PopularService> = [
+  { serviceId: "github", name: "GitHub" },
+  { serviceId: "slack", name: "Slack" },
+  { serviceId: "gmail", name: "Gmail" },
+  { serviceId: "notion", name: "Notion" },
+  { serviceId: "linear", name: "Linear" },
+  { serviceId: "supabase", name: "Supabase" },
+  { serviceId: "stripe", name: "Stripe" },
+  { serviceId: "sentry", name: "Sentry" },
+  { serviceId: "cloudflare", name: "Cloudflare" },
+  { serviceId: "vercel", name: "Vercel" },
+];
+
+/** Console root for a gateway endpoint URL, or null when it cannot be parsed. */
+export function gatewayConsoleUrl(endpointUrl: string): string | null {
+  try {
+    return `${new URL(endpointUrl).origin}/`;
+  } catch {
+    return null;
+  }
+}
+
+export interface AccountMcpApplyPlan {
+  /** Saved presets this environment can connect right now. */
+  readonly toConnect: ReadonlyArray<McpConnectorPreset>;
+  /** Saved presets that still need vendor sign-in before they can connect. */
+  readonly awaitingSignIn: ReadonlyArray<McpConnectorPreset>;
+  /** Saved presets already connected here. */
+  readonly alreadyConnected: number;
+}
+
+/**
+ * What applying an account's saved MCP set would do on this environment:
+ * connect the ones that work today, keep the OAuth-gated ones waiting, and
+ * never duplicate a server that is already here.
+ */
+export function planAccountMcpApply(
+  savedPresetIds: ReadonlyArray<string>,
+  presets: ReadonlyArray<McpConnectorPreset>,
+  connectors: ReadonlyArray<McpConnector>,
+): AccountMcpApplyPlan {
+  const saved = new Set(savedPresetIds);
+  const connectedPresetIds = new Set(connectors.flatMap((c) => (c.presetId ? [c.presetId] : [])));
+  const connectedUrls = new Set(connectors.map((c) => comparableUrl(c.url)));
+  const toConnect: Array<McpConnectorPreset> = [];
+  const awaitingSignIn: Array<McpConnectorPreset> = [];
+  let alreadyConnected = 0;
+  for (const preset of presets) {
+    if (!saved.has(preset.presetId)) continue;
+    if (connectedPresetIds.has(preset.presetId) || connectedUrls.has(comparableUrl(preset.url))) {
+      alreadyConnected += 1;
+    } else {
+      // OAuth presets connect through the same browser sign-in flow.
+      toConnect.push(preset);
+    }
+  }
+  return { toConnect, awaitingSignIn, alreadyConnected };
 }
 
 export const CONNECTOR_POLL_INTERVAL_MS = 2_000;

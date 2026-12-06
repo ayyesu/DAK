@@ -1,0 +1,35 @@
+---
+// Nav account controls. Progressive enhancement: the sign-in link works as a
+// plain link to /sign-in until the auth client upgrades it to a Clerk modal.
+---
+
+<div class="auth-controls" data-auth-controls aria-busy="true">
+  <span class="auth-skeleton" data-auth-loading aria-hidden="true"></span>
+  <a href="/sign-in" class="auth-signin" data-auth-signed-out data-clerk-sign-in hidden>Sign in</a>
+  <span class="auth-userwrap" data-auth-signed-in hidden>
+    <a href="/dashboard" class="auth-dashboard-link">Dashboard</a>
+    <button
+      type="button"
+      class="auth-user-chip"
+      data-clerk-profile
+      aria-label="Open your account menu"
+    >
+      <img class="auth-avatar" data-auth-user-avatar-img alt="" width="22" height="22" hidden />
+      <span class="auth-initials" data-auth-user-initials aria-hidden="true">DA</span>
+      <span class="auth-user-name" data-auth-user-name></span>
+      <svg
+        width="10"
+        height="10"
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke="currentColor"
+        stroke-width="2.4"
+        stroke-linecap="round"
+        stroke-linejoin="round"
+        aria-hidden="true"
+      >
+        <path d="m6 9 6 6 6-6"></path>
+      </svg>
+    </button>
+  </span>
+</div>

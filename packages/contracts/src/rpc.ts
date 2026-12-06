@@ -341,6 +341,7 @@ import {
   ResourceTelemetryRetryResult,
   ResourceTelemetrySnapshot,
 } from "./resourceTelemetry.ts";
+import { InstallFunnelEventInput, InstallFunnelEventResult } from "./installFunnel.ts";
 import {
   UsageLimitSourceError,
   ProviderConsumeResetCreditInput,
@@ -350,6 +351,8 @@ import { UsagePricing, UsageReadError, UsageSummary, UsageSummaryInput } from ".
 import { ServerSettings, ServerSettingsError, ServerSettingsPatch } from "./settings.ts";
 import {
   McpConnectorConnectInput,
+  McpLocalGatewayEnsureInput,
+  McpLocalGatewayEnsureResult,
   McpConnectorConnectResult,
   McpConnectorDisconnectInput,
   McpConnectorDisconnectResult,
@@ -577,6 +580,7 @@ export const WS_METHODS = {
   serverGetProcessResourceHistory: "server.getProcessResourceHistory",
   serverGetResourceTelemetryHistory: "server.getResourceTelemetryHistory",
   serverRetryResourceTelemetry: "server.retryResourceTelemetry",
+  serverRecordInstallFunnelEvent: "server.recordInstallFunnelEvent",
   serverSignalProcess: "server.signalProcess",
   serverReportClientActivity: "server.reportClientActivity",
   serverReportHostPowerState: "server.reportHostPowerState",
@@ -600,6 +604,7 @@ export const WS_METHODS = {
   mcpConnectorsList: "mcpConnectors.list",
   mcpConnectorsConnect: "mcpConnectors.connect",
   mcpConnectorsDisconnect: "mcpConnectors.disconnect",
+  mcpConnectorsEnsureLocalGateway: "mcpConnectors.ensureLocalGateway",
 
   // Goals
   goalsList: "goals.list",
@@ -977,6 +982,12 @@ const WsServerGetResourceTelemetryHistoryRpc = Rpc.make(
 const WsServerRetryResourceTelemetryRpc = Rpc.make(WS_METHODS.serverRetryResourceTelemetry, {
   payload: Schema.Struct({}),
   success: ResourceTelemetryRetryResult,
+  error: EnvironmentAuthorizationError,
+});
+
+const WsServerRecordInstallFunnelEventRpc = Rpc.make(WS_METHODS.serverRecordInstallFunnelEvent, {
+  payload: InstallFunnelEventInput,
+  success: InstallFunnelEventResult,
   error: EnvironmentAuthorizationError,
 });
 
@@ -1988,6 +1999,12 @@ const WsMcpConnectorsDisconnectRpc = Rpc.make(WS_METHODS.mcpConnectorsDisconnect
   error: Schema.Union([McpConnectorError, EnvironmentAuthorizationError]),
 });
 
+const WsMcpConnectorsEnsureLocalGatewayRpc = Rpc.make(WS_METHODS.mcpConnectorsEnsureLocalGateway, {
+  payload: McpLocalGatewayEnsureInput,
+  success: McpLocalGatewayEnsureResult,
+  error: EnvironmentAuthorizationError,
+});
+
 const WsSubscribeAuthAccessRpc = Rpc.make(WS_METHODS.subscribeAuthAccess, {
   payload: Schema.Struct({}),
   success: AuthAccessStreamEvent,
@@ -2188,6 +2205,7 @@ export const WsRpcGroup = RpcGroup.make(
   WsServerGetProcessResourceHistoryRpc,
   WsServerGetResourceTelemetryHistoryRpc,
   WsServerRetryResourceTelemetryRpc,
+  WsServerRecordInstallFunnelEventRpc,
   WsServerGetUsageSummaryRpc,
   WsServerRefreshUsageRatesRpc,
   WsServerSignalProcessRpc,
@@ -2214,6 +2232,7 @@ export const WsRpcGroup = RpcGroup.make(
   WsMcpConnectorsListRpc,
   WsMcpConnectorsConnectRpc,
   WsMcpConnectorsDisconnectRpc,
+  WsMcpConnectorsEnsureLocalGatewayRpc,
   WsServerReportClientActivityRpc,
   WsServerReportHostPowerStateRpc,
   WsServerGetBackgroundPolicyRpc,

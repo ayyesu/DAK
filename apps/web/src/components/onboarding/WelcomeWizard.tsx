@@ -1,8 +1,9 @@
-import { useAuth } from "@clerk/react";
+import { useAuth, useUser } from "@clerk/react";
 import { useAtomValue } from "@effect/atom-react";
 import type {
   AgentSessionProjectCandidate,
   EnvironmentId,
+  InstallFunnelEventName,
   ProjectId,
   ProviderInstanceId,
   ScopedProjectRef,
@@ -36,7 +37,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { TYPOGRAPHY_ADVANCED_STORAGE_KEY } from "../../appearanceFonts";
 import { useLocalStorage } from "../../hooks/useLocalStorage";
-import { hasCloudPublicConfig } from "../../cloud/publicConfig";
+import { hasClerkIdentityConfig, hasCloudPublicConfig } from "../../cloud/publicConfig";
 import { PRIVACY_POLICY_URL } from "../../legalLinks";
 import { useDakConnectAuthPrompt } from "../clerk/useDakConnectAuthPrompt";
 import { useCompleteOnboarding } from "../../onboarding/firstRun";
@@ -102,13 +103,14 @@ import { formatRelativeTime } from "../../timestampFormat";
 /**
  * First-run welcome wizard. Rendered over the workspace at `/welcome` on a
  * fresh install (no completed-onboarding flag, empty workspace). Flow per the
- * onboarding overhaul spec: connection choice → sign-in/pair (remote paths) →
+ * onboarding overhaul spec: optional account (only in builds configured with
+ * a Clerk publishable key) → connection choice → sign-in/pair (remote paths) →
  * managed Codex setup or an inline CLI terminal → project import → main screen.
- * Every step past the connection gate is skippable; the whole wizard is
- * re-runnable by clearing the flag.
+ * Every step past the connection gate is skippable, and the account step is
+ * skippable too; the whole wizard is re-runnable by clearing the flag.
  */
 
-type WizardStep = "connection" | "agents" | "import";
+type WizardStep = "account" | "connection" | "agents" | "import";
 const NO_ENVIRONMENTS: readonly EnvironmentId[] = [];
 
 const AGENT_ONBOARDING_THREAD_ID = ThreadId.make("onboarding-agent-setup");
@@ -126,7 +128,11 @@ export function WelcomeWizard({
   readonly onDone: (projectRef?: ScopedProjectRef) => void | Promise<void>;
 }) {
   const completeOnboarding = useCompleteOnboarding();
-  const [step, setStep] = useState<WizardStep>(resumeEnvironmentId ? "agents" : "connection");
+  const identityEnabled = hasClerkIdentityConfig();
+  const cloudEnabled = hasCloudPublicConfig();
+  const [step, setStep] = useState<WizardStep>(() =>
+    resumeEnvironmentId ? "agents" : identityEnabled ? "account" : "connection",
+  );
   const { environments } = useEnvironments();
   const [selection, setSelection] = useState<ReadonlySet<EnvironmentId> | null>(null);
   const autoSelectedComputers = useRef(new Set<EnvironmentId>());
@@ -168,7 +174,31 @@ export function WelcomeWizard({
     setSetupIds(ids);
     setStep("agents");
   };
-  const stageIndex = step === "agents" ? 1 : step === "import" ? 2 : 0;
+  const orderedSteps: readonly WizardStep[] = identityEnabled
+    ? ["account", "connection", "agents", "import"]
+    : ["connection", "agents", "import"];
+  const stages = identityEnabled ? ["Account", ...ONBOARDING_STAGES] : ONBOARDING_STAGES;
+  const stageIndex = Math.max(0, orderedSteps.indexOf(step));
+  const recordFunnelCommand = useAtomCommand(serverEnvironment.recordInstallFunnelEvent, {
+    reportFailure: false,
+  });
+  // Anonymous funnel: fixed event names against the hashed install identity,
+  // recorded best-effort through whichever environment is at hand.
+  const recordFunnelEvent = useCallback(
+    (event: InstallFunnelEventName) => {
+      const environmentId = primaryEnvironment?.environmentId ?? setupIds[0];
+      if (!environmentId) return;
+      try {
+        void recordFunnelCommand({
+          environmentId,
+          input: { event, identityConfigured: identityEnabled },
+        });
+      } catch {
+        // Best-effort telemetry must never break setup completion.
+      }
+    },
+    [identityEnabled, primaryEnvironment, recordFunnelCommand, setupIds],
+  );
   const finish = useCallback(
     (projectRef?: ScopedProjectRef, importWarning?: string, importedThreadCount = 0) => {
       if (finishingPromiseRef.current !== null) return finishingPromiseRef.current;
@@ -183,6 +213,7 @@ export function WelcomeWizard({
             toastManager.close(completionErrorToastIdRef.current);
             completionErrorToastIdRef.current = null;
           }
+          recordFunnelEvent("onboarding_completed");
           await onDone(projectRef);
           if (importWarning) {
             toastManager.add({
@@ -220,7 +251,7 @@ export function WelcomeWizard({
       finishingPromiseRef.current = completion;
       return completion;
     },
-    [completeOnboarding, onDone],
+    [completeOnboarding, onDone, recordFunnelEvent],
   );
 
   return (
@@ -240,18 +271,26 @@ export function WelcomeWizard({
           }
         >
           <WizardSteps
-            steps={ONBOARDING_STAGES}
+            steps={stages}
             currentStep={stageIndex}
             isStepDisabled={(index) => isImporting || index >= stageIndex}
             onStepChange={(index) => {
               if (isImporting || index > stageIndex) return;
-              setStep(index === 0 ? "connection" : "agents");
+              const target = orderedSteps[index];
+              if (target === undefined || target === "import") return;
+              setStep(target);
             }}
           />
         </WizardHeader>
 
         <WizardPanel holdHeight={isLoadingProjects}>
-          {step === "connection" ? (
+          {step === "account" ? (
+            <AccountStep
+              cloudEnabled={cloudEnabled}
+              onContinue={() => setStep("connection")}
+              onFunnelEvent={recordFunnelEvent}
+            />
+          ) : step === "connection" ? (
             <ConnectionStep
               expandPairingInitially={!localAvailable && !hasCloudPublicConfig()}
               selectedIds={selectedIds}
@@ -286,6 +325,108 @@ export function WelcomeWizard({
       </WizardPopup>
       <ChatGptWelcomeCoordinator />
     </Dialog>
+  );
+}
+
+// ── Step 0: optional account ─────────────────────────────────
+
+/**
+ * Optional identity sign-in, shown only in builds configured with a Clerk
+ * publishable key. Signing in never gates local work: it gives the user one
+ * account across devices, so connecting this computer (DAK Connect, or a
+ * pairing link) makes their threads available wherever they sign in next.
+ */
+function AccountStep({
+  cloudEnabled,
+  onContinue,
+  onFunnelEvent,
+}: {
+  readonly cloudEnabled: boolean;
+  readonly onContinue: () => void;
+  readonly onFunnelEvent: (event: InstallFunnelEventName) => void;
+}) {
+  const { isLoaded, isSignedIn } = useAuth({ treatPendingAsSignedOut: false });
+  const { user } = useUser();
+  const { openAuthPrompt } = useDakConnectAuthPrompt();
+  const signedInAs = user?.fullName ?? user?.primaryEmailAddress?.emailAddress ?? null;
+  const funnelRecordedRef = useRef(false);
+  useEffect(() => {
+    if (isSignedIn && !funnelRecordedRef.current) {
+      funnelRecordedRef.current = true;
+      onFunnelEvent("account_signed_in");
+    }
+  }, [isSignedIn, onFunnelEvent]);
+
+  return (
+    <StepShell
+      title="Your DAK account"
+      description="Optional. Sign in so you can pick up your work on another device."
+    >
+      <ul className="mt-5 space-y-2.5 text-sm text-muted-foreground">
+        <li className="flex gap-2.5">
+          <CheckIcon className="text-success-foreground mt-0.5 size-4 shrink-0" />
+          <span>
+            One account everywhere: sign in on the web, your phone, or another computer with the
+            same sign-in.
+          </span>
+        </li>
+        <li className="flex gap-2.5">
+          <CheckIcon className="text-success-foreground mt-0.5 size-4 shrink-0" />
+          {cloudEnabled ? (
+            <span>
+              Computers linked to DAK Connect show up on your other devices, with your threads ready
+              to continue.
+            </span>
+          ) : (
+            <span>
+              Your code and threads stay on your computers. Pair this one (npx dak pair) and sign in
+              with this account anywhere to continue from there.
+            </span>
+          )}
+        </li>
+        <li className="flex gap-2.5">
+          <CheckIcon className="text-success-foreground mt-0.5 size-4 shrink-0" />
+          <span>
+            Skip it if you like: every local feature works without an account, and you can sign in
+            later from Settings.
+          </span>
+        </li>
+      </ul>
+      {isSignedIn ? (
+        <p className="mt-5 text-sm text-muted-foreground">
+          Signed in{signedInAs ? ` as ${signedInAs}` : ""}. On another device, sign in with this
+          account and connect this computer to continue your threads there.
+        </p>
+      ) : null}
+      <div className="mt-6 flex items-center justify-between gap-3">
+        <p className="text-sm text-muted-foreground">
+          {isSignedIn ? "You are signed in." : "No account needed for local use."}
+        </p>
+        <div className="flex shrink-0 items-center gap-2">
+          {isSignedIn ? (
+            <Button autoFocus onClick={onContinue}>
+              Continue
+              <ArrowRightIcon className="size-3.5" />
+            </Button>
+          ) : (
+            <>
+              <Button
+                variant="ghost"
+                onClick={() => {
+                  onFunnelEvent("account_skipped");
+                  onContinue();
+                }}
+              >
+                Skip for now
+              </Button>
+              <Button autoFocus disabled={!isLoaded} onClick={openAuthPrompt}>
+                Sign in or create account
+              </Button>
+            </>
+          )}
+        </div>
+      </div>
+    </StepShell>
   );
 }
 

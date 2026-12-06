@@ -40,6 +40,15 @@ const findIdentityLog = (
 ) => logs.find((log) => log.annotations.source === source && log.annotations.errorTag === errorTag);
 
 it.layer(NodeServices.layer)("telemetry identity", (it) => {
+  it.effect("computes whole-day install ages without going negative", () =>
+    Effect.sync(() => {
+      const day = 86_400_000;
+      assert.strictEqual(Identify.installAgeDaysBetween(0, 0), 0);
+      assert.strictEqual(Identify.installAgeDaysBetween(0, day - 1), 0);
+      assert.strictEqual(Identify.installAgeDaysBetween(0, day * 3 + 5), 3);
+      assert.strictEqual(Identify.installAgeDaysBetween(day * 5, day), 0);
+    }),
+  );
   it.effect("uses the persisted anonymous id when provider identities are absent", () =>
     Effect.gen(function* () {
       const config = yield* ServerConfig.ServerConfig;

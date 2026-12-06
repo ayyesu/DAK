@@ -10,6 +10,9 @@ const mocks = vi.hoisted(() => ({
   complete: vi.fn(),
   refresh: vi.fn(),
   toast: vi.fn(),
+  openSignIn: vi.fn(),
+  identityEnabled: false,
+  signedIn: false,
   projects: [] as Array<{ id: string; environmentId: string; workspaceRoot: string }>,
 }));
 vi.mock("../../state/session", () => ({
@@ -78,8 +81,27 @@ vi.mock("../../onboarding/useProjectScans", () => ({
 }));
 vi.mock("../../connection/onboarding", () => ({ connectPairing: vi.fn() }));
 vi.mock("../../state/terminal", () => ({ terminalEnvironment: {} }));
-vi.mock("../clerk/useDakConnectAuthPrompt", () => ({ useDakConnectAuthPrompt: vi.fn() }));
-vi.mock("../../cloud/publicConfig", () => ({ hasCloudPublicConfig: () => false }));
+vi.mock("../clerk/useDakConnectAuthPrompt", () => ({
+  useDakConnectAuthPrompt: () => ({ authPrompt: null, openAuthPrompt: mocks.openSignIn }),
+}));
+vi.mock("../../cloud/publicConfig", () => ({
+  hasCloudPublicConfig: () => false,
+  hasClerkIdentityConfig: () => mocks.identityEnabled,
+}));
+vi.mock("@clerk/react", () => ({
+  useAuth: () => ({
+    isLoaded: true,
+    isSignedIn: mocks.signedIn,
+    userId: mocks.signedIn ? "user-1" : null,
+  }),
+  useUser: () => ({
+    isLoaded: true,
+    user: mocks.signedIn
+      ? { fullName: "Ada Lovelace", primaryEmailAddress: { emailAddress: "ada@example.com" } }
+      : null,
+  }),
+  useClerk: () => ({ openSignIn: mocks.openSignIn }),
+}));
 vi.mock("../ThreadTerminalDrawer", () => ({ TerminalViewport: () => null }));
 vi.mock("../settings/ChatGptWelcomeCoordinator", () => ({ ChatGptWelcomeCoordinator: () => null }));
 vi.mock("../settings/CodexSetupSection", () => ({
@@ -112,6 +134,8 @@ beforeEach(() => {
     configurable: true,
     value: () => [],
   });
+  mocks.identityEnabled = false;
+  mocks.signedIn = false;
   mocks.projects = [{ id: "test-project", environmentId: "test-env", workspaceRoot: "/project" }];
   mocks.complete.mockResolvedValue(undefined);
   mocks.refresh.mockResolvedValue(undefined);
@@ -218,4 +242,26 @@ it("keeps setup open when saving completion fails and preserves the import warni
       description: "Imported 28 threads. 1 thread could not be imported.",
     }),
   );
+});
+
+it("offers a skippable account step when identity is configured", async () => {
+  mocks.identityEnabled = true;
+  const onDone = vi.fn();
+  await act(async () => root.render(<WelcomeWizard localAvailable onDone={onDone} />));
+  expect(document.body.textContent).toContain("Your DAK account");
+  await click("Sign in or create account");
+  expect(mocks.openSignIn).toHaveBeenCalledOnce();
+  await click("Skip for now");
+  expect(document.body.textContent).toContain("Connect your computers");
+});
+
+it("continues past the account step when already signed in", async () => {
+  mocks.identityEnabled = true;
+  mocks.signedIn = true;
+  const onDone = vi.fn();
+  await act(async () => root.render(<WelcomeWizard localAvailable onDone={onDone} />));
+  expect(document.body.textContent).toContain("Ada Lovelace");
+  expect(document.body.textContent).not.toContain("Sign in or create account");
+  await click("Continue");
+  expect(document.body.textContent).toContain("Connect your computers");
 });

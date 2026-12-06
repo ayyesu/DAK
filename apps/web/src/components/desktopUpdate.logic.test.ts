@@ -197,7 +197,9 @@ describe("desktop update UI helpers", () => {
   });
 
   it("builds the release history URL", () => {
-    expect(getDesktopUpdateReleaseHistoryUrl()).toBe("https://github.com/ayyesu/dak-releases/releases");
+    expect(getDesktopUpdateReleaseHistoryUrl()).toBe(
+      "https://github.com/ayyesu/dak-releases/releases",
+    );
   });
 
   it("toasts only for actionable updater errors", () => {

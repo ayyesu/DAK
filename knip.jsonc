@@ -7,14 +7,18 @@
   "workspaces": {
     ".": {
       // Keep vendored reference repositories outside the root project.
-      "project": ["*.{js,mjs,cjs,ts,mts,cts}", ".github/**/*.cjs"],
+      "project": ["*.{js,mjs,cjs,ts,mts,cts}", ".github/**/*.cjs", "api/**/*.ts"],
       "entry": [
         // CodeRabbit loads its configuration by filename.
         ".coderabbit.config.ts",
         ".github/scripts/thread-transfer-report.cjs",
+        // Vercel loads these functions by filename.
+        "api/account-mcp.ts!",
+        "api/me.ts!",
+        "api/webhooks/clerk.ts!",
       ],
       "vite": { "entry": [".github/**/*.test.cjs"] },
-      "vitest": { "entry": [".github/**/*.test.cjs"] },
+      "vitest": { "entry": [".github/**/*.test.cjs", "api/**/*.test.ts"] },
     },
     "scripts": {
       // Knip loads its preprocessor through a CLI option; native verification and

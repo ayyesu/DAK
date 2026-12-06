@@ -92,12 +92,43 @@ describe("loadRepoEnv", () => {
       clerkJwtTemplate: "template_legacy",
       clerkCliOAuthClientId: "oauth_canonical",
       relayUrl: "https://legacy.example.test",
+      accountApiUrl: undefined,
+      hostedGatewayUrl: undefined,
       mobileOtlpTracesUrl: "https://api.axiom.co/v1/traces",
       mobileOtlpTracesDataset: "mobile-traces",
       mobileOtlpTracesToken: "mobile-token",
       relayClientOtlpTracesUrl: undefined,
       relayClientOtlpTracesDataset: undefined,
       relayClientOtlpTracesToken: undefined,
+    });
+  });
+
+  it("projects the account API URL to its web build alias", () => {
+    expect(
+      loadRepoEnv({
+        baseEnv: { DAK_ACCOUNT_API_URL: "https://dak-code.vercel.app" },
+        repoRoot: makeTemporaryDirectory(),
+      }),
+    ).toEqual({
+      DAK_ACCOUNT_API_URL: "https://dak-code.vercel.app",
+      VITE_DAK_ACCOUNT_API_URL: "https://dak-code.vercel.app",
+    });
+    expect(
+      resolvePublicConfig({ VITE_DAK_ACCOUNT_API_URL: "https://legacy.example.test" }),
+    ).toMatchObject({
+      accountApiUrl: "https://legacy.example.test",
+    });
+  });
+
+  it("projects the hosted gateway URL to its web build alias", () => {
+    expect(
+      loadRepoEnv({
+        baseEnv: { DAK_HOSTED_GATEWAY_URL: "https://gateway.example.test/mcp" },
+        repoRoot: makeTemporaryDirectory(),
+      }),
+    ).toEqual({
+      DAK_HOSTED_GATEWAY_URL: "https://gateway.example.test/mcp",
+      VITE_DAK_HOSTED_GATEWAY_URL: "https://gateway.example.test/mcp",
     });
   });
 

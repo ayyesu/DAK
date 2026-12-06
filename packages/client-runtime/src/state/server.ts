@@ -1434,5 +1434,13 @@ export function createServerEnvironmentAtoms<R, E>(
         key: ({ environmentId }) => environmentId,
       },
     }),
+    recordInstallFunnelEvent: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:record-install-funnel-event",
+      tag: WS_METHODS.serverRecordInstallFunnelEvent,
+      concurrency: {
+        mode: "singleFlight",
+        key: ({ environmentId, input }) => JSON.stringify([environmentId, input.event]),
+      },
+    }),
   };
 }

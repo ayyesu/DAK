@@ -45,6 +45,7 @@ import * as ServerLifecycleEvents from "./serverLifecycleEvents.ts";
 import * as ServerSettings from "./serverSettings.ts";
 import { forkParked, forkParkedFiber } from "./serverActivation.ts";
 import * as AnalyticsService from "./telemetry/AnalyticsService.ts";
+import * as TelemetryIdentify from "./telemetry/Identify.ts";
 import * as ServerEnvironment from "./environment/ServerEnvironment.ts";
 import * as EnvironmentAuth from "./auth/EnvironmentAuth.ts";
 import {
@@ -168,9 +169,13 @@ const recordStartupHeartbeat = Effect.gen(function* () {
     ),
   );
 
+  const { anonymousIdPath } = yield* ServerConfig.ServerConfig;
+  const installAgeDays = yield* TelemetryIdentify.getTelemetryInstallAgeDays(anonymousIdPath);
+
   yield* analytics.record("server.boot.heartbeat", {
     threadCount,
     projectCount,
+    ...(installAgeDays._tag === "Some" ? { installAgeDays: installAgeDays.value } : {}),
   });
 });
 

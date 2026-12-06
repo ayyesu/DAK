@@ -9,6 +9,8 @@ export interface DAKPublicConfig {
   readonly clerkJwtTemplate: string | undefined;
   readonly clerkCliOAuthClientId: string | undefined;
   readonly relayUrl: string | undefined;
+  readonly accountApiUrl: string | undefined;
+  readonly hostedGatewayUrl: string | undefined;
   readonly mobileOtlpTracesUrl: string | undefined;
   readonly mobileOtlpTracesDataset: string | undefined;
   readonly mobileOtlpTracesToken: string | undefined;
@@ -62,6 +64,18 @@ export function loadRepoEnv({
       ? {
           DAK_RELAY_URL: config.relayUrl,
           VITE_DAK_RELAY_URL: config.relayUrl,
+        }
+      : {}),
+    ...(config.accountApiUrl
+      ? {
+          DAK_ACCOUNT_API_URL: config.accountApiUrl,
+          VITE_DAK_ACCOUNT_API_URL: config.accountApiUrl,
+        }
+      : {}),
+    ...(config.hostedGatewayUrl
+      ? {
+          DAK_HOSTED_GATEWAY_URL: config.hostedGatewayUrl,
+          VITE_DAK_HOSTED_GATEWAY_URL: config.hostedGatewayUrl,
         }
       : {}),
     ...(config.mobileOtlpTracesUrl
@@ -123,6 +137,12 @@ export function resolvePublicConfig(...sources: readonly Environment[]): DAKPubl
       "VITE_CLERK_CLI_OAUTH_CLIENT_ID",
     ),
     relayUrl: firstNonEmpty(sources, "DAK_RELAY_URL", "VITE_DAK_RELAY_URL"),
+    accountApiUrl: firstNonEmpty(sources, "DAK_ACCOUNT_API_URL", "VITE_DAK_ACCOUNT_API_URL"),
+    hostedGatewayUrl: firstNonEmpty(
+      sources,
+      "DAK_HOSTED_GATEWAY_URL",
+      "VITE_DAK_HOSTED_GATEWAY_URL",
+    ),
     mobileOtlpTracesUrl: firstNonEmpty(
       sources,
       "DAK_MOBILE_OTLP_TRACES_URL",

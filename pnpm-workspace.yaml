@@ -46,12 +46,16 @@ catalog:
   "@tailwindcss/oxide": 4.3.3
   "@tailwindcss/vite": 4.3.3
   "@types/node": 24.12.4
+  "@types/pg": 8.23.1
   effect: 4.0.1
   jose: 6.2.2
   lightningcss: 1.33.0
   tailwindcss: 4.3.3
   typescript: 7.0.2
   undici: 8.11.2
+  pg: 8.23.1
+  svix: 1.99.1
+  simple-icons: 13.19.0
   vite: npm:@voidzero-dev/vite-plus-core@1.0.0
   vite-plus: 1.0.0
   ws: 8.22.0

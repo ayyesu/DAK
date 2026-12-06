@@ -92,6 +92,7 @@ const RPC_AGGREGATES = {
   [WS_METHODS.mcpConnectorsList]: "mcpConnectors",
   [WS_METHODS.mcpConnectorsConnect]: "mcpConnectors",
   [WS_METHODS.mcpConnectorsDisconnect]: "mcpConnectors",
+  [WS_METHODS.mcpConnectorsEnsureLocalGateway]: "mcpConnectors",
   [WS_METHODS.secretsAnswerRequest]: "secrets",
   [WS_METHODS.cloudGetRelayClientStatus]: "cloud",
   [WS_METHODS.cloudInstallRelayClient]: "cloud",
@@ -238,6 +239,7 @@ const RPC_AGGREGATES = {
   [WS_METHODS.goalsRetryTask]: "server",
   [WS_METHODS.subscribeAuthAccess]: "auth",
   [WS_METHODS.subscribeBackgroundPolicy]: "server",
+  [WS_METHODS.serverRecordInstallFunnelEvent]: "server",
 } as const satisfies Readonly<Record<WsRpcMethod, string>>;
 
 const RPC_SPAN_PREFIX = "ws.rpc";

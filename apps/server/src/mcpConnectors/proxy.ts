@@ -56,6 +56,8 @@ export interface ForwardRequest {
   readonly method: "POST" | "DELETE";
   /** Already-whitelisted provider headers; DAK's own credential is never among them. */
   readonly headers: Readonly<Record<string, string>>;
+  /** Bearer token DAK holds for this connector (for example an OpenConnector runtime token). */
+  readonly authorizationToken?: string;
   readonly body?: Uint8Array;
 }
 
@@ -102,7 +104,14 @@ export const forward: (
   const outcome = yield* outboundFetch({
     url: request.url,
     method: request.method,
-    headers: { accept: MCP_ACCEPT, ...pickHeaders(request.headers, FORWARDED_REQUEST_HEADERS) },
+    headers: {
+      accept: MCP_ACCEPT,
+      ...pickHeaders(request.headers, FORWARDED_REQUEST_HEADERS),
+      // Applied last so a provider-supplied credential can never override it.
+      ...(request.authorizationToken === undefined
+        ? {}
+        : { authorization: `Bearer ${request.authorizationToken}` }),
+    },
     ...(request.body === undefined ? {} : { body: request.body }),
     timeoutMs: forwardTimeoutMs(request.body),
     maxResponseBytes: MCP_CONNECTOR_MAX_RESPONSE_BYTES,
@@ -215,12 +224,21 @@ const initializeSucceeded = (status: number, contentType: string, body: Uint8Arr
  * One `initialize` round trip: does this URL speak MCP, does it demand a
  * sign-in this environment cannot perform yet, or is it simply not there.
  */
-export const probe: (url: string) => Effect.Effect<ProbeOutcome, never, HttpClient.HttpClient> =
-  Effect.fn("mcpConnectors.probe")(function* (url: string) {
+export const probe: (
+  url: string,
+  authorizationToken?: string,
+) => Effect.Effect<ProbeOutcome, never, HttpClient.HttpClient> = Effect.fn("mcpConnectors.probe")(
+  function* (url: string, authorizationToken?: string) {
     const outcome = yield* outboundFetch({
       url,
       method: "POST",
-      headers: { accept: MCP_ACCEPT, "content-type": "application/json" },
+      headers: {
+        accept: MCP_ACCEPT,
+        "content-type": "application/json",
+        ...(authorizationToken === undefined
+          ? {}
+          : { authorization: `Bearer ${authorizationToken}` }),
+      },
       body: new TextEncoder().encode(initializeBody),
       timeoutMs: MCP_CONNECTOR_CONNECT_TIMEOUT_MS,
       maxResponseBytes: MCP_CONNECTOR_MAX_RESPONSE_BYTES,
@@ -265,13 +283,19 @@ export const probe: (url: string) => Effect.Effect<ProbeOutcome, never, HttpClie
       yield* outboundFetch({
         url,
         method: "DELETE",
-        headers: { "mcp-session-id": sessionId },
+        headers: {
+          "mcp-session-id": sessionId,
+          ...(authorizationToken === undefined
+            ? {}
+            : { authorization: `Bearer ${authorizationToken}` }),
+        },
         timeoutMs: MCP_CONNECTOR_CONNECT_TIMEOUT_MS,
         maxResponseBytes: MCP_CONNECTOR_MAX_RESPONSE_BYTES,
       }).pipe(Effect.ignore);
     }
     return { kind: "open" } as const;
-  });
+  },
+);
 
 const initializeErrorDetail = (body: Uint8Array, contentType: string): string | undefined => {
   const message = (value: unknown): string | undefined =>

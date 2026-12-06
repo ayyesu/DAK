@@ -1,0 +1,336 @@
+---
+import Layout from "../layouts/Layout.astro";
+import { GITHUB_REPOSITORY_URL, PROVIDER_SETUP_URL } from "../lib/site";
+
+const shortcuts = [
+  {
+    title: "Download DAK",
+    body: "Free builds for macOS, Windows, and Linux. No account needed on your machine.",
+    href: "/download",
+    external: false,
+  },
+  {
+    title: "Latest release",
+    body: "See what changed in this version, with every platform build attached.",
+    href: "https://github.com/ayyesu/DAK/releases",
+    external: true,
+  },
+  {
+    title: "Provider setup",
+    body: "Connect Codex, Claude Code, Cursor, Grok, OpenCode, or Antigravity once.",
+    href: PROVIDER_SETUP_URL,
+    external: true,
+  },
+  {
+    title: "Source code",
+    body: "DAK is MIT licensed and developed in the open. Read it before you trust it.",
+    href: GITHUB_REPOSITORY_URL,
+    external: true,
+  },
+];
+---
+
+<Layout title="Dashboard · DAK" description="Your DAK account dashboard." robots="noindex, nofollow">
+  <section class="dashboard" data-auth-guard>
+    <div class="dashboard-loading" data-auth-loading aria-busy="true">
+      <span class="dashboard-skeleton dashboard-skeleton-title" aria-hidden="true"></span>
+      <span class="dashboard-skeleton" aria-hidden="true"></span>
+      <span class="dashboard-skeleton dashboard-skeleton-short" aria-hidden="true"></span>
+    </div>
+
+    <div class="dashboard-panel" data-auth-signed-out hidden>
+      <p class="dashboard-eyebrow">DAK account</p>
+      <h1 class="dashboard-heading">Sign in to see your dashboard</h1>
+      <p class="dashboard-lede">
+        Your account holds your profile and preferences. The app itself stays local: your code,
+        agents, and provider subscriptions never move to this site.
+      </p>
+      <p class="dashboard-unavailable" data-auth-unavailable hidden>
+        Accounts are not configured in this build yet. You can still download DAK below.
+      </p>
+      <div class="dashboard-actions">
+        <a href="/sign-in?redirect_url=%2Fdashboard" class="dashboard-primary" data-clerk-sign-in data-redirect-url="/dashboard">
+          Continue to sign in
+        </a>
+        <a href="/sign-up?redirect_url=%2Fdashboard" class="dashboard-ghost" data-clerk-sign-up data-redirect-url="/dashboard">
+          Create an account
+        </a>
+      </div>
+      <p class="dashboard-footnote">
+        Just here for the app? <a href="/download">Download DAK free</a>, no account required.
+      </p>
+    </div>
+
+    <div class="dashboard-panel" data-auth-signed-in hidden>
+      <div class="dashboard-account">
+        <span class="dashboard-avatar-wrap">
+          <img class="dashboard-avatar" data-auth-user-avatar-img alt="" width="56" height="56" hidden />
+          <span class="dashboard-initials" data-auth-user-initials aria-hidden="true">DA</span>
+        </span>
+        <div class="dashboard-account-copy">
+          <h1 class="dashboard-heading" data-auth-user-greeting>Welcome back</h1>
+          <p class="dashboard-email" data-auth-user-email></p>
+          <p class="dashboard-sync" data-auth-sync-status aria-live="polite"></p>
+        </div>
+      </div>
+
+      <div class="dashboard-actions">
+        <button type="button" class="dashboard-primary" data-clerk-profile>Manage account</button>
+        <button type="button" class="dashboard-ghost" data-clerk-sign-out>Sign out</button>
+      </div>
+
+      <div class="dashboard-shortcuts">
+        {
+          shortcuts.map((shortcut) => (
+            <a
+              class="dashboard-tile"
+              href={shortcut.href}
+              target={shortcut.external ? "_blank" : undefined}
+              rel={shortcut.external ? "noreferrer" : undefined}
+            >
+              <span class="dashboard-tile-title">{shortcut.title}</span>
+              <span class="dashboard-tile-body">{shortcut.body}</span>
+              <span class="dashboard-tile-arrow" aria-hidden="true">
+                {shortcut.external ? "↗" : "→"}
+              </span>
+            </a>
+          ))
+        }
+      </div>
+    </div>
+  </section>
+</Layout>
+
+<style>
+  .dashboard {
+    width: 100%;
+    max-width: 880px;
+    margin: 0 auto;
+    padding: clamp(40px, 8vh, 88px) 24px 72px;
+  }
+
+  .dashboard [hidden] { display: none !important; }
+
+  .dashboard-loading {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    padding: 34px 32px;
+    border: 1px solid var(--border);
+    border-radius: 16px;
+    background: var(--bg-elev);
+  }
+
+  .dashboard-skeleton {
+    display: block;
+    width: 100%;
+    height: 22px;
+    border-radius: 6px;
+    background: rgb(255 255 255 / 6%);
+  }
+
+  .dashboard-skeleton-title { width: 46%; height: 34px; }
+  .dashboard-skeleton-short { width: 68%; }
+
+  .dashboard-panel {
+    padding: 34px 32px 30px;
+    border: 1px solid var(--border-strong);
+    border-radius: 16px;
+    background: var(--bg-elev);
+    box-shadow: 0 30px 80px -30px rgb(0 0 0 / 80%);
+  }
+
+  .dashboard-eyebrow {
+    font-family: var(--font-mono);
+    font-size: 11px;
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
+    color: var(--fg-dim);
+  }
+
+  .dashboard-heading {
+    margin-top: 12px;
+    font-family: var(--font-sans);
+    font-size: clamp(28px, 4vw, 36px);
+    font-weight: 600;
+    letter-spacing: -0.03em;
+    line-height: 1.1;
+  }
+
+  .dashboard-lede {
+    margin-top: 12px;
+    max-width: 56ch;
+    color: var(--fg-muted);
+    font-size: 15px;
+    line-height: 1.6;
+  }
+
+  .dashboard-unavailable {
+    margin-top: 18px;
+    padding: 12px 14px;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    color: var(--fg-muted);
+    font-size: 13px;
+    line-height: 1.55;
+  }
+
+  .dashboard-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+    margin-top: 26px;
+  }
+
+  .dashboard-primary {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    height: 44px;
+    padding: 0 20px;
+    border: 0;
+    border-radius: 8px;
+    background: var(--accent);
+    color: #050505;
+    font: inherit;
+    font-size: 14px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: background 0.18s ease;
+  }
+
+  .dashboard-primary:hover { background: #d4d4d4; }
+
+  .dashboard-ghost {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    height: 44px;
+    padding: 0 20px;
+    border: 1px solid var(--border-strong);
+    border-radius: 8px;
+    background: transparent;
+    color: var(--fg);
+    font: inherit;
+    font-size: 14px;
+    font-weight: 500;
+    cursor: pointer;
+    transition: border-color 0.18s ease, background 0.18s ease;
+  }
+
+  .dashboard-ghost:hover {
+    border-color: var(--fg);
+    background: rgb(255 255 255 / 6%);
+  }
+
+  .dashboard-footnote {
+    margin-top: 18px;
+    font-size: 13px;
+    color: var(--fg-dim);
+  }
+
+  .dashboard-footnote a {
+    color: var(--fg-muted);
+    text-decoration: underline;
+    text-decoration-color: var(--border-strong);
+    text-underline-offset: 3px;
+  }
+
+  .dashboard-account {
+    display: flex;
+    align-items: center;
+    gap: 18px;
+  }
+
+  .dashboard-avatar-wrap {
+    display: grid;
+    place-items: center;
+    flex: none;
+    width: 56px;
+    height: 56px;
+    border-radius: 50%;
+    overflow: hidden;
+    background: var(--accent);
+    color: #050505;
+  }
+
+  .dashboard-avatar {
+    width: 56px;
+    height: 56px;
+    border-radius: 50%;
+    object-fit: cover;
+  }
+
+  .dashboard-initials {
+    font-size: 18px;
+    font-weight: 700;
+    letter-spacing: 0.02em;
+  }
+
+  .dashboard-email {
+    margin-top: 6px;
+    color: var(--fg-muted);
+    font-size: 14px;
+    overflow-wrap: anywhere;
+  }
+
+  .dashboard-sync {
+    margin-top: 2px;
+    min-height: 1.2em;
+    color: var(--fg-dim);
+    font-size: 12px;
+  }
+
+  .dashboard-shortcuts {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px;
+    margin-top: 30px;
+    padding-top: 26px;
+    border-top: 1px solid var(--border);
+  }
+
+  .dashboard-tile {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding: 18px 20px 20px;
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    background: var(--bg-card);
+    transition: border-color 0.18s ease, background 0.18s ease, transform 0.18s ease;
+  }
+
+  .dashboard-tile:hover {
+    border-color: var(--border-strong);
+    background: var(--bg-elev);
+    transform: translateY(-1px);
+  }
+
+  .dashboard-tile-title {
+    font-size: 15px;
+    font-weight: 600;
+    color: var(--fg);
+  }
+
+  .dashboard-tile-body {
+    max-width: 38ch;
+    font-size: 13px;
+    line-height: 1.55;
+    color: var(--fg-muted);
+  }
+
+  .dashboard-tile-arrow {
+    position: absolute;
+    top: 16px;
+    right: 18px;
+    color: var(--fg-dim);
+  }
+
+  @media (max-width: 640px) {
+    .dashboard-panel { padding: 26px 22px 24px; }
+    .dashboard-shortcuts { grid-template-columns: 1fr; }
+    .dashboard-account { align-items: flex-start; }
+  }
+</style>
