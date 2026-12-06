@@ -199,3 +199,6 @@ export default async function handler(request: Request): Promise<Response> {
     return respond(fail("Something went wrong talking to GitHub. Try again.", 502));
   }
 }
+
+// Vercel's Node runtime dispatches /api files by named method exports.
+export const GET = handler;

@@ -62,3 +62,6 @@ export default async function handler(request: Request): Promise<Response> {
 
   return json({ received: true });
 }
+
+// Vercel's Node runtime dispatches /api files by named method exports.
+export const POST = handler;
