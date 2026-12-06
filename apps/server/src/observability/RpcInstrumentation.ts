@@ -92,6 +92,7 @@ const RPC_AGGREGATES = {
   [WS_METHODS.mcpConnectorsList]: "mcpConnectors",
   [WS_METHODS.mcpConnectorsConnect]: "mcpConnectors",
   [WS_METHODS.mcpConnectorsDisconnect]: "mcpConnectors",
+  [WS_METHODS.mcpConnectorsEnsureLocalGateway]: "mcpConnectors",
   [WS_METHODS.secretsAnswerRequest]: "secrets",
   [WS_METHODS.cloudGetRelayClientStatus]: "cloud",
   [WS_METHODS.cloudInstallRelayClient]: "cloud",

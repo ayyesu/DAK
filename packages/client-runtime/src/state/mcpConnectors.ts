@@ -32,5 +32,11 @@ export function createMcpConnectorEnvironmentAtoms<R, E>(
       scheduler: commandScheduler,
       concurrency: { mode: "serial", key: ({ environmentId }) => environmentId },
     }),
+    ensureLocalGateway: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:mcp-connectors:ensure-local-gateway",
+      tag: WS_METHODS.mcpConnectorsEnsureLocalGateway,
+      scheduler: commandScheduler,
+      concurrency: { mode: "serial", key: ({ environmentId }) => environmentId },
+    }),
   };
 }

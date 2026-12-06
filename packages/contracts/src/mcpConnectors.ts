@@ -95,6 +95,36 @@ export const McpConnectorConnectResult = Schema.Struct({
 });
 export type McpConnectorConnectResult = typeof McpConnectorConnectResult.Type;
 
+/** How to make a local gateway reachable: loopback only, or via a public tunnel. */
+export const McpLocalGatewayMode = Schema.Literals(["local", "tunnel"]);
+export type McpLocalGatewayMode = typeof McpLocalGatewayMode.Type;
+
+export const McpLocalGatewayEnsureInput = Schema.Struct({
+  mode: McpLocalGatewayMode,
+  /** Runtime token typed by the user; required before exposing a public tunnel. */
+  runtimeToken: Schema.optionalKey(TrimmedNonEmptyString),
+});
+export type McpLocalGatewayEnsureInput = typeof McpLocalGatewayEnsureInput.Type;
+
+/**
+ * Outcome of ensuring a local gateway. `runtimeToken` is present only when
+ * DAK spawned the gateway with its own generated token; it is meant to be
+ * passed straight into a connect call and never displayed.
+ */
+export const McpLocalGatewayEnsureResult = Schema.Struct({
+  status: Schema.Literals([
+    "running",
+    "started",
+    "docker-missing",
+    "cloudflared-missing",
+    "failed",
+  ]),
+  endpointUrl: Schema.optionalKey(TrimmedNonEmptyString),
+  runtimeToken: Schema.optionalKey(TrimmedNonEmptyString),
+  detail: Schema.optionalKey(Schema.String),
+});
+export type McpLocalGatewayEnsureResult = typeof McpLocalGatewayEnsureResult.Type;
+
 export const McpConnectorDisconnectInput = Schema.Struct({
   connectorId: TrimmedNonEmptyString,
 });

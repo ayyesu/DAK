@@ -54,6 +54,7 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   [WS_METHODS.providerOpenCodeAccountSwitch]: AuthProvidersManageScope,
 
   [WS_METHODS.mcpConnectorsConnect]: AuthSettingsWriteScope,
+  [WS_METHODS.mcpConnectorsEnsureLocalGateway]: AuthSettingsWriteScope,
   [WS_METHODS.mcpConnectorsDisconnect]: AuthSettingsWriteScope,
 
   [WS_METHODS.canvasCopyAssets]: AuthFilesystemWriteScope,

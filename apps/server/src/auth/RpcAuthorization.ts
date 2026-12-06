@@ -57,6 +57,7 @@ export const RPC_REQUIRED_SCOPES = {
   [ORCHESTRATION_V2_WS_METHODS.subscribeThread]: AuthOrchestrationReadScope,
   [WS_METHODS.projectsMutate]: AuthOrchestrationOperateScope,
   [WS_METHODS.mcpConnectorsList]: AuthOrchestrationReadScope,
+  [WS_METHODS.mcpConnectorsEnsureLocalGateway]: AuthSettingsWriteScope,
   [WS_METHODS.projectsListRepositories]: AuthFilesystemReadScope,
   [WS_METHODS.serverProbe]: AuthOrchestrationReadScope,
   [WS_METHODS.serverGetConfig]: AuthOrchestrationReadScope,

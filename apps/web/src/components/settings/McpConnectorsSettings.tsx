@@ -68,6 +68,9 @@ function McpConnectorsControls({ environmentId }: { environmentId: EnvironmentId
   const canConfigure = useEnvironmentScope(environmentId, AuthSettingsWriteScope);
   const query = useEnvironmentQuery(mcpConnectorEnvironment.list({ environmentId, input: {} }));
   const connect = useAtomCommand(mcpConnectorEnvironment.connect, { reportFailure: false });
+  const ensureLocalGateway = useAtomCommand(mcpConnectorEnvironment.ensureLocalGateway, {
+    reportFailure: false,
+  });
   const disconnect = useAtomCommand(mcpConnectorEnvironment.disconnect, { reportFailure: false });
   const [pending, setPending] = useState<string | null>(null);
   const [notice, setNotice] = useState<{ target: string; message: string } | null>(null);
@@ -76,6 +79,8 @@ function McpConnectorsControls({ environmentId }: { environmentId: EnvironmentId
   const [openConnectorUrl, setOpenConnectorUrl] = useState(OPENCONNECTOR_DEFAULT_URL);
   const [openConnectorToken, setOpenConnectorToken] = useState("");
   const [showSelfHostedGateway, setShowSelfHostedGateway] = useState(false);
+  const [gatewayBusy, setGatewayBusy] = useState<"local" | "tunnel" | null>(null);
+  const [gatewayNotice, setGatewayNotice] = useState<string | null>(null);
   const [pendingAuth, setPendingAuth] = useState<{ target: string; url: string } | null>(null);
 
   const { data, refresh, dataUpdatedAt } = query;
@@ -195,6 +200,53 @@ function McpConnectorsControls({ environmentId }: { environmentId: EnvironmentId
     );
     if (connected) {
       setOpenConnectorToken("");
+    }
+  };
+
+  const handleEnsureLocalGateway = async (mode: "local" | "tunnel") => {
+    setGatewayBusy(mode);
+    setGatewayNotice(null);
+    try {
+      const trimmed = openConnectorToken.trim();
+      const result = await ensureLocalGateway({
+        environmentId,
+        input: { mode, ...(trimmed.length > 0 ? { runtimeToken: trimmed } : {}) },
+      });
+      if (result._tag === "Failure") {
+        setGatewayNotice(connectFailureMessage(squashAtomCommandFailure(result)));
+        return;
+      }
+      const { status, endpointUrl, runtimeToken, detail } = result.value;
+      if (endpointUrl !== undefined) {
+        setOpenConnectorUrl(endpointUrl);
+      }
+      if (endpointUrl !== undefined && status !== "failed" && status !== "docker-missing") {
+        await runConnect(
+          OPENCONNECTOR_TARGET,
+          {
+            url: endpointUrl,
+            name: "Services gateway",
+            ...(runtimeToken !== undefined
+              ? { authorizationToken: runtimeToken }
+              : trimmed.length > 0
+                ? { authorizationToken: trimmed }
+                : {}),
+          },
+          "Services gateway",
+        );
+      }
+      setGatewayNotice(
+        detail ??
+          (mode === "tunnel" && status === "started"
+            ? "Public tunnel live — anyone with this link can reach your gateway (token required). It stops when DAK exits."
+            : status === "running"
+              ? "Gateway already running locally."
+              : status === "started"
+                ? "Gateway started locally."
+                : null),
+      );
+    } finally {
+      setGatewayBusy(null);
     }
   };
 
@@ -391,6 +443,33 @@ function McpConnectorsControls({ environmentId }: { environmentId: EnvironmentId
             How gateways work
           </a>
         </p>
+        <div className="mt-3 flex flex-wrap items-center gap-2">
+          <Button
+            size="xs"
+            variant="outline"
+            disabled={disabled || gatewayBusy !== null}
+            onClick={() => void handleEnsureLocalGateway("local")}
+          >
+            {gatewayBusy === "local" ? "Starting…" : "Start local gateway"}
+          </Button>
+          <Button
+            size="xs"
+            variant="outline"
+            disabled={disabled || gatewayBusy !== null}
+            onClick={() => void handleEnsureLocalGateway("tunnel")}
+          >
+            {gatewayBusy === "tunnel" ? "Starting…" : "Start public tunnel"}
+          </Button>
+          <span className="text-xs text-muted-foreground">
+            Runs the gateway on this computer via Docker; the tunnel makes it reachable from your
+            other devices.
+          </span>
+        </div>
+        {gatewayNotice === null ? null : (
+          <p role="status" className="mt-2 text-xs text-muted-foreground">
+            {gatewayNotice}
+          </p>
+        )}
         {noticeFor(OPENCONNECTOR_TARGET)}
         {authLinkFor(OPENCONNECTOR_TARGET)}
       </SettingsRow>

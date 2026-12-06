@@ -9,6 +9,8 @@ import type {
   McpConnectorStatus,
   McpConnectorsListResult,
   McpGatewayService,
+  McpLocalGatewayEnsureInput,
+  McpLocalGatewayEnsureResult,
 } from "@dak/contracts";
 import {
   MCP_CONNECTOR_CONNECT_TIMEOUT_MS,
@@ -20,7 +22,9 @@ import {
   mcpConnectorSlug,
   normalizeMcpConnectorUrl,
 } from "@dak/shared/mcpConnectors";
+import * as NodeChildProcess from "node:child_process";
 import * as NodeHttp from "node:http";
+import * as NodeUtil from "node:util";
 
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
@@ -172,6 +176,9 @@ export interface McpConnectorsShape {
   readonly forward: (
     input: ConnectorForwardInput,
   ) => Effect.Effect<ConnectorForwardResult, McpConnectorError>;
+  readonly ensureLocalGateway: (
+    input: McpLocalGatewayEnsureInput,
+  ) => Effect.Effect<McpLocalGatewayEnsureResult>;
 }
 
 export class McpConnectors extends Context.Service<McpConnectors, McpConnectorsShape>()(
@@ -255,6 +262,50 @@ const gatewayRecordString = (
  * Entries without a service id are skipped; a connected entry wins a tie.
  */
 const decodeGatewayJson = Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Unknown));
+
+/** Container DAK manages for a one-click local services gateway. */
+const LOCAL_GATEWAY_CONTAINER_NAME = "dak-open-connector";
+export const LOCAL_GATEWAY_IMAGE = "ghcr.io/oomol-lab/open-connector:latest";
+const LOCAL_GATEWAY_ENDPOINT_URL = "http://127.0.0.1:3000/mcp";
+
+export function localGatewayHealthUrl(endpointUrl: string): string {
+  return `${new URL(endpointUrl).origin}/health`;
+}
+
+/** Loopback-only Docker run args; the gateway is never LAN-exposed by DAK. */
+export function localGatewayDockerRunArgs(env: {
+  readonly encryptionKey: string;
+  readonly runtimeToken: string;
+}): ReadonlyArray<string> {
+  return [
+    "run",
+    "-d",
+    "--name",
+    LOCAL_GATEWAY_CONTAINER_NAME,
+    "-p",
+    "127.0.0.1:3000:3000",
+    "-v",
+    "dak-open-connector-data:/app/data",
+    "-e",
+    `OOMOL_CONNECT_ENCRYPTION_KEY=${env.encryptionKey}`,
+    "-e",
+    `OOMOL_CONNECT_RUNTIME_TOKEN=${env.runtimeToken}`,
+    "-e",
+    "OOMOL_CONNECT_ORIGIN=http://localhost:3000",
+    LOCAL_GATEWAY_IMAGE,
+  ];
+}
+
+const firstLine = (value: string): string =>
+  value.split(/\r?\n/u)[0]?.trim().slice(0, 300) || "unknown error";
+
+/** First quick-tunnel URL in cloudflared output, when it has printed one. */
+export function parseCloudflareTunnelUrl(output: string): string | null {
+  const match = /https:\/\/[a-z0-9-]+\.trycloudflare\.com/iu.exec(output);
+  return match?.[0] ?? null;
+}
+
+const execFileAsync = NodeUtil.promisify(NodeChildProcess.execFile);
 
 export function parseGatewayServices(value: unknown): ReadonlyArray<McpGatewayService> {
   const candidates: Array<unknown> = [];
@@ -889,6 +940,204 @@ export const make: Effect.Effect<
     return parseGatewayServices(parsed.value);
   });
 
+  let tunnelChild: NodeChildProcess.ChildProcess | null = null;
+  let tunnelEndpointUrl: string | null = null;
+  yield* Effect.addFinalizer(() =>
+    Effect.sync(() => {
+      tunnelChild?.kill();
+    }),
+  );
+
+  const runLocalCommand = (file: string, args: ReadonlyArray<string>, timeoutMs: number) =>
+    Effect.promise(async (): Promise<{ ok: boolean; stdout: string; stderr: string }> => {
+      try {
+        const { stdout, stderr } = await execFileAsync(file, [...args], {
+          timeout: timeoutMs,
+          encoding: "utf8",
+        });
+        return { ok: true, stdout: String(stdout), stderr: String(stderr) };
+      } catch (error) {
+        const record = error as { stdout?: unknown; stderr?: unknown; message?: unknown };
+        return {
+          ok: false,
+          stdout: typeof record.stdout === "string" ? record.stdout : "",
+          stderr:
+            typeof record.stderr === "string" && record.stderr.length > 0
+              ? record.stderr
+              : typeof record.message === "string"
+                ? record.message
+                : "command failed",
+        };
+      }
+    });
+
+  const getOrCreateLocalGatewaySecret = (slot: string) =>
+    Effect.gen(function* () {
+      const existing = yield* secrets
+        .get(slot)
+        .pipe(Effect.catchCause(() => Effect.succeed(Option.none<Uint8Array>())));
+      if (Option.isSome(existing)) {
+        const value = new TextDecoder().decode(existing.value).trim();
+        if (value.length > 0) return value;
+      }
+      const first = yield* crypto.randomUUIDv4.pipe(Effect.orDie);
+      const second = yield* crypto.randomUUIDv4.pipe(Effect.orDie);
+      const value = `${first.replaceAll("-", "")}${second.replaceAll("-", "")}`;
+      yield* secrets.set(slot, new TextEncoder().encode(value)).pipe(Effect.ignore);
+      return value;
+    });
+
+  const probeLocalGatewayHealth = () =>
+    outboundFetch({
+      url: localGatewayHealthUrl(LOCAL_GATEWAY_ENDPOINT_URL),
+      method: "GET",
+      timeoutMs: 2_000,
+      maxResponseBytes: 64 * 1024,
+    }).pipe(
+      Effect.provideService(HttpClient.HttpClient, httpClient),
+      Effect.option,
+      Effect.map(
+        (response) =>
+          Option.isSome(response) &&
+          response.value.status >= 200 &&
+          response.value.status < 300 &&
+          new TextDecoder().decode(response.value.body).includes("ok"),
+      ),
+    );
+
+  const pollLocalGatewayHealth = (attemptsLeft: number): Effect.Effect<boolean> =>
+    Effect.gen(function* () {
+      if (yield* probeLocalGatewayHealth()) return true;
+      if (attemptsLeft <= 0) return false;
+      yield* Effect.sleep("2 seconds");
+      return yield* pollLocalGatewayHealth(attemptsLeft - 1);
+    });
+
+  const ensureLocalGateway: McpConnectorsShape["ensureLocalGateway"] = (input) =>
+    Effect.gen(function* () {
+      let runtimeToken: string | undefined = input.runtimeToken;
+      const alreadyHealthy = yield* probeLocalGatewayHealth();
+      if (!alreadyHealthy) {
+        const dockerCheck = yield* runLocalCommand("docker", ["--version"], 10_000);
+        if (!dockerCheck.ok) {
+          return {
+            status: "docker-missing" as const,
+            detail:
+              "Docker was not found on this computer. Install Docker Desktop, then try again — or start the gateway yourself and paste its URL below.",
+          };
+        }
+        const encryptionKey = yield* getOrCreateLocalGatewaySecret("open-connector-encryption-key");
+        const storedRuntimeToken = yield* getOrCreateLocalGatewaySecret(
+          "open-connector-runtime-token",
+        );
+        runtimeToken ??= storedRuntimeToken;
+        const inspect = yield* runLocalCommand(
+          "docker",
+          ["inspect", "-f", "{{.State.Running}}", LOCAL_GATEWAY_CONTAINER_NAME],
+          15_000,
+        );
+        if (inspect.ok && inspect.stdout.includes("true")) {
+          // Our container is already starting; fall through to health polling.
+        } else if (inspect.ok) {
+          const started = yield* runLocalCommand(
+            "docker",
+            ["start", LOCAL_GATEWAY_CONTAINER_NAME],
+            30_000,
+          );
+          if (!started.ok) {
+            return {
+              status: "failed" as const,
+              detail: `Docker could not start the gateway: ${firstLine(started.stderr)}`,
+            };
+          }
+        } else {
+          const created = yield* runLocalCommand(
+            "docker",
+            localGatewayDockerRunArgs({ encryptionKey, runtimeToken: storedRuntimeToken }),
+            180_000,
+          );
+          if (!created.ok) {
+            return {
+              status: "failed" as const,
+              detail: `Docker could not start the gateway: ${firstLine(created.stderr)}`,
+            };
+          }
+        }
+        const ready = yield* pollLocalGatewayHealth(60);
+        if (!ready) {
+          return {
+            status: "failed" as const,
+            detail:
+              "The gateway started but did not become healthy. Check the dak-open-connector Docker logs.",
+          };
+        }
+      }
+
+      if (input.mode === "local") {
+        return {
+          status: alreadyHealthy ? ("running" as const) : ("started" as const),
+          endpointUrl: LOCAL_GATEWAY_ENDPOINT_URL,
+          ...(runtimeToken === undefined ? {} : { runtimeToken }),
+        };
+      }
+
+      if (runtimeToken === undefined) {
+        return {
+          status: "failed" as const,
+          endpointUrl: LOCAL_GATEWAY_ENDPOINT_URL,
+          detail:
+            "A public tunnel needs a gateway token: paste your runtime token above, then start the tunnel.",
+        };
+      }
+      if (tunnelChild !== null && tunnelEndpointUrl !== null) {
+        return { status: "started" as const, endpointUrl: tunnelEndpointUrl, runtimeToken };
+      }
+      const cloudflaredCheck = yield* runLocalCommand("cloudflared", ["--version"], 10_000);
+      if (!cloudflaredCheck.ok) {
+        return {
+          status: "cloudflared-missing" as const,
+          endpointUrl: LOCAL_GATEWAY_ENDPOINT_URL,
+          runtimeToken,
+          detail:
+            "cloudflared was not found. Install the Cloudflare Tunnel client, or use the local gateway URL above.",
+        };
+      }
+      const child = NodeChildProcess.spawn(
+        "cloudflared",
+        ["tunnel", "--url", "http://127.0.0.1:3000"],
+        { stdio: ["ignore", "pipe", "pipe"] },
+      );
+      tunnelChild = child;
+      let output = "";
+      child.stdout?.on("data", (chunk: Buffer) => {
+        output += chunk.toString();
+      });
+      child.stderr?.on("data", (chunk: Buffer) => {
+        output += chunk.toString();
+      });
+      const pollTunnel = (attemptsLeft: number): Effect.Effect<boolean> =>
+        Effect.gen(function* () {
+          const found = parseCloudflareTunnelUrl(output);
+          if (found !== null) {
+            tunnelEndpointUrl = found;
+            return true;
+          }
+          if (attemptsLeft <= 0) return false;
+          yield* Effect.sleep("1 second");
+          return yield* pollTunnel(attemptsLeft - 1);
+        });
+      const tunneled = yield* pollTunnel(30);
+      if (!tunneled || tunnelEndpointUrl === null) {
+        child.kill();
+        if (tunnelChild === child) tunnelChild = null;
+        return {
+          status: "failed" as const,
+          detail: "The tunnel did not start. Check that cloudflared can reach the local gateway.",
+        };
+      }
+      return { status: "started" as const, endpointUrl: tunnelEndpointUrl, runtimeToken };
+    });
+
   /**
    * One health pass over every saved connector, at most once per caller. Probe
    * results apply by id so a connect that lands mid-refresh is never lost.
@@ -1200,7 +1449,7 @@ export const make: Effect.Effect<
       }
     });
 
-  return { list, connect, disconnect, forward } satisfies McpConnectorsShape;
+  return { list, connect, disconnect, forward, ensureLocalGateway } satisfies McpConnectorsShape;
 });
 
 /**

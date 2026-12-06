@@ -257,6 +257,29 @@ describe("McpConnectors", () => {
     }),
   );
 
+  it.effect("builds a loopback-only local gateway command and parses tunnel URLs", () =>
+    Effect.sync(() => {
+      const args = McpConnectors.localGatewayDockerRunArgs({
+        encryptionKey: "enc-key",
+        runtimeToken: "rt-1",
+      });
+      assert.isTrue(args.includes("127.0.0.1:3000:3000"));
+      assert.isTrue(args.includes(McpConnectors.LOCAL_GATEWAY_IMAGE));
+      assert.isTrue(args.includes("OOMOL_CONNECT_RUNTIME_TOKEN=rt-1"));
+      assert.strictEqual(
+        McpConnectors.parseCloudflareTunnelUrl(
+          "INF ready https://brave-fox-42.trycloudflare.com ready",
+        ),
+        "https://brave-fox-42.trycloudflare.com",
+      );
+      assert.strictEqual(McpConnectors.parseCloudflareTunnelUrl("no url here"), null);
+      assert.strictEqual(
+        McpConnectors.localGatewayHealthUrl("http://127.0.0.1:3000/mcp"),
+        "http://127.0.0.1:3000/health",
+      );
+    }),
+  );
+
   it.effect("disconnect removes the connector from the injection snapshot", () =>
     Effect.gen(function* () {
       const connectors = yield* McpConnectors.McpConnectors;
