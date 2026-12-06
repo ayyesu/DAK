@@ -33,15 +33,15 @@ export function connectorStatusPresentation(
       return {
         label: "Needs sign-in",
         variant: "error",
-        hint: "This server wants a sign-in, which is not supported yet. Agents do not receive it.",
+        hint: "Finish the sign-in in your browser, and this turns connected. Agents do not receive it until then.",
       };
   }
 }
 
 export interface PresetGroups {
-  /** Presets that can connect today. */
+  /** Every open preset; OAuth ones connect through the browser sign-in flow. */
   readonly available: ReadonlyArray<McpConnectorPreset>;
-  /** Presets that need a sign-in this build cannot complete. */
+  /** Retained for compatibility; OAuth presets are connectable now. */
   readonly needsSignIn: ReadonlyArray<McpConnectorPreset>;
 }
 
@@ -65,8 +65,8 @@ export function groupPresets(
       !connectedPresetIds.has(preset.presetId) && !connectedUrls.has(comparableUrl(preset.url)),
   );
   return {
-    available: open.filter((preset) => preset.auth === "none"),
-    needsSignIn: open.filter((preset) => preset.auth !== "none"),
+    available: open,
+    needsSignIn: [],
   };
 }
 
@@ -226,10 +226,9 @@ export function planAccountMcpApply(
     if (!saved.has(preset.presetId)) continue;
     if (connectedPresetIds.has(preset.presetId) || connectedUrls.has(comparableUrl(preset.url))) {
       alreadyConnected += 1;
-    } else if (preset.auth === "none") {
-      toConnect.push(preset);
     } else {
-      awaitingSignIn.push(preset);
+      // OAuth presets connect through the same browser sign-in flow.
+      toConnect.push(preset);
     }
   }
   return { toConnect, awaitingSignIn, alreadyConnected };

@@ -49,10 +49,20 @@ export const McpConnector = Schema.Struct({
 });
 export type McpConnector = typeof McpConnector.Type;
 
+/** One service a gateway connector can serve, with its connection state there. */
+export const McpGatewayService = Schema.Struct({
+  serviceId: TrimmedNonEmptyString,
+  name: TrimmedNonEmptyString,
+  connected: Schema.Boolean,
+});
+export type McpGatewayService = typeof McpGatewayService.Type;
+
 export const McpConnectorsListInput = Schema.Struct({});
 
 export const McpConnectorsListResult = Schema.Struct({
   connectors: Schema.Array(McpConnector),
+  /** Services the connected gateway reports, when it could be asked. */
+  gatewayServices: Schema.optional(Schema.Array(McpGatewayService)),
   presets: Schema.Array(McpConnectorPreset),
   /** How many more connectors may be added before the limit. */
   remaining: Schema.Number,

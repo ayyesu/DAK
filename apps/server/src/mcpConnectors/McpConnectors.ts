@@ -1,3 +1,4 @@
+// @effect-diagnostics nodeBuiltinImport:off - The OAuth callback listener needs an ephemeral loopback port, which the Effect HTTP server layer cannot provide on demand.
 import { McpConnectorError } from "@dak/contracts";
 import type {
   McpConnector,
@@ -7,8 +8,10 @@ import type {
   McpConnectorDisconnectResult,
   McpConnectorStatus,
   McpConnectorsListResult,
+  McpGatewayService,
 } from "@dak/contracts";
 import {
+  MCP_CONNECTOR_CONNECT_TIMEOUT_MS,
   MCP_CONNECTOR_MAX_COUNT,
   MCP_CONNECTOR_PRESETS,
   MCP_CONNECTOR_REFRESH_LEEWAY_MS,
@@ -17,6 +20,9 @@ import {
   mcpConnectorSlug,
   normalizeMcpConnectorUrl,
 } from "@dak/shared/mcpConnectors";
+import * as NodeHttp from "node:http";
+
+import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as Crypto from "effect/Crypto";
 import * as DateTime from "effect/DateTime";
@@ -26,11 +32,13 @@ import { FetchHttpClient, HttpClient } from "effect/http";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Ref from "effect/Ref";
+import * as Schema from "effect/Schema";
 import type * as Scope from "effect/Scope";
 import * as SynchronizedRef from "effect/SynchronizedRef";
 
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
-import type { OutboundBlockedReason } from "./outbound.ts";
+import * as oauth from "./oauth.ts";
+import { outboundFetch, type OutboundBlockedReason } from "./outbound.ts";
 import * as injection from "./injection.ts";
 import * as proxy from "./proxy.ts";
 
@@ -45,17 +53,83 @@ const STORE_NAME = "mcp-connectors";
 const LIST_REFRESH_WAIT = "3 seconds";
 
 /**
- * A saved connector plus the runtime bearer token DAK holds for it (for
- * example an OpenConnector runtime token). The token lives only in the
- * secret-store document and is stripped from every client-facing result.
+ * OAuth client registration and tokens DAK holds for one connector. Lives
+ * only in the secret-store document; like the static bearer token it is
+ * stripped from every client-facing result.
+ */
+interface StoredOAuth {
+  readonly clientId: string;
+  readonly clientSecret?: string;
+  readonly authMethod: string;
+  readonly tokenEndpoint: string;
+  readonly authorizationEndpoint: string;
+  readonly redirectUri: string;
+  readonly accessToken?: string;
+  readonly refreshToken?: string;
+  readonly expiresAtMs?: number;
+  readonly pendingState?: string;
+  readonly pendingVerifier?: string;
+  readonly pendingStartedAtMs?: number;
+}
+
+/**
+ * A saved connector plus the credentials DAK holds for it: a static runtime
+ * bearer token and/or OAuth tokens. Both live only in the secret-store
+ * document and are stripped from every client-facing result.
  */
 interface StoredConnector extends McpConnector {
   readonly authorizationToken?: string;
+  readonly oauth?: StoredOAuth;
 }
 
 const toWireConnector = (connector: StoredConnector): McpConnector => {
-  const { authorizationToken: _authorizationToken, ...wire } = connector;
+  const { authorizationToken: _authorizationToken, oauth: _oauth, ...wire } = connector;
   return wire;
+};
+
+const OAUTH_PENDING_TTL_MS = 10 * 60_000;
+
+const sanitizeStoredOAuth = (value: unknown, nowMs: number): StoredOAuth | undefined => {
+  if (typeof value !== "object" || value === null) return undefined;
+  const record = value as Record<string, unknown>;
+  const str = (field: string): string | undefined =>
+    typeof record[field] === "string" && record[field].length > 0 ? record[field] : undefined;
+  const clientId = str("clientId");
+  const tokenEndpoint = str("tokenEndpoint");
+  const authorizationEndpoint = str("authorizationEndpoint");
+  const redirectUri = str("redirectUri");
+  if (
+    clientId === undefined ||
+    tokenEndpoint === undefined ||
+    authorizationEndpoint === undefined ||
+    redirectUri === undefined
+  ) {
+    return undefined;
+  }
+  const pendingState = str("pendingState");
+  const pendingVerifier = str("pendingVerifier");
+  const pendingStartedAtMs =
+    typeof record.pendingStartedAtMs === "number" ? record.pendingStartedAtMs : undefined;
+  const pendingFresh =
+    pendingState !== undefined &&
+    pendingVerifier !== undefined &&
+    pendingStartedAtMs !== undefined &&
+    nowMs - pendingStartedAtMs <= OAUTH_PENDING_TTL_MS;
+  const clientSecret = str("clientSecret");
+  const accessToken = str("accessToken");
+  const refreshToken = str("refreshToken");
+  return {
+    clientId,
+    ...(clientSecret === undefined ? {} : { clientSecret }),
+    authMethod: str("authMethod") ?? "none",
+    tokenEndpoint,
+    authorizationEndpoint,
+    redirectUri,
+    ...(accessToken === undefined ? {} : { accessToken }),
+    ...(refreshToken === undefined ? {} : { refreshToken }),
+    ...(typeof record.expiresAtMs === "number" ? { expiresAtMs: record.expiresAtMs } : {}),
+    ...(pendingFresh ? { pendingState, pendingVerifier, pendingStartedAtMs } : {}),
+  };
 };
 
 interface ConnectorsState {
@@ -136,19 +210,25 @@ const isStoredConnector = (value: unknown): value is McpConnector => {
  */
 const MAX_AUTHORIZATION_TOKEN_LENGTH = 4096;
 
-const decodeDocument = (bytes: Uint8Array): readonly StoredConnector[] => {
+const decodeDocument = (bytes: Uint8Array, nowMs: number): readonly StoredConnector[] => {
   try {
     const parsed: unknown = JSON.parse(new TextDecoder().decode(bytes));
     if (typeof parsed !== "object" || parsed === null) return [];
     const connectors = (parsed as { connectors?: unknown }).connectors;
     if (!Array.isArray(connectors)) return [];
     return connectors.filter(isStoredConnector).map((connector) => {
-      const token = (connector as unknown as Record<string, unknown>).authorizationToken;
-      return typeof token === "string" &&
+      const record = connector as unknown as Record<string, unknown>;
+      const token = record.authorizationToken;
+      const oauthState = sanitizeStoredOAuth(record.oauth, nowMs);
+      return {
+        ...connector,
+        ...(typeof token === "string" &&
         token.trim().length > 0 &&
         token.length <= MAX_AUTHORIZATION_TOKEN_LENGTH
-        ? { ...connector, authorizationToken: token.trim() }
-        : connector;
+          ? { authorizationToken: token.trim() }
+          : {}),
+        ...(oauthState === undefined ? {} : { oauth: oauthState }),
+      };
     });
   } catch {
     return [];
@@ -157,6 +237,78 @@ const decodeDocument = (bytes: Uint8Array): readonly StoredConnector[] => {
 
 const encodeDocument = (connectors: readonly StoredConnector[]): Uint8Array =>
   new TextEncoder().encode(JSON.stringify({ version: 1, connectors }));
+
+const gatewayRecordString = (
+  record: Record<string, unknown>,
+  ...fields: string[]
+): string | undefined => {
+  for (const field of fields) {
+    const value = record[field];
+    if (typeof value === "string" && value.length > 0) return value;
+  }
+  return undefined;
+};
+
+/**
+ * Reads a gateway's execution-discovery payload tolerantly: field names vary
+ * by deployment, so only service identity and a connected marker are used.
+ * Entries without a service id are skipped; a connected entry wins a tie.
+ */
+const decodeGatewayJson = Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Unknown));
+
+export function parseGatewayServices(value: unknown): ReadonlyArray<McpGatewayService> {
+  const candidates: Array<unknown> = [];
+  const collect = (candidate: unknown): void => {
+    if (Array.isArray(candidate)) candidates.push(...candidate);
+  };
+  collect(value);
+  if (typeof value === "object" && value !== null) {
+    const record = value as Record<string, unknown>;
+    collect(record.apps);
+    collect(record.items);
+    collect(record.connections);
+    collect(record.services);
+    const data = record.data;
+    if (typeof data === "object" && data !== null) {
+      const dataRecord = data as Record<string, unknown>;
+      collect(data);
+      collect(dataRecord.apps);
+      collect(dataRecord.items);
+      collect(dataRecord.connections);
+      collect(dataRecord.services);
+    }
+  }
+  const byId = new Map<string, McpGatewayService>();
+  for (const candidate of candidates) {
+    if (typeof candidate !== "object" || candidate === null) continue;
+    const record = candidate as Record<string, unknown>;
+    const serviceId = gatewayRecordString(
+      record,
+      "service",
+      "serviceId",
+      "id",
+      "appId",
+      "provider",
+    );
+    if (serviceId === undefined) continue;
+    const status = gatewayRecordString(record, "status", "state")?.toLowerCase();
+    const connected =
+      record.connected === true ||
+      record.authorized === true ||
+      status === "connected" ||
+      status === "active" ||
+      status === "ready";
+    const entry: McpGatewayService = {
+      serviceId,
+      name: gatewayRecordString(record, "name", "displayName", "label") ?? serviceId,
+      connected,
+    };
+    const key = serviceId.toLowerCase();
+    const existing = byId.get(key);
+    if (existing === undefined || (connected && !existing.connected)) byId.set(key, entry);
+  }
+  return [...byId.values()];
+}
 
 const probeStatus = (outcome: proxy.ProbeOutcome): McpConnectorStatus =>
   outcome.kind === "open"
@@ -233,13 +385,17 @@ export const make: Effect.Effect<
   const forwardViaClient = (input: proxy.ForwardRequest) =>
     proxy.forward(input).pipe(Effect.provideService(HttpClient.HttpClient, httpClient));
 
+  const storedNowMs = yield* Clock.currentTimeMillis;
   const stored = yield* secrets.get(STORE_NAME).pipe(
     Effect.map(
-      Option.match({ onSome: decodeDocument, onNone: () => [] as readonly McpConnector[] }),
+      Option.match({
+        onSome: (bytes) => decodeDocument(bytes, storedNowMs),
+        onNone: () => [] as readonly StoredConnector[],
+      }),
     ),
     Effect.catchCause((cause) =>
       Effect.logWarning("Failed to read stored MCP connectors; starting empty", { cause }).pipe(
-        Effect.as([] as readonly McpConnector[]),
+        Effect.as([] as readonly StoredConnector[]),
       ),
     ),
   );
@@ -292,9 +448,446 @@ export const make: Effect.Effect<
         }
         const next = [...connectors];
         next[index] = { ...previous, status, updatedAt };
-        return [undefined, next as readonly McpConnector[]] as const;
+        return [undefined, next as readonly StoredConnector[]] as const;
       });
     });
+
+  const oauthClientOf = (stored: StoredOAuth) => ({
+    clientId: stored.clientId,
+    authMethod: stored.authMethod,
+    ...(stored.clientSecret === undefined ? {} : { clientSecret: stored.clientSecret }),
+  });
+
+  const refreshStoredOAuth = (connector: StoredConnector, force = false) =>
+    Effect.gen(function* () {
+      const stored = connector.oauth;
+      if (stored?.refreshToken === undefined) return Option.none<string>();
+      const nowMs = yield* Clock.currentTimeMillis;
+      if (
+        !force &&
+        stored.accessToken !== undefined &&
+        (stored.expiresAtMs === undefined || stored.expiresAtMs > nowMs + 30_000)
+      ) {
+        return Option.some(stored.accessToken);
+      }
+      const tokens = yield* oauth
+        .refreshOAuthToken({
+          tokenEndpoint: stored.tokenEndpoint,
+          client: oauthClientOf(stored),
+          refreshToken: stored.refreshToken,
+          resource: connector.url,
+          nowMs,
+        })
+        .pipe(Effect.provideService(HttpClient.HttpClient, httpClient), Effect.option);
+      if (Option.isNone(tokens)) return Option.none<string>();
+      yield* commit(
+        (connectors) =>
+          [
+            undefined,
+            connectors.map((candidate) => {
+              if (
+                candidate.connectorId !== connector.connectorId ||
+                candidate.oauth === undefined
+              ) {
+                return candidate;
+              }
+              const {
+                accessToken: _oldAccess,
+                refreshToken: _oldRefresh,
+                expiresAtMs: _oldExpiry,
+                ...rest
+              } = candidate.oauth;
+              return {
+                ...candidate,
+                oauth: {
+                  ...rest,
+                  accessToken: tokens.value.accessToken,
+                  ...(tokens.value.refreshToken === undefined
+                    ? {}
+                    : { refreshToken: tokens.value.refreshToken }),
+                  ...(tokens.value.expiresAtMs === undefined
+                    ? {}
+                    : { expiresAtMs: tokens.value.expiresAtMs }),
+                },
+              };
+            }),
+          ] as const,
+      );
+      return Option.some(tokens.value.accessToken);
+    });
+
+  /** The credential DAK sends for this connector right now, refreshing if needed. */
+  const effectiveAccessToken = (connector: StoredConnector) =>
+    Effect.gen(function* () {
+      const stored = connector.oauth;
+      if (stored?.accessToken !== undefined) {
+        const nowMs = yield* Clock.currentTimeMillis;
+        const expired = stored.expiresAtMs !== undefined && stored.expiresAtMs <= nowMs + 30_000;
+        if (!expired) return Option.some(stored.accessToken);
+      }
+      if (stored?.refreshToken !== undefined) {
+        const refreshed = yield* refreshStoredOAuth(connector);
+        if (Option.isSome(refreshed)) return refreshed;
+      }
+      return connector.authorizationToken === undefined
+        ? Option.none<string>()
+        : Option.some(connector.authorizationToken);
+    });
+
+  const escapeHtml = (value: string): string =>
+    value
+      .replaceAll("&", "&amp;")
+      .replaceAll("<", "&lt;")
+      .replaceAll(">", "&gt;")
+      .replaceAll('"', "&quot;");
+
+  const handleOAuthCallback = async (
+    request: NodeHttp.IncomingMessage,
+    response: NodeHttp.ServerResponse,
+  ): Promise<void> => {
+    const reply = (status: number, title: string, body: string): void => {
+      response.writeHead(status, { "content-type": "text/html; charset=utf-8" });
+      response.end(
+        `<!doctype html><title>${title}</title><body style="font-family:system-ui;padding:2rem"><h1>${title}</h1><p>${body}</p></body>`,
+      );
+    };
+    try {
+      const url = new URL(request.url ?? "/", "http://127.0.0.1");
+      if (url.pathname !== "/mcp-connectors/oauth/callback") {
+        reply(404, "Not found", "This address only handles connector sign-in callbacks.");
+        return;
+      }
+      const code = url.searchParams.get("code");
+      const stateParam = url.searchParams.get("state");
+      const snapshot = await Effect.runPromise(SynchronizedRef.get(stateRef));
+      const connector =
+        stateParam === null
+          ? undefined
+          : snapshot.connectors.find(
+              (candidate) =>
+                candidate.oauth?.pendingState !== undefined &&
+                candidate.oauth.pendingState === stateParam,
+            );
+      if (connector?.oauth?.pendingVerifier === undefined || connector.oauth === undefined) {
+        reply(
+          400,
+          "This sign-in link is no longer valid",
+          "Start the connection again from DAK Settings.",
+        );
+        return;
+      }
+      const stored = connector.oauth;
+      if (stored.pendingVerifier === undefined) {
+        reply(
+          400,
+          "This sign-in link is no longer valid",
+          "Start the connection again from DAK Settings.",
+        );
+        return;
+      }
+      const clearPending = Effect.gen(function* () {
+        const updatedAt = DateTime.formatIso(yield* DateTime.now);
+        yield* commit(
+          (connectors) =>
+            [
+              undefined,
+              connectors.map((candidate) => {
+                if (
+                  candidate.connectorId !== connector.connectorId ||
+                  candidate.oauth === undefined
+                ) {
+                  return candidate;
+                }
+                const {
+                  pendingState: _s,
+                  pendingVerifier: _v,
+                  pendingStartedAtMs: _t,
+                  ...rest
+                } = candidate.oauth;
+                return { ...candidate, oauth: rest, updatedAt };
+              }),
+            ] as const,
+        );
+      });
+      if (code === null) {
+        await Effect.runPromise(clearPending);
+        reply(400, "Sign-in was cancelled", "You can try connecting again from DAK Settings.");
+        return;
+      }
+      const nowMs = await Effect.runPromise(Clock.currentTimeMillis);
+      const tokens = await Effect.runPromise(
+        oauth
+          .exchangeAuthorizationCode({
+            tokenEndpoint: stored.tokenEndpoint,
+            client: oauthClientOf(stored),
+            code,
+            codeVerifier: stored.pendingVerifier,
+            redirectUri: stored.redirectUri,
+            resource: connector.url,
+            nowMs,
+          })
+          .pipe(Effect.provideService(HttpClient.HttpClient, httpClient)),
+      );
+      await Effect.runPromise(
+        Effect.gen(function* () {
+          const updatedAt = DateTime.formatIso(yield* DateTime.now);
+          yield* commit(
+            (connectors) =>
+              [
+                undefined,
+                connectors.map((candidate) => {
+                  if (
+                    candidate.connectorId !== connector.connectorId ||
+                    candidate.oauth === undefined
+                  ) {
+                    return candidate;
+                  }
+                  const {
+                    pendingState: _ps,
+                    pendingVerifier: _pv,
+                    pendingStartedAtMs: _pt,
+                    accessToken: _oldAccess,
+                    refreshToken: _oldRefresh,
+                    expiresAtMs: _oldExpiry,
+                    ...rest
+                  } = candidate.oauth;
+                  return {
+                    ...candidate,
+                    oauth: {
+                      ...rest,
+                      accessToken: tokens.accessToken,
+                      ...(tokens.refreshToken === undefined
+                        ? {}
+                        : { refreshToken: tokens.refreshToken }),
+                      ...(tokens.expiresAtMs === undefined
+                        ? {}
+                        : { expiresAtMs: tokens.expiresAtMs }),
+                    },
+                    updatedAt,
+                  };
+                }),
+              ] as const,
+          );
+        }),
+      );
+      const outcome = await Effect.runPromise(probe(connector.url, tokens.accessToken));
+      await Effect.runPromise(updateStatus(connector.connectorId, probeStatus(outcome)));
+      reply(
+        200,
+        `${escapeHtml(connector.name)} connected`,
+        "You can close this tab and return to DAK. New agent sessions will receive its tools.",
+      );
+    } catch {
+      reply(
+        500,
+        "Sign-in could not be finished",
+        "Return to DAK Settings and try connecting again.",
+      );
+    }
+  };
+
+  let callbackServerState: { readonly redirectUri: string } | null = null;
+  let callbackHttpServer: NodeHttp.Server | null = null;
+  const ensureCallbackServer = Effect.gen(function* () {
+    if (callbackServerState !== null) return callbackServerState;
+    const server = NodeHttp.createServer((request, response) => {
+      void handleOAuthCallback(request, response);
+    });
+    yield* Effect.tryPromise({
+      try: () =>
+        new Promise<void>((resolve, reject) => {
+          server.once("error", reject);
+          server.listen(0, "127.0.0.1", () => resolve());
+        }),
+      catch: () => "callback-listen-failed" as const,
+    }).pipe(
+      Effect.catch(() =>
+        Effect.fail(
+          new oauth.McpConnectorOAuthError({ detail: "callback server could not start" }),
+        ),
+      ),
+    );
+    const address = server.address();
+    if (address === null || typeof address === "string") {
+      server.close();
+      return yield* Effect.fail(
+        new oauth.McpConnectorOAuthError({ detail: "callback server could not start" }),
+      );
+    }
+    callbackHttpServer = server;
+    callbackServerState = {
+      redirectUri: `http://127.0.0.1:${address.port}/mcp-connectors/oauth/callback`,
+    };
+    return callbackServerState;
+  });
+
+  yield* Effect.addFinalizer(() =>
+    Effect.sync(() => {
+      if (callbackHttpServer?.listening) callbackHttpServer.close();
+    }),
+  );
+
+  const startOAuthFlow = (input: {
+    readonly url: string;
+    readonly displayName: string;
+    readonly presetId: string | null;
+    readonly existing?: StoredConnector;
+  }) =>
+    Effect.gen(function* () {
+      const callback = yield* ensureCallbackServer;
+      const existingOAuth = input.existing?.oauth;
+      let base: StoredOAuth;
+      if (
+        existingOAuth !== undefined &&
+        existingOAuth.redirectUri === callback.redirectUri &&
+        existingOAuth.clientId.length > 0
+      ) {
+        base = existingOAuth;
+      } else {
+        const discovery = yield* oauth
+          .discoverAuthorizationServer(input.url)
+          .pipe(Effect.provideService(HttpClient.HttpClient, httpClient));
+        const registration = yield* oauth
+          .registerOAuthClient(discovery, callback.redirectUri)
+          .pipe(Effect.provideService(HttpClient.HttpClient, httpClient));
+        base = {
+          clientId: registration.clientId,
+          ...(registration.clientSecret === undefined
+            ? {}
+            : { clientSecret: registration.clientSecret }),
+          authMethod: registration.authMethod,
+          tokenEndpoint: discovery.tokenEndpoint,
+          authorizationEndpoint: discovery.authorizationEndpoint,
+          redirectUri: callback.redirectUri,
+        };
+      }
+      const randomToken = Effect.gen(function* () {
+        const first = yield* crypto.randomUUIDv4.pipe(Effect.orDie);
+        const second = yield* crypto.randomUUIDv4.pipe(Effect.orDie);
+        return `${first.replaceAll("-", "")}${second.replaceAll("-", "")}`;
+      });
+      const verifier = yield* randomToken;
+      const digest = yield* crypto
+        .digest("SHA-256", new TextEncoder().encode(verifier))
+        .pipe(Effect.orDie);
+      const challenge = Buffer.from(digest).toString("base64url");
+      const state = yield* randomToken;
+      const startedAtMs = yield* Clock.currentTimeMillis;
+      const pendingOAuth: StoredOAuth = {
+        ...base,
+        pendingState: state,
+        pendingVerifier: verifier,
+        pendingStartedAtMs: startedAtMs,
+      };
+      const authorizationUrl = oauth.buildAuthorizationUrl({
+        discovery: {
+          authorizationEndpoint: base.authorizationEndpoint,
+          tokenEndpoint: base.tokenEndpoint,
+        },
+        clientId: base.clientId,
+        redirectUri: callback.redirectUri,
+        state,
+        codeChallenge: challenge,
+        resource: input.url,
+      });
+      const uuid = (yield* crypto.randomUUIDv4.pipe(Effect.orDie)).replaceAll("-", "");
+      const updatedAt = DateTime.formatIso(yield* DateTime.now);
+      type Landed =
+        | { readonly kind: "created" | "existing"; readonly connector: StoredConnector }
+        | { readonly kind: "limit" };
+      const landed = yield* commit<Landed>((connectors) => {
+        if (input.existing !== undefined) {
+          const updated = connectors.map((candidate) =>
+            candidate.connectorId === input.existing?.connectorId
+              ? {
+                  ...candidate,
+                  oauth: pendingOAuth,
+                  auth: "oauth" as const,
+                  status: "needs-sign-in" as McpConnectorStatus,
+                  updatedAt,
+                }
+              : candidate,
+          );
+          const found = updated.find(
+            (candidate) => candidate.connectorId === input.existing?.connectorId,
+          );
+          return [
+            found === undefined
+              ? ({ kind: "limit" } as const)
+              : ({ kind: "existing", connector: found } as const),
+            found === undefined ? connectors : updated,
+          ] as const;
+        }
+        if (connectors.length >= MCP_CONNECTOR_MAX_COUNT) {
+          return [{ kind: "limit" } as const, connectors] as const;
+        }
+        const taken = new Set(connectors.map((connector) => connector.serverName));
+        const serverName =
+          [
+            mcpConnectorServerName(input.displayName),
+            mcpConnectorServerName(input.displayName, uuid.slice(0, 4)),
+            mcpConnectorServerName(input.displayName, uuid.slice(0, 6)),
+          ].find((candidate) => !taken.has(candidate)) ??
+          mcpConnectorServerName(input.displayName, uuid);
+        const connector: StoredConnector = {
+          connectorId: `${mcpConnectorSlug(input.displayName)}-${uuid.slice(0, 12)}`,
+          presetId: input.presetId,
+          name: input.displayName,
+          serverName,
+          transport: mcpConnectorLoopbackHostname(new URL(input.url).hostname)
+            ? "local-http"
+            : "remote-http",
+          url: input.url,
+          origin: new URL(input.url).origin,
+          auth: "oauth",
+          status: "needs-sign-in",
+          oauth: pendingOAuth,
+          createdAt: updatedAt,
+          updatedAt,
+        };
+        return [{ kind: "created", connector } as const, [...connectors, connector]] as const;
+      });
+      if (landed.kind === "limit") {
+        return yield* Effect.fail(new McpConnectorError({ reason: "limit" }));
+      }
+      return { connector: toWireConnector(landed.connector), authorizationUrl };
+    });
+
+  const fetchGatewayServices = Effect.gen(function* () {
+    const state = yield* SynchronizedRef.get(stateRef);
+    const target = state.connectors.find(
+      (connector) =>
+        connector.name === "Services gateway" ||
+        connector.authorizationToken !== undefined ||
+        connector.oauth?.accessToken !== undefined,
+    );
+    if (target === undefined) return [] as ReadonlyArray<McpGatewayService>;
+    const origin = yield* Effect.try({
+      try: () => new URL(target.url).origin,
+      catch: () => "bad-url" as const,
+    }).pipe(Effect.option);
+    if (Option.isNone(origin)) return [] as ReadonlyArray<McpGatewayService>;
+    const token =
+      Option.getOrUndefined(yield* effectiveAccessToken(target)) ?? target.authorizationToken;
+    const response = yield* outboundFetch({
+      url: `${origin.value}/v1/apps`,
+      method: "GET",
+      headers: {
+        accept: "application/json",
+        ...(token === undefined ? {} : { authorization: `Bearer ${token}` }),
+      },
+      timeoutMs: MCP_CONNECTOR_CONNECT_TIMEOUT_MS,
+      maxResponseBytes: 1024 * 1024,
+    }).pipe(Effect.provideService(HttpClient.HttpClient, httpClient), Effect.option);
+    if (Option.isNone(response) || response.value.status < 200 || response.value.status >= 300) {
+      return [] as ReadonlyArray<McpGatewayService>;
+    }
+    const parsed = yield* decodeGatewayJson(new TextDecoder().decode(response.value.body)).pipe(
+      Effect.option,
+    );
+    if (Option.isNone(parsed)) return [] as ReadonlyArray<McpGatewayService>;
+    return parseGatewayServices(parsed.value);
+  });
 
   /**
    * One health pass over every saved connector, at most once per caller. Probe
@@ -315,9 +908,11 @@ export const make: Effect.Effect<
         yield* Effect.forEach(
           snapshot,
           (connector) =>
-            probe(connector.url, connector.authorizationToken).pipe(
-              Effect.map((outcome) => [connector.connectorId, probeStatus(outcome)] as const),
-            ),
+            Effect.gen(function* () {
+              const token = Option.getOrUndefined(yield* effectiveAccessToken(connector));
+              const outcome = yield* probe(connector.url, token);
+              return [connector.connectorId, probeStatus(outcome)] as const;
+            }),
           { concurrency: 4 },
         ),
       );
@@ -351,8 +946,10 @@ export const make: Effect.Effect<
     const pass = yield* Effect.forkIn(refreshIfStale, scope);
     yield* Fiber.join(pass).pipe(Effect.timeoutOption(LIST_REFRESH_WAIT));
     const state = yield* SynchronizedRef.get(stateRef);
+    const gatewayServices = yield* fetchGatewayServices;
     return {
       connectors: state.connectors.map(toWireConnector),
+      ...(gatewayServices.length > 0 ? { gatewayServices } : {}),
       presets: [...MCP_CONNECTOR_PRESETS],
       remaining: Math.max(0, MCP_CONNECTOR_MAX_COUNT - state.connectors.length),
       checking: yield* Ref.get(refreshInFlight),
@@ -415,9 +1012,33 @@ export const make: Effect.Effect<
               ] as const,
           );
         }
-        const status = probeStatus(
-          yield* probe(existing.url, authorizationToken ?? existing.authorizationToken),
-        );
+        const currentStored =
+          (yield* SynchronizedRef.get(stateRef)).connectors.find(
+            (connector) => connector.connectorId === existing.connectorId,
+          ) ?? existing;
+        const effectiveToken =
+          authorizationToken ?? Option.getOrUndefined(yield* effectiveAccessToken(currentStored));
+        const outcome = yield* probe(existing.url, effectiveToken);
+        if (outcome.kind === "needs-sign-in") {
+          const started = yield* startOAuthFlow({
+            url: existing.url,
+            displayName: existing.name,
+            presetId: existing.presetId,
+            existing: currentStored,
+          }).pipe(
+            Effect.catchTags({
+              McpConnectorOAuthError: () =>
+                Effect.fail(
+                  new McpConnectorError({
+                    reason: "sign-in-required",
+                    detail: `${existing.name} requires a sign-in that could not be started yet.`,
+                  }),
+                ),
+            }),
+          );
+          return { connector: started.connector, authorizationUrl: started.authorizationUrl };
+        }
+        const status = probeStatus(outcome);
         yield* updateStatus(existing.connectorId, status);
         const current = (yield* SynchronizedRef.get(stateRef)).connectors.find(
           (connector) => connector.connectorId === existing.connectorId,
@@ -435,12 +1056,22 @@ export const make: Effect.Effect<
 
       const outcome = yield* probe(normalized.url, authorizationToken);
       if (outcome.kind === "needs-sign-in") {
-        return yield* Effect.fail(
-          new McpConnectorError({
-            reason: "sign-in-required",
-            detail: `${displayName} requires a sign-in that this build cannot complete yet.`,
+        const started = yield* startOAuthFlow({
+          url: normalized.url,
+          displayName,
+          presetId: preset?.presetId ?? null,
+        }).pipe(
+          Effect.catchTags({
+            McpConnectorOAuthError: () =>
+              Effect.fail(
+                new McpConnectorError({
+                  reason: "sign-in-required",
+                  detail: `${displayName} requires a sign-in that could not be started yet.`,
+                }),
+              ),
           }),
         );
+        return { connector: started.connector, authorizationUrl: started.authorizationUrl };
       }
       if (outcome.kind === "unreachable") {
         return yield* Effect.fail(
@@ -514,15 +1145,23 @@ export const make: Effect.Effect<
       if (connector === undefined) {
         return yield* Effect.fail(new McpConnectorError({ reason: "not-found" }));
       }
-      const outcome = yield* forwardViaClient({
-        url: connector.url,
-        method: input.method,
-        headers: input.headers,
-        ...(connector.authorizationToken === undefined
-          ? {}
-          : { authorizationToken: connector.authorizationToken }),
-        ...(input.body === undefined ? {} : { body: input.body }),
-      });
+      const attemptForward = (token: string | undefined) =>
+        forwardViaClient({
+          url: connector.url,
+          method: input.method,
+          headers: input.headers,
+          ...(token === undefined ? {} : { authorizationToken: token }),
+          ...(input.body === undefined ? {} : { body: input.body }),
+        });
+      let outcome = yield* attemptForward(
+        Option.getOrUndefined(yield* effectiveAccessToken(connector)),
+      );
+      if (outcome.kind === "auth-required" && connector.oauth?.refreshToken !== undefined) {
+        const refreshed = yield* refreshStoredOAuth(connector, true);
+        if (Option.isSome(refreshed)) {
+          outcome = yield* attemptForward(Option.getOrUndefined(refreshed));
+        }
+      }
       switch (outcome.kind) {
         case "pass": {
           // A pass proves the server is alive again after a failed attempt.

@@ -71,7 +71,7 @@ function McpConnectorsControls({ environmentId }: { environmentId: EnvironmentId
   const [customToken, setCustomToken] = useState("");
   const [openConnectorUrl, setOpenConnectorUrl] = useState(OPENCONNECTOR_DEFAULT_URL);
   const [openConnectorToken, setOpenConnectorToken] = useState("");
-  const [showNeedsSignIn, setShowNeedsSignIn] = useState(false);
+  const [pendingAuth, setPendingAuth] = useState<{ target: string; url: string } | null>(null);
 
   const { data, refresh, dataUpdatedAt } = query;
   const polling = shouldPollConnectors(data);
@@ -105,7 +105,16 @@ function McpConnectorsControls({ environmentId }: { environmentId: EnvironmentId
         return false;
       }
       const { status } = result.value.connector;
-      if (status === "connected") {
+      const { authorizationUrl } = result.value;
+      if (authorizationUrl !== undefined) {
+        setPendingAuth({ target, url: authorizationUrl });
+        toastManager.add({
+          type: "warning",
+          title: `${label} needs sign-in`,
+          description: "Finish signing in in your browser — this page updates on its own.",
+        });
+      } else if (status === "connected") {
+        setPendingAuth((current) => (current?.target === target ? null : current));
         toastManager.add({ type: "success", title: `${label} is connected` });
       } else {
         toastManager.add({
@@ -217,6 +226,24 @@ function McpConnectorsControls({ environmentId }: { environmentId: EnvironmentId
       </p>
     ) : null;
 
+  const authLinkFor = (target: string) =>
+    pendingAuth?.target === target ? (
+      <p className="mt-1.5 text-xs">
+        <a
+          href={pendingAuth.url}
+          target="_blank"
+          rel="noreferrer"
+          className="underline underline-offset-2 hover:text-foreground"
+        >
+          Continue sign-in in your browser ↗
+        </a>
+      </p>
+    ) : null;
+
+  const gatewayStatusByKey = new Map(
+    (data.gatewayServices ?? []).map((service) => [service.serviceId.toLowerCase(), service]),
+  );
+
   const accountApiUrl = resolveAccountApiUrl();
   const gatewayConsole = gatewayConsoleUrl(openConnectorUrl);
 
@@ -286,7 +313,12 @@ function McpConnectorsControls({ environmentId }: { environmentId: EnvironmentId
                 <McpConnectorLogo presetId={service.serviceId} url="" name={service.name} />
                 <span className="truncate text-sm">{service.name}</span>
               </span>
-              {gatewayConsole === null ? (
+              {gatewayStatusByKey.get(service.serviceId.toLowerCase())?.connected ? (
+                <span className="inline-flex shrink-0 items-center gap-1.5 text-xs text-success-foreground">
+                  <span className="size-1.5 rounded-full bg-success" aria-hidden="true" />
+                  Connected
+                </span>
+              ) : gatewayConsole === null ? (
                 <span className="shrink-0 text-xs text-muted-foreground">Set up</span>
               ) : (
                 <a
@@ -314,6 +346,7 @@ function McpConnectorsControls({ environmentId }: { environmentId: EnvironmentId
           </a>
         </p>
         {noticeFor(OPENCONNECTOR_TARGET)}
+        {authLinkFor(OPENCONNECTOR_TARGET)}
       </SettingsRow>
 
       {hasClerkIdentityConfig() && accountApiUrl !== null ? (
@@ -376,7 +409,11 @@ function McpConnectorsControls({ environmentId }: { environmentId: EnvironmentId
                         )
                       }
                     >
-                      {pending === `retry:${connector.connectorId}` ? "Checking…" : "Retry"}
+                      {pending === `retry:${connector.connectorId}`
+                        ? "Checking…"
+                        : connector.status === "needs-sign-in"
+                          ? "Continue sign-in"
+                          : "Retry"}
                     </Button>
                   )}
                   <Button
@@ -391,12 +428,18 @@ function McpConnectorsControls({ environmentId }: { environmentId: EnvironmentId
                 </div>
               }
             >
+              {authLinkFor(`retry:${connector.connectorId}`)}
               {noticeFor(`retry:${connector.connectorId}`) ??
                 noticeFor(`remove:${connector.connectorId}`)}
             </SettingsRow>
           );
         })
       )}
+
+      <SettingsRow
+        title="Direct connections"
+        description="Vendor MCP servers connected one by one, without a gateway. Anything available through the gateway above does not need a row here."
+      />
 
       {groups.available.map((preset) => (
         <SettingsRow
@@ -425,14 +468,10 @@ function McpConnectorsControls({ environmentId }: { environmentId: EnvironmentId
             </Button>
           }
         >
+          {authLinkFor(`preset:${preset.presetId}`)}
           {noticeFor(`preset:${preset.presetId}`)}
         </SettingsRow>
       ))}
-
-      <SettingsRow
-        title="Direct connections"
-        description="Vendor MCP servers connected one by one, without a gateway. Anything available through the gateway above does not need a row here."
-      />
 
       <SettingsRow
         title="Custom server"
@@ -476,44 +515,8 @@ function McpConnectorsControls({ environmentId }: { environmentId: EnvironmentId
           <p className="mt-1.5 text-xs text-muted-foreground">{urlCheck.message}</p>
         ) : null}
         {noticeFor(CUSTOM_TARGET)}
+        {authLinkFor(CUSTOM_TARGET)}
       </SettingsRow>
-
-      {groups.needsSignIn.length === 0 ? null : (
-        <SettingsRow
-          title="Needs sign-in"
-          description={`${groups.needsSignIn.length} popular servers sign you in with your account, which direct connections cannot do yet. Connect them through your services gateway above instead — it handles their sign-in for you.`}
-          control={
-            <Button
-              size="xs"
-              variant="ghost-muted"
-              aria-expanded={showNeedsSignIn}
-              onClick={() => setShowNeedsSignIn((open) => !open)}
-            >
-              {showNeedsSignIn ? "Hide" : "Show"}
-            </Button>
-          }
-        >
-          {showNeedsSignIn ? (
-            <ul className="mt-3 flex flex-wrap gap-1.5">
-              {groups.needsSignIn.map((preset) => (
-                <li key={preset.presetId}>
-                  <Badge variant="outline">
-                    <span className="inline-flex items-center gap-1.5">
-                      <McpConnectorLogo
-                        presetId={preset.presetId}
-                        url={preset.url}
-                        name={preset.name}
-                        size="sm"
-                      />
-                      {preset.name}
-                    </span>
-                  </Badge>
-                </li>
-              ))}
-            </ul>
-          ) : null}
-        </SettingsRow>
-      )}
     </>
   );
 }

@@ -1,9 +1,12 @@
+// @effect-diagnostics nodeBuiltinImport:off - The OAuth callback test drives a real loopback HTTP request.
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import { assert, describe, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
-import { HttpClient, HttpClientResponse } from "effect/http";
+import * as NodeHttp from "node:http";
+
+import { HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http";
 
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import * as McpConnectors from "./McpConnectors.ts";
@@ -44,6 +47,64 @@ const layerFor = (status = 200, seenAuthorization?: Array<string | undefined>) =
     Layer.effect(McpConnectors.McpConnectors),
     Layer.provide(makeSecretStore()),
     Layer.provide(makeHttpClient(status, seenAuthorization)),
+    Layer.provide(NodeCrypto.layer),
+  );
+
+/** Router fake for one MCP authorization server rooted on the loopback test host. */
+const makeOAuthHttpClient = (seen: Array<string>) =>
+  Layer.succeed(
+    HttpClient.HttpClient,
+    HttpClient.make((request) =>
+      Effect.succeed(HttpClientResponse.fromWeb(request, routeOAuthRequest(request, seen))),
+    ),
+  );
+
+const routeOAuthRequest = (
+  request: HttpClientRequest.HttpClientRequest,
+  seen: Array<string>,
+): Response => {
+  const url = new URL(String(request.url));
+  seen.push(`${request.method} ${url.pathname}`);
+  const json = (body: unknown, status = 200, extraHeaders: Record<string, string> = {}) =>
+    new Response(JSON.stringify(body), {
+      status,
+      headers: { "content-type": "application/json", ...extraHeaders },
+    });
+  if (url.pathname === "/mcp") {
+    return request.headers.authorization === "Bearer access-1"
+      ? json({ jsonrpc: "2.0", id: 1, result: { protocolVersion: "2025-06-18" } })
+      : new Response("", {
+          status: 401,
+          headers: {
+            "www-authenticate":
+              'Bearer resource_metadata="http://127.0.0.1:9/.well-known/oauth-protected-resource",error="invalid_token"',
+          },
+        });
+  }
+  if (url.pathname === "/.well-known/oauth-protected-resource") {
+    return json({ authorization_servers: ["http://127.0.0.1:9/as"] });
+  }
+  if (url.pathname === "/as/.well-known/openid-configuration") {
+    return json({
+      authorization_endpoint: "http://127.0.0.1:9/as/authorize",
+      token_endpoint: "http://127.0.0.1:9/as/token",
+      registration_endpoint: "http://127.0.0.1:9/as/register",
+      token_endpoint_auth_methods_supported: ["none"],
+    });
+  }
+  if (url.pathname === "/as/register") return json({ client_id: "dak-client" });
+  if (url.pathname === "/as/token") {
+    return json({ access_token: "access-1", refresh_token: "refresh-1", expires_in: 3600 });
+  }
+  return new Response("", { status: 404 });
+};
+
+const layerForOAuth = (seen: Array<string>) =>
+  McpConnectors.make.pipe(
+    Effect.map((service) => service),
+    Layer.effect(McpConnectors.McpConnectors),
+    Layer.provide(makeSecretStore()),
+    Layer.provide(makeOAuthHttpClient(seen)),
     Layer.provide(NodeCrypto.layer),
   );
 
@@ -124,6 +185,75 @@ describe("McpConnectors", () => {
       }).pipe(Effect.provide(layerFor(200, seenAuthorization)));
       assert.isTrue(seenAuthorization.length >= 2);
       assert.isTrue(seenAuthorization.every((value) => value === "Bearer runtime-token-1"));
+    }),
+  );
+
+  it.effect("connects an OAuth preset through discovery, registration, and callback", () =>
+    Effect.gen(function* () {
+      const seen: Array<string> = [];
+      yield* Effect.gen(function* () {
+        const connectors = yield* McpConnectors.McpConnectors;
+        const started = yield* connectors.connect({ presetId: "github", url: LOCAL });
+        assert.strictEqual(started.connector.status, "needs-sign-in");
+        const authorizationUrl = started.authorizationUrl;
+        assert.ok(authorizationUrl);
+        if (authorizationUrl === undefined) return;
+        const authorize = new URL(authorizationUrl);
+        assert.strictEqual(authorize.pathname, "/as/authorize");
+        assert.strictEqual(authorize.searchParams.get("client_id"), "dak-client");
+        assert.strictEqual(authorize.searchParams.get("code_challenge_method"), "S256");
+        const state = authorize.searchParams.get("state");
+        const redirectUri = authorize.searchParams.get("redirect_uri");
+        assert.ok(state);
+        assert.ok(redirectUri);
+        if (state === null || redirectUri === null) return;
+
+        const callbackStatus = yield* Effect.promise(
+          () =>
+            new Promise<number>((resolve, reject) => {
+              NodeHttp.get(`${redirectUri}?code=code-1&state=${state}`, (response) => {
+                response.resume();
+                response.on("end", () => resolve(response.statusCode ?? 0));
+              }).on("error", reject);
+            }),
+        );
+        assert.strictEqual(callbackStatus, 200);
+
+        const listed = yield* connectors.list;
+        const row = listed.connectors.find(
+          (connector) => connector.connectorId === started.connector.connectorId,
+        );
+        assert.strictEqual(row?.status, "connected");
+        assert.isFalse(JSON.stringify(listed).includes("access-1"));
+        assert.isFalse(JSON.stringify(listed).includes("refresh-1"));
+      }).pipe(Effect.provide(layerForOAuth(seen)));
+      assert.isTrue(seen.includes("POST /as/register"));
+      assert.isTrue(seen.includes("POST /as/token"));
+    }),
+  );
+
+  it.effect("parses gateway service lists tolerantly", () =>
+    Effect.sync(() => {
+      assert.deepEqual(
+        McpConnectors.parseGatewayServices({
+          data: [
+            { service: "github", name: "GitHub", connected: true },
+            { id: "slack", status: "available" },
+            { service: "github", connected: false },
+            { nope: true },
+            "junk",
+          ],
+        }),
+        [
+          { serviceId: "github", name: "GitHub", connected: true },
+          { serviceId: "slack", name: "slack", connected: false },
+        ],
+      );
+      assert.deepEqual(McpConnectors.parseGatewayServices(null), []);
+      assert.deepEqual(
+        McpConnectors.parseGatewayServices({ data: { apps: [{ appId: "neon" }] } }),
+        [{ serviceId: "neon", name: "neon", connected: false }],
+      );
     }),
   );
 

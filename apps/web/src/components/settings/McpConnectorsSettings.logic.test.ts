@@ -36,17 +36,18 @@ const connector = (overrides: Partial<McpConnector>): McpConnector => ({
 describe("groupPresets", () => {
   const presets = [preset("a", "none"), preset("b", "oauth"), preset("c", "oauth")];
 
-  it("separates connectable presets from those that need sign-in", () => {
+  it("offers every open preset, including OAuth ones that sign in via browser", () => {
     const groups = groupPresets(presets, []);
-    expect(groups.available.map((p) => p.presetId)).toEqual(["a"]);
-    expect(groups.needsSignIn.map((p) => p.presetId)).toEqual(["b", "c"]);
+    expect(groups.available.map((p) => p.presetId)).toEqual(["a", "b", "c"]);
+    expect(groups.needsSignIn).toEqual([]);
   });
 
   it("hides a preset that is already connected, by id or by URL", () => {
+    // The fixture connector's default URL is c.test, so c hides by URL too.
     const byId = groupPresets(presets, [connector({ presetId: "a" })]);
-    expect(byId.available).toEqual([]);
+    expect(byId.available.map((p) => p.presetId)).toEqual(["b"]);
     const byUrl = groupPresets(presets, [connector({ url: "https://b.test/mcp" })]);
-    expect(byUrl.needsSignIn.map((p) => p.presetId)).toEqual(["c"]);
+    expect(byUrl.available.map((p) => p.presetId)).toEqual(["a", "c"]);
   });
 });
 
@@ -77,7 +78,7 @@ describe("presentation helpers", () => {
   it("labels every status and explains the ones that need action", () => {
     expect(connectorStatusPresentation("connected").hint).toBeNull();
     expect(connectorStatusPresentation("unreachable").variant).toBe("warning");
-    expect(connectorStatusPresentation("needs-sign-in").hint).toContain("not supported yet");
+    expect(connectorStatusPresentation("needs-sign-in").hint).toContain("browser");
   });
 
   it("shows host and path without scheme", () => {
@@ -111,8 +112,8 @@ describe("presentation helpers", () => {
     const plan = planAccountMcpApply(["a", "b", "c", "gone"], presets, [
       connector({ presetId: "c" }),
     ]);
-    expect(plan.toConnect.map((p) => p.presetId)).toEqual(["a"]);
-    expect(plan.awaitingSignIn.map((p) => p.presetId)).toEqual(["b"]);
+    expect(plan.toConnect.map((p) => p.presetId)).toEqual(["a", "b"]);
+    expect(plan.awaitingSignIn).toEqual([]);
     expect(plan.alreadyConnected).toBe(1);
   });
 
