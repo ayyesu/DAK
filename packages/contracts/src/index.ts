@@ -63,6 +63,7 @@ export * from "./resourceTelemetry.ts";
 export * from "./usage.ts";
 export * from "./scheduledTask.ts";
 export * from "./goals.ts";
+export * from "./plans.ts";
 export * from "./island.ts";
 export * from "./worktreeMcp.ts";
 export * from "./resourceTelemetry.ts";

@@ -439,6 +439,7 @@ import {
 import { environmentShell } from "../state/shell";
 import { ChatComposer, type ChatComposerHandle } from "./chat/ChatComposer";
 import { GoalModePanel } from "./chat/GoalModePanel";
+import { PlanPanel } from "./chat/PlanPanel";
 import {
   getGoalSlashObjective,
   goalDrivesThread,
@@ -1652,6 +1653,7 @@ export default function ChatView(props: ChatViewProps) {
     reportFailure: false,
   });
   const createGoal = useAtomCommand(serverEnvironment.createGoal, { label: "start goal" });
+  const startPlan = useAtomCommand(serverEnvironment.startPlan, { label: "start plan" });
   const canOperateGoal = useAtomValue(serverEnvironment.createGoal.permissionAtom(environmentId));
   const openTerminal = useAtomCommand(terminalEnvironment.open, "terminal open");
   const writeTerminal = useAtomCommand(terminalEnvironment.write, "terminal write");
@@ -2020,6 +2022,8 @@ export default function ChatView(props: ChatViewProps) {
   // Goal Mode turns the composer below into the goal's input; an existing
   // goal shows its progress in the panel above whether or not it is open.
   const [goalComposerOpen, setGoalComposerOpen] = useState(false);
+  // Plan first on a thread that does not exist yet: the first message starts the plan.
+  const [planFirstDraft, setPlanFirstDraft] = useState(false);
   const [goalCriteriaText, setGoalCriteriaText] = useState("");
   const [focusGoalId, setFocusGoalId] = useState<string | null>(null);
   const [isStartingGoal, setIsStartingGoal] = useState(false);
@@ -8059,6 +8063,7 @@ export default function ChatView(props: ChatViewProps) {
     setPendingServerThreadBranch(undefined);
     // Goal Mode belongs to one thread; a fresh thread starts without it.
     setGoalComposerOpen(false);
+    setPlanFirstDraft(false);
     setGoalCriteriaText("");
     setFocusGoalId(null);
   }, [activeThread?.id]);
@@ -10090,6 +10095,20 @@ export default function ChatView(props: ChatViewProps) {
       }
     }
 
+    // Plan first: the plan exists before the message that creates the thread,
+    // so that very first turn already carries the planning instructions and
+    // the agent proposes instead of starting work. Starting is idempotent, so
+    // a retry after a failed send reuses the plan.
+    if (failure === null && isLocalDraftThread && planFirstDraft) {
+      const startedPlan = await startPlan({
+        environmentId,
+        input: { threadId: threadIdForSend, projectId: activeProject.id },
+      });
+      if (startedPlan._tag === "Failure") {
+        failure = startedPlan;
+      }
+    }
+
     const turnAttachmentsResult = await settlePromise(async () => {
       const turnAttachments = await turnAttachmentsPromise;
       const liveFileBlockReason = readLiveAttachmentCapabilities().fileBlockReason;
@@ -11812,6 +11831,20 @@ export default function ChatView(props: ChatViewProps) {
                       </div>
                     </div>
                   ) : null}
+                  <PlanPanel
+                    environmentId={environmentId}
+                    threadId={isServerThread ? (activeThreadId ?? null) : null}
+                    canOperate={canOperateThread}
+                    draft={
+                      !isServerThread && activeProject
+                        ? {
+                            projectId: activeProject.id,
+                            planFirst: planFirstDraft,
+                            onPlanFirstChange: setPlanFirstDraft,
+                          }
+                        : null
+                    }
+                  />
                   <GoalModePanel
                     environmentId={environmentId}
                     projectId={

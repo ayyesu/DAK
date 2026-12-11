@@ -1,0 +1,273 @@
+import type {
+  Plan,
+  PlanContent,
+  PlanProposalChange,
+  PlanSnapshot,
+  PlanStepStatus,
+} from "@dak/contracts";
+
+/**
+ * What the plan panel decides without rendering: how a plan is summarized,
+ * how a proposal reads, and what stands between a draft and its approval. The
+ * server stays the authority on approval; these hints only tell the user why
+ * the button is off before they press it.
+ */
+
+export type PlanPhase = "none" | Plan["status"];
+
+export function planPhase(snapshot: PlanSnapshot | null | undefined): PlanPhase {
+  return snapshot?.plan?.status ?? "none";
+}
+
+const plural = (count: number, one: string, many = `${one}s`) =>
+  `${count} ${count === 1 ? one : many}`;
+
+/** The one-line summary in the panel header, such as "Plan v3 · 6 decisions · 2 to review". */
+export function planChipLabel(snapshot: PlanSnapshot): string {
+  const plan = snapshot.plan;
+  if (plan === null) return "";
+  const parts = [plan.version === 0 ? "Plan draft" : `Plan v${plan.version}`];
+  const { finished, total } = stepProgress(plan);
+  if (plan.status === "drafting") {
+    parts.push(plural(plan.content.decisions.length, "decision"));
+  } else if (total > 0) {
+    parts.push(`${finished}/${total} steps`);
+  }
+  if (snapshot.proposals.length > 0) parts.push(`${snapshot.proposals.length} to review`);
+  if (snapshot.deviations.length > 0) {
+    parts.push(plural(snapshot.deviations.length, "deviation request"));
+  }
+  return parts.join(" · ");
+}
+
+export function stepStatusOf(plan: Plan, stepId: string): PlanStepStatus {
+  return plan.stepStates.find((state) => state.stepId === stepId)?.status ?? "pending";
+}
+
+export function stepProgress(plan: Plan): { readonly finished: number; readonly total: number } {
+  const finished = plan.content.steps.filter((step) => {
+    const status = stepStatusOf(plan, step.id);
+    return status === "done" || status === "skipped";
+  }).length;
+  return { finished, total: plan.content.steps.length };
+}
+
+/** Something is waiting on the user: a proposal to accept or a deviation to answer. */
+export function planNeedsAttention(snapshot: PlanSnapshot | null | undefined): boolean {
+  return (
+    snapshot !== null &&
+    snapshot !== undefined &&
+    (snapshot.proposals.length > 0 || snapshot.deviations.length > 0)
+  );
+}
+
+export interface PlanChangeDescription {
+  readonly kind: string;
+  readonly title: string;
+  readonly details: ReadonlyArray<string>;
+}
+
+/** How a proposed change reads on its card. */
+export function describePlanChange(change: PlanProposalChange): PlanChangeDescription {
+  switch (change.type) {
+    case "setGoal":
+      return { kind: "Goal", title: change.goal, details: [] };
+    case "addNonGoal":
+      return { kind: "Non-goal", title: change.text, details: [] };
+    case "addConstraint":
+      return { kind: "Constraint", title: change.text, details: [] };
+    case "addDecision": {
+      const { decision } = change;
+      return {
+        kind: decision.strength === "hard" ? "Decision" : "Preference",
+        title: decision.text,
+        details: [
+          `Why: ${decision.rationale}`,
+          `Principles: ${decision.principles.join(", ")}`,
+          ...(decision.alternativesConsidered.length > 0
+            ? [`Instead of: ${decision.alternativesConsidered.join("; ")}`]
+            : []),
+        ],
+      };
+    }
+    case "addRejected":
+      return { kind: "Rejected", title: change.text, details: [`Why not: ${change.reason}`] };
+    case "addStep":
+      return {
+        kind: "Step",
+        title: change.step.title,
+        details: [
+          change.step.description,
+          ...change.step.checks.map((check) => `Check (${check.type}): ${check.spec}`),
+          ...(change.step.scope.length > 0 ? [`Scope: ${change.step.scope.join(", ")}`] : []),
+        ],
+      };
+    case "addQuestion":
+      return { kind: "Open question", title: change.text, details: [] };
+    case "resolveQuestion":
+      return { kind: "Answered question", title: change.questionId, details: [] };
+  }
+}
+
+/** Why a draft cannot be approved yet, in the order the user would fix them. */
+export function approvalBlockers(
+  content: PlanContent,
+  pendingProposals: number,
+): ReadonlyArray<string> {
+  const blockers: Array<string> = [];
+  if (content.goal === null) blockers.push("Set a goal.");
+  if (content.steps.length === 0) blockers.push("Add at least one step.");
+  if (content.openQuestions.length > 0) {
+    blockers.push(`Answer ${plural(content.openQuestions.length, "open question")}.`);
+  }
+  for (const step of content.steps) {
+    if (step.checks.length === 0) blockers.push(`${step.id} needs an acceptance check.`);
+  }
+  if (pendingProposals > 0) {
+    blockers.push(`Review ${plural(pendingProposals, "proposal")} first.`);
+  }
+  return blockers;
+}
+
+export const STEP_STATUS_LABEL: Record<PlanStepStatus, string> = {
+  pending: "Pending",
+  running: "Running",
+  done: "Done",
+  skipped: "Skipped",
+};
+
+export const PLAN_STATUS_LABEL: Record<Plan["status"], string> = {
+  drafting: "Drafting",
+  approved: "Approved",
+  executing: "In progress",
+  completed: "Completed",
+};
+
+/**
+ * Edits to a draft, as pure functions over its content. Each returns the new
+ * content, or the same object when the edit would change nothing, so the panel
+ * only calls the server for a real change. The server checks the result again.
+ */
+export type PlanTextSection = "constraints" | "nonGoals";
+
+const trimmed = (text: string) => text.trim();
+
+export function withGoal(content: PlanContent, goal: string): PlanContent {
+  const next = trimmed(goal);
+  const value = next === "" ? null : next;
+  return value === content.goal ? content : { ...content, goal: value };
+}
+
+export function withTextAt(
+  content: PlanContent,
+  section: PlanTextSection,
+  index: number,
+  text: string,
+): PlanContent {
+  const next = trimmed(text);
+  const current = content[section][index];
+  if (next === "" || current === undefined || current === next) return content;
+  return {
+    ...content,
+    [section]: content[section].map((item, at) => (at === index ? next : item)),
+  };
+}
+
+export function withoutTextAt(
+  content: PlanContent,
+  section: PlanTextSection,
+  index: number,
+): PlanContent {
+  return content[section][index] === undefined
+    ? content
+    : { ...content, [section]: content[section].filter((_, at) => at !== index) };
+}
+
+export function withDecision(
+  content: PlanContent,
+  id: string,
+  patch: {
+    readonly text?: string;
+    readonly rationale?: string;
+    readonly strength?: "hard" | "soft";
+  },
+): PlanContent {
+  const text = patch.text === undefined ? undefined : trimmed(patch.text);
+  const rationale = patch.rationale === undefined ? undefined : trimmed(patch.rationale);
+  if (text === "" || rationale === "") return content;
+  let changed = false;
+  const decisions = content.decisions.map((decision) => {
+    if (decision.id !== id) return decision;
+    const next = {
+      ...decision,
+      text: text ?? decision.text,
+      rationale: rationale ?? decision.rationale,
+      strength: patch.strength ?? decision.strength,
+    };
+    changed =
+      next.text !== decision.text ||
+      next.rationale !== decision.rationale ||
+      next.strength !== decision.strength;
+    return next;
+  });
+  return changed ? { ...content, decisions } : content;
+}
+
+/** A removed decision also leaves the steps that referred to it, so the plan stays valid. */
+export function withoutDecision(content: PlanContent, id: string): PlanContent {
+  if (!content.decisions.some((decision) => decision.id === id)) return content;
+  return {
+    ...content,
+    decisions: content.decisions.filter((decision) => decision.id !== id),
+    steps: content.steps.map((step) => ({
+      ...step,
+      decisionRefs: step.decisionRefs.filter((ref) => ref !== id),
+    })),
+  };
+}
+
+export function withoutRejected(content: PlanContent, id: string): PlanContent {
+  return content.rejected.some((entry) => entry.id === id)
+    ? { ...content, rejected: content.rejected.filter((entry) => entry.id !== id) }
+    : content;
+}
+
+/** Removing a question is answering it: the answer belongs in the decisions the user adds. */
+export function withoutQuestion(content: PlanContent, id: string): PlanContent {
+  return content.openQuestions.some((entry) => entry.id === id)
+    ? { ...content, openQuestions: content.openQuestions.filter((entry) => entry.id !== id) }
+    : content;
+}
+
+export function withStep(
+  content: PlanContent,
+  id: string,
+  patch: { readonly title?: string; readonly description?: string },
+): PlanContent {
+  const title = patch.title === undefined ? undefined : trimmed(patch.title);
+  const description = patch.description === undefined ? undefined : trimmed(patch.description);
+  if (title === "" || description === "") return content;
+  let changed = false;
+  const steps = content.steps.map((step) => {
+    if (step.id !== id) return step;
+    const next = {
+      ...step,
+      title: title ?? step.title,
+      description: description ?? step.description,
+    };
+    changed = next.title !== step.title || next.description !== step.description;
+    return next;
+  });
+  return changed ? { ...content, steps } : content;
+}
+
+/** A removed step also leaves the steps that waited for it. */
+export function withoutStep(content: PlanContent, id: string): PlanContent {
+  if (!content.steps.some((step) => step.id === id)) return content;
+  return {
+    ...content,
+    steps: content.steps
+      .filter((step) => step.id !== id)
+      .map((step) => ({ ...step, dependsOn: step.dependsOn.filter((ref) => ref !== id) })),
+  };
+}

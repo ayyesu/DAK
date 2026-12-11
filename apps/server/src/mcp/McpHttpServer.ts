@@ -32,6 +32,8 @@ import { ProjectToolkit } from "./toolkits/project/tools.ts";
 import * as ProjectHandlers from "./toolkits/project/handlers.ts";
 import { GoalToolkit } from "./toolkits/goal/tools.ts";
 import * as GoalHandlers from "./toolkits/goal/handlers.ts";
+import { PlanToolkit } from "./toolkits/plan/tools.ts";
+import * as PlanHandlers from "./toolkits/plan/handlers.ts";
 import { AttachmentToolkit } from "./toolkits/attachment/tools.ts";
 import * as AttachmentHandlers from "./toolkits/attachment/handlers.ts";
 import { ThreadToolkit } from "./toolkits/thread/tools.ts";
@@ -972,6 +974,8 @@ const layerProjectRegistration = toolkitRegistration(ProjectToolkit, ProjectHand
 
 const layerGoalToolkitRegistration = toolkitRegistration(GoalToolkit, GoalHandlers.layer);
 
+const layerPlanToolkitRegistration = toolkitRegistration(PlanToolkit, PlanHandlers.layer);
+
 /**
  * Canvas designs, registered here like every other toolkit. This one line is what makes the whole
  * `dak_canvas_*` surface reachable by an agent — the toolkit and its handlers existed and passed
@@ -1026,6 +1030,7 @@ export const layerTools = Layer.mergeAll(
   layerAttachmentRegistration,
   layerProjectRegistration,
   layerGoalToolkitRegistration,
+  layerPlanToolkitRegistration,
   layerCanvasToolkitRegistration,
   layerEnvironmentRegistration,
   layerPreviewControlsRegistration,
