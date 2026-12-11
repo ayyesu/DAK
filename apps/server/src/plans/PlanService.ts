@@ -49,8 +49,8 @@ import {
 } from "./PlanLogic.ts";
 
 /** More pending proposals than this means the agent is flooding the user, not curating. */
-export const PLAN_MAX_PENDING_PROPOSALS = 30;
-export const PLAN_MAX_PENDING_DEVIATIONS = 5;
+const PLAN_MAX_PENDING_PROPOSALS = 30;
+const PLAN_MAX_PENDING_DEVIATIONS = 5;
 
 interface PlanRow {
   readonly thread_id: string;

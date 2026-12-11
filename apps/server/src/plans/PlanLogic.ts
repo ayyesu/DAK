@@ -1,5 +1,5 @@
 // @effect-diagnostics nodeBuiltinImport:off - Effect has no incremental digest.
-import { createHash } from "node:crypto";
+import * as NodeCrypto from "node:crypto";
 
 import {
   PLAN_STABLE_BLOCK_TOKEN_BUDGET,
@@ -47,7 +47,7 @@ export function normalizePlanText(text: string): string {
     .replace(/[.!?;:,]+$/, "");
 }
 
-export function estimateTokens(text: string): number {
+function estimateTokens(text: string): number {
   return Math.ceil(text.length / 4);
 }
 
@@ -327,7 +327,7 @@ export function approvalProblems(content: PlanContent): ReadonlyArray<string> {
 }
 
 export function versionHash(content: PlanContent): string {
-  return createHash("sha256").update(JSON.stringify(content)).digest("hex").slice(0, 12);
+  return NodeCrypto.createHash("sha256").update(JSON.stringify(content)).digest("hex").slice(0, 12);
 }
 
 /** Progress for a step that was never touched. */
@@ -484,7 +484,7 @@ export function renderStepBlock(input: {
 }
 
 /** Tokens the stable block takes; approval refuses a plan over the budget. */
-export function stableBlockTokens(content: PlanContent): number {
+function stableBlockTokens(content: PlanContent): number {
   return estimateTokens(renderStableBlock({ version: 1, hash: "000000000000", content }));
 }
 
