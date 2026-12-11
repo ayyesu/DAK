@@ -52,6 +52,7 @@ import * as ThreadForkService from "./ThreadForkService.ts";
 import * as TurnItemPositionStore from "./TurnItemPositionStore.ts";
 import * as ScheduledTaskService from "../scheduledTasks/ScheduledTaskService.ts";
 import * as GoalService from "../goals/GoalService.ts";
+import * as PlanService from "../plans/PlanService.ts";
 import * as SecretRequests from "../secrets/SecretRequests.ts";
 
 /** The shared application event log and its command receipts. */
@@ -154,9 +155,15 @@ const layerRunExecutionServiceProvided = RunExecutionService.layer.pipe(
   ),
 );
 
+// Plans read and write their own tables and look up threads through the
+// projection store, so the same instance serves the RPC handlers, the MCP tools
+// and every turn start without joining the orchestrator's dependency chain.
+const layerPlanServiceProvided = PlanService.layer.pipe(Layer.provide(ProjectionStore.layer));
+
 const layerProviderTurnStartServiceProvided = ProviderTurnStartService.layer.pipe(
   Layer.provide(
     Layer.mergeAll(
+      layerPlanServiceProvided,
       layerContextHandoffServiceProvided,
       layerEventSinkProvided,
       IdAllocator.layer,
@@ -358,6 +365,7 @@ export const layerProduction = Layer.mergeAll(
   layerThreadLifecycleProvided,
   layerScheduledTaskProvided,
   layerGoalServiceProvided,
+  layerPlanServiceProvided,
   layerSecretRequestsProvided,
   layerCanvasTurnCleanup,
   UsageLimitRecoveryWorker.layer.pipe(

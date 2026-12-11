@@ -31,6 +31,7 @@ import * as NodePath from "node:path";
 import { makeCanvasLibraryStore } from "../canvas/canvasLibraryStore.ts";
 import * as ServerConfig from "../config.ts";
 import * as GitWorkflow from "../git/GitWorkflowService.ts";
+import * as PlanService from "../plans/PlanService.ts";
 import * as ProjectService from "../project/ProjectService.ts";
 import * as ProviderAuthService from "../provider/ProviderAuthService.ts";
 import * as ContextHandoffService from "./ContextHandoffService.ts";
@@ -165,6 +166,8 @@ it("does not commit running state when inherited background routing cannot be re
 function makeLocalCommandHarness(input: {
   readonly text: string;
   readonly stateDir?: string;
+  /** What the thread plan contributes to the turn. Omit to run without plans. */
+  readonly planContext?: string | (() => never);
   readonly capturePrompt?: (text: string) => void;
   /** Opens a provider session while leaving the projection store readable. */
   readonly openSession?: boolean;
@@ -532,6 +535,14 @@ function makeLocalCommandHarness(input: {
         Layer.succeed(ServerConfig.ServerConfig, {
           stateDir: input.stateDir ?? "/tmp/dak-provider-turn-start-no-canvas",
         } as never),
+        input.planContext === undefined
+          ? Layer.empty
+          : Layer.mock(PlanService.PlanService)({
+              contextFor: () =>
+                typeof input.planContext === "string"
+                  ? Effect.succeed(input.planContext)
+                  : Effect.sync(input.planContext as () => never),
+            }),
         FileSystem.layerNoop({}),
         Layer.mock(GitWorkflow.GitWorkflowService)({}),
         Layer.mock(ProjectService.ProjectService)({}),
@@ -937,6 +948,44 @@ effectIt.effect(
         NodeFS.rmSync(baseDir, { recursive: true, force: true });
       }
     }),
+);
+
+effectIt.effect("prefixes the provider prompt with the thread plan outside the user message", () =>
+  Effect.gen(function* () {
+    let prompt = "";
+    const harness = makeLocalCommandHarness({
+      text: "Start on step one",
+      planContext: '<thread-plan version="1" hash="abc123abc123">Follow it.</thread-plan>',
+      openSession: true,
+      capturePrompt: (text) => {
+        prompt = text;
+      },
+    });
+
+    yield* harness.start;
+
+    expect(prompt).toContain('<thread-plan version="1" hash="abc123abc123">');
+    expect(prompt.indexOf("<thread-plan")).toBeLessThan(prompt.indexOf("User message:"));
+    expect(prompt).toContain("User message:\nStart on step one");
+  }),
+);
+
+effectIt.effect("a thread without a plan sends the authored prompt unchanged", () =>
+  Effect.gen(function* () {
+    let prompt = "";
+    const harness = makeLocalCommandHarness({
+      text: "Continue",
+      planContext: "",
+      openSession: true,
+      capturePrompt: (text) => {
+        prompt = text;
+      },
+    });
+
+    yield* harness.start;
+
+    expect(prompt).toBe("Continue");
+  }),
 );
 
 effectIt.effect("keeps the authored prompt unchanged when no canvas is linked", () =>
