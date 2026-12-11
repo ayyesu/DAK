@@ -57,6 +57,11 @@ export type DakMcpToolSummaryAction =
   | "goal-cancel"
   | "goal-answer"
   | "goal-retry-task"
+  | "plan-read"
+  | "plan-propose"
+  | "plan-deviation"
+  | "plan-step-start"
+  | "plan-step-done"
   | "environment-read"
   | "environment-update"
   | "attachment-prepare"
@@ -339,6 +344,14 @@ const DAK_MCP_TOOLS: Readonly<Record<string, DakMcpToolDefinition>> = {
   dak_goal_cancel: tool(["Cancel", "Canceling", "Canceled", "a goal"], "goal-cancel"),
   dak_goal_answer: tool(["Answer", "Answering", "Answered", "a goal question"], "goal-answer"),
   dak_goal_retry_task: tool(["Retry", "Retrying", "Retried", "a goal task"], "goal-retry-task"),
+  dak_plan_get: tool(["Read", "Reading", "Read", "the plan"], "plan-read"),
+  dak_plan_propose: tool(["Propose", "Proposing", "Proposed", "a plan change"], "plan-propose"),
+  dak_plan_request_deviation: tool(
+    ["Request", "Requesting", "Requested", "a plan deviation"],
+    "plan-deviation",
+  ),
+  dak_plan_step_start: tool(["Start", "Starting", "Started", "a plan step"], "plan-step-start"),
+  dak_plan_step_done: tool(["Finish", "Finishing", "Finished", "a plan step"], "plan-step-done"),
   dak_attachment_prepare_upload: tool(
     ["Prepare", "Preparing", "Prepared", "an attachment upload"],
     "attachment-prepare",

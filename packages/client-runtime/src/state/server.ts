@@ -1175,6 +1175,86 @@ export function createServerEnvironmentAtoms<R, E>(
         key: ({ environmentId, input }) => `${environmentId}:${input.id}`,
       },
     }),
+    /**
+     * One thread's plan: a snapshot on subscribe, then a fresh one after every
+     * change, whichever client or agent made it.
+     */
+    planWatch: createEnvironmentRpcSubscriptionAtomFamily(runtime, {
+      label: "environment-data:server:plan:watch",
+      tag: WS_METHODS.plansWatch,
+    }),
+    startPlan: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:plan:start",
+      tag: WS_METHODS.plansStart,
+      concurrency: {
+        mode: "singleFlight",
+        key: ({ environmentId, input }) => `${environmentId}:${input.threadId}`,
+      },
+    }),
+    resolvePlanProposal: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:plan:resolve-proposal",
+      tag: WS_METHODS.plansResolveProposal,
+      concurrency: {
+        mode: "singleFlight",
+        key: ({ environmentId, input }) => `${environmentId}:${input.threadId}`,
+      },
+    }),
+    editPlan: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:plan:edit",
+      tag: WS_METHODS.plansEdit,
+      concurrency: {
+        mode: "singleFlight",
+        key: ({ environmentId, input }) => `${environmentId}:${input.threadId}`,
+      },
+    }),
+    approvePlan: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:plan:approve",
+      tag: WS_METHODS.plansApprove,
+      concurrency: {
+        mode: "singleFlight",
+        key: ({ environmentId, input }) => `${environmentId}:${input.threadId}`,
+      },
+    }),
+    revisePlan: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:plan:revise",
+      tag: WS_METHODS.plansRevise,
+      concurrency: {
+        mode: "singleFlight",
+        key: ({ environmentId, input }) => `${environmentId}:${input.threadId}`,
+      },
+    }),
+    completePlan: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:plan:complete",
+      tag: WS_METHODS.plansComplete,
+      concurrency: {
+        mode: "singleFlight",
+        key: ({ environmentId, input }) => `${environmentId}:${input.threadId}`,
+      },
+    }),
+    discardPlan: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:plan:discard",
+      tag: WS_METHODS.plansDiscard,
+      concurrency: {
+        mode: "singleFlight",
+        key: ({ environmentId, input }) => `${environmentId}:${input.threadId}`,
+      },
+    }),
+    controlPlanStep: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:plan:step-control",
+      tag: WS_METHODS.plansStepControl,
+      concurrency: {
+        mode: "singleFlight",
+        key: ({ environmentId, input }) => `${environmentId}:${input.threadId}`,
+      },
+    }),
+    resolvePlanDeviation: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:plan:resolve-deviation",
+      tag: WS_METHODS.plansResolveDeviation,
+      concurrency: {
+        mode: "singleFlight",
+        key: ({ environmentId, input }) => `${environmentId}:${input.threadId}`,
+      },
+    }),
     // A cold transcript scan is measured in seconds, so keep the result around
     // long enough that switching windows or re-rendering does not rescan.
     // Slow sources answer from cache first: that summary stays on screen, with
