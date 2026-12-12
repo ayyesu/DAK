@@ -35,7 +35,7 @@ const PlanGetTool = Tool.make("dak_plan_get", {
 
 const PlanProposeTool = Tool.make("dak_plan_propose", {
   description:
-    "While this thread is planning, propose one conclusion for the user to accept into the plan: a goal, constraint, non-goal, decision, rejected approach, step, or open question. Nothing is saved until the user accepts it. Propose only what the user agreed to or clearly leaned toward, never an idea still being explored. A decision needs its rationale, the engineering principles it serves, and the alternatives it beat. The call fails with the reason if the proposal repeats something in the plan, was dismissed before, or revives a rejected approach.",
+    "While this thread is planning, propose one conclusion for the user to accept into the plan: a goal, constraint, non-goal, decision, rejected approach, step, or open question. Nothing is saved until the user accepts it. Propose only what the user agreed to or clearly leaned toward, never an idea still being explored. A decision needs its rationale, the engineering principles it serves, and the alternatives it beat. The call fails with the reason if the proposal repeats something in the plan, was dismissed before, or revives a rejected approach. The approved plan's always-sent part (goal, constraints, hard decisions with their rationale, rejected list, step titles) must fit 1500 tokens, so keep hard decisions short and put detail in step descriptions.",
   parameters: PlanProposeInput,
   success: PlanProposeResult,
   failure: OrchestratorMcpFailure,

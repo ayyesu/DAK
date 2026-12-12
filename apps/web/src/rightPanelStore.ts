@@ -37,6 +37,7 @@ const RIGHT_PANEL_KINDS = [
   "pull-request",
   "pull-requests",
   "canvas",
+  "plan",
 ] as const;
 export type RightPanelKind = (typeof RIGHT_PANEL_KINDS)[number];
 
@@ -61,6 +62,8 @@ export type RightPanelSurface =
     }
   | { id: "diff"; kind: "diff" }
   | { id: "files"; kind: "files" }
+  /** The thread's plan: one singleton tab, opened from the plan chip or the add-surface menu. */
+  | { id: "plan"; kind: "plan" }
   | {
       id: `file:${string}` | `attachment:${string}`;
       kind: "file";
@@ -119,7 +122,9 @@ const RIGHT_PANEL_STORAGE_KEY = "dak:right-panel-state:v2";
 // v15 adds the canvas surface. A persisted design tab is kept rather than dropped: whether its
 // project or document still exists is not knowable from storage, so the surface survives and the
 // view resolves it to a quiet empty state if it is gone.
-const RIGHT_PANEL_STORAGE_VERSION = 15;
+// v16 re-adds the plan surface for thread plans, which render beside the chat instead of over
+// the composer.
+const RIGHT_PANEL_STORAGE_VERSION = 16;
 
 /** A fixed workspace-level ref: each PR surface carries its own real environment. */
 export const PULL_REQUESTS_PANEL_REF = scopeThreadRef(
@@ -263,6 +268,8 @@ const singletonSurface = (
       return { id: "pull-requests", kind };
     case "device":
       return { id: "device", kind };
+    case "plan":
+      return { id: "plan", kind };
   }
 };
 
@@ -563,9 +570,9 @@ export function migratePersistedRightPanelState(persistedState: unknown): {
                 threadState && typeof threadState === "object" ? threadState : null;
               const surfaces = Array.isArray(validThreadState?.surfaces)
                 ? validThreadState.surfaces.flatMap<RightPanelSurface>((surface) => {
-                    // Removed surfaces: plans render inline, agents in thread lineage.
+                    // Removed surfaces: agents in thread lineage.
                     const kind = (surface as { kind?: string }).kind;
-                    if (kind === "plan" || kind === "agents") return [];
+                    if (kind === "agents") return [];
                     if (surface.kind === "file") {
                       const revealLine =
                         typeof surface.revealLine === "number" &&
@@ -663,8 +670,8 @@ export function migratePersistedRightPanelState(persistedState: unknown): {
                 : rawActiveSurfaceId === "pull-request"
                   ? (surfaces.find((surface) => surface.kind === "pull-request")?.id ?? null)
                   : null;
-              // A migration that dropped every surface (e.g. plan-only panels
-              // in v9) must not reopen an empty panel.
+              // A migration that dropped every surface must not reopen an
+              // empty panel.
               const isOpen =
                 surfaces.length > 0 &&
                 (typeof validThreadState?.isOpen === "boolean"
