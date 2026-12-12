@@ -106,6 +106,41 @@ export function describePlanChange(change: PlanProposalChange): PlanChangeDescri
       return { kind: "Open question", title: change.text, details: [] };
     case "resolveQuestion":
       return { kind: "Answered question", title: change.questionId, details: [] };
+    case "editDecision":
+      return {
+        kind: "Edit decision",
+        title: change.text ?? change.decisionId,
+        details: [
+          ...(change.rationale === undefined ? [] : [`Why: ${change.rationale}`]),
+          ...(change.strength === undefined ? [] : [`Strength: ${change.strength}`]),
+        ],
+      };
+    case "removeDecision":
+      return { kind: "Remove decision", title: change.decisionId, details: [] };
+    case "removeRejected":
+      return { kind: "Remove rejected", title: change.rejectedId, details: [] };
+    case "editStep":
+      return {
+        kind: "Edit step",
+        title: change.title ?? change.stepId,
+        details: [
+          ...(change.description === undefined ? [] : [change.description]),
+          ...(change.checks === undefined
+            ? []
+            : change.checks.map((check) => `Check (${check.type}): ${check.spec}`)),
+          ...(change.scope === undefined || change.scope.length === 0
+            ? []
+            : [`Scope: ${change.scope.join(", ")}`]),
+        ],
+      };
+    case "removeStep":
+      return { kind: "Remove step", title: change.stepId, details: [] };
+    case "removeListItem":
+      return {
+        kind: change.section === "constraints" ? "Remove constraint" : "Remove non-goal",
+        title: change.text,
+        details: [],
+      };
   }
 }
 
@@ -239,26 +274,86 @@ export function withoutQuestion(content: PlanContent, id: string): PlanContent {
     : content;
 }
 
+const mapStep = (
+  content: PlanContent,
+  id: string,
+  update: (step: PlanContent["steps"][number]) => PlanContent["steps"][number],
+): PlanContent => {
+  let changed = false;
+  const steps = content.steps.map((step) => {
+    if (step.id !== id) return step;
+    const next = update(step);
+    if (next !== step) changed = true;
+    return next;
+  });
+  return changed ? { ...content, steps } : content;
+};
+
 export function withStep(
   content: PlanContent,
   id: string,
-  patch: { readonly title?: string; readonly description?: string },
+  patch: {
+    readonly title?: string;
+    readonly description?: string;
+    readonly scope?: ReadonlyArray<string>;
+    readonly decisionRefs?: ReadonlyArray<string>;
+  },
 ): PlanContent {
   const title = patch.title === undefined ? undefined : trimmed(patch.title);
   const description = patch.description === undefined ? undefined : trimmed(patch.description);
   if (title === "" || description === "") return content;
-  let changed = false;
-  const steps = content.steps.map((step) => {
-    if (step.id !== id) return step;
+  return mapStep(content, id, (step) => {
     const next = {
       ...step,
       title: title ?? step.title,
       description: description ?? step.description,
+      scope: patch.scope === undefined ? step.scope : [...patch.scope],
+      decisionRefs: patch.decisionRefs === undefined ? step.decisionRefs : [...patch.decisionRefs],
     };
-    changed = next.title !== step.title || next.description !== step.description;
-    return next;
+    return next.title === step.title &&
+      next.description === step.description &&
+      next.scope.join("\0") === step.scope.join("\0") &&
+      next.decisionRefs.join("\0") === step.decisionRefs.join("\0")
+      ? step
+      : next;
   });
-  return changed ? { ...content, steps } : content;
+}
+
+export function withStepCheck(
+  content: PlanContent,
+  stepId: string,
+  index: number,
+  spec: string,
+): PlanContent {
+  const next = trimmed(spec);
+  if (next === "") return content;
+  return mapStep(content, stepId, (step) => {
+    const check = step.checks[index];
+    if (check === undefined || check.spec === next) return step;
+    return {
+      ...step,
+      checks: step.checks.map((entry, at) => (at === index ? { ...entry, spec: next } : entry)),
+    };
+  });
+}
+
+export function withoutStepCheck(content: PlanContent, stepId: string, index: number): PlanContent {
+  return mapStep(content, stepId, (step) =>
+    step.checks.length <= 1 || step.checks[index] === undefined
+      ? step
+      : { ...step, checks: step.checks.filter((_, at) => at !== index) },
+  );
+}
+
+export function withAddedStepCheck(content: PlanContent, stepId: string): PlanContent {
+  return mapStep(content, stepId, (step) =>
+    step.checks.length >= 12
+      ? step
+      : {
+          ...step,
+          checks: [...step.checks, { type: "manual" as const, spec: "Describe the check" }],
+        },
+  );
 }
 
 /** A removed step also leaves the steps that waited for it. */

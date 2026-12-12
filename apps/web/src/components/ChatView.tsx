@@ -2024,6 +2024,7 @@ export default function ChatView(props: ChatViewProps) {
   const [goalComposerOpen, setGoalComposerOpen] = useState(false);
   // Plan first on a thread that does not exist yet: the first message starts the plan.
   const [planFirstDraft, setPlanFirstDraft] = useState(false);
+  const [planPendingCount, setPlanPendingCount] = useState(0);
   const [goalCriteriaText, setGoalCriteriaText] = useState("");
   const [focusGoalId, setFocusGoalId] = useState<string | null>(null);
   const [isStartingGoal, setIsStartingGoal] = useState(false);
@@ -8070,6 +8071,7 @@ export default function ChatView(props: ChatViewProps) {
     // Goal Mode belongs to one thread; a fresh thread starts without it.
     setGoalComposerOpen(false);
     setPlanFirstDraft(false);
+    setPlanPendingCount(0);
     setGoalCriteriaText("");
     setFocusGoalId(null);
   }, [activeThread?.id]);
@@ -11905,6 +11907,7 @@ export default function ChatView(props: ChatViewProps) {
                                   threadId={isServerThread ? (activeThreadId ?? null) : null}
                                   canOperate={canOperateThread}
                                   onOpenPlan={addPlanSurface}
+                                  onAttentionCountChange={setPlanPendingCount}
                                   draft={
                                     !isServerThread && activeProject
                                       ? {
@@ -12322,6 +12325,7 @@ export default function ChatView(props: ChatViewProps) {
           deviceAvailable={activeThreadRef !== null}
           designAvailable={activeProject !== null}
           planAvailable={planSurfaceAvailable}
+          planPendingCount={planPendingCount}
         >
           {rightPanelContent}
         </RightPanelTabs>
@@ -12384,6 +12388,7 @@ export default function ChatView(props: ChatViewProps) {
             deviceAvailable={activeThreadRef !== null}
             designAvailable={activeProject !== null}
             planAvailable={planSurfaceAvailable}
+            planPendingCount={planPendingCount}
           >
             {rightPanelContent}
           </RightPanelTabs>

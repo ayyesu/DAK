@@ -141,6 +141,8 @@ interface RightPanelTabsProps {
   deviceAvailable: boolean;
   designAvailable: boolean;
   planAvailable: boolean;
+  /** Plan proposals/deviations awaiting the user; badged on the Plan tab. */
+  planPendingCount?: number;
   pullRequestStatusSeeds?: Readonly<Record<string, PullRequestTabStatusSeed>>;
   children: ReactNode;
 }
@@ -1284,6 +1286,11 @@ export function RightPanelTabs(props: RightPanelTabsProps) {
                             onClick={() => props.onActivate(surface)}
                           >
                             <span className="truncate">{title}</span>
+                            {surface.kind === "plan" && (props.planPendingCount ?? 0) > 0 ? (
+                              <span className="ml-1 inline-flex shrink-0 items-center rounded-full bg-warning/15 px-1 text-3xs font-medium text-warning-foreground dark:bg-warning/25">
+                                {props.planPendingCount}
+                              </span>
+                            ) : null}
                           </button>
                         }
                       />

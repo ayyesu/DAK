@@ -19,6 +19,7 @@ import {
   CheckIcon,
   ClipboardListIcon,
   PencilIcon,
+  PlusIcon,
   RotateCcwIcon,
   SkipForwardIcon,
   TriangleAlertIcon,
@@ -57,12 +58,15 @@ import {
   STEP_STATUS_LABEL,
   withDecision,
   withGoal,
+  withAddedStepCheck,
   withStep,
+  withStepCheck,
   withTextAt,
   withoutDecision,
   withoutQuestion,
   withoutRejected,
   withoutStep,
+  withoutStepCheck,
   withoutTextAt,
 } from "./PlanPanel.logic";
 
@@ -91,6 +95,8 @@ export function PlanPanelEntryButton(props: {
   readonly draft: PlanDraftEntry | null;
   /** Opens the plan surface in the right panel. */
   readonly onOpenPlan: () => void;
+  /** Reports proposals/deviations awaiting the user, for the Plan tab badge. */
+  readonly onAttentionCountChange?: ((count: number) => void) | undefined;
 }) {
   const configs = useServerConfigs();
   if (configs.get(props.environmentId)?.environment.capabilities.threadPlans !== true) return null;
@@ -105,6 +111,7 @@ export function PlanPanelEntryButton(props: {
       threadId={props.threadId}
       canOperate={props.canOperate}
       onOpenPlan={props.onOpenPlan}
+      onAttentionCountChange={props.onAttentionCountChange}
     />
   );
 }
@@ -170,6 +177,7 @@ function ThreadPlanEntryButton(props: {
   readonly threadId: ThreadId;
   readonly canOperate: boolean;
   readonly onOpenPlan: () => void;
+  readonly onAttentionCountChange?: ((count: number) => void) | undefined;
 }) {
   const { environmentId, threadId } = props;
   const canOperatePlan = useAtomValue(serverEnvironment.startPlan.permissionAtom(environmentId));
@@ -202,6 +210,12 @@ function ThreadPlanEntryButton(props: {
   };
   const onToggleEvent = useEffectEvent(toggle);
   useEffect(() => onTogglePlanEntry(onToggleEvent), []);
+
+  const attentionTotal =
+    snapshot === null ? null : snapshot.proposals.length + snapshot.deviations.length;
+  useEffect(() => {
+    if (attentionTotal !== null) props.onAttentionCountChange?.(attentionTotal);
+  }, [attentionTotal, props.onAttentionCountChange]);
 
   // Until the first snapshot arrives there is nothing to offer or open.
   if (snapshot === null) return null;
@@ -959,6 +973,32 @@ function PlanBody(props: {
                 onControl={(action) => props.onStepControl(step.id, action)}
                 onRename={onChange && ((title) => onChange(withStep(content, step.id, { title })))}
                 onRemove={onChange && (() => onChange(withoutStep(content, step.id)))}
+                onEditDescription={
+                  onChange &&
+                  ((description) => onChange(withStep(content, step.id, { description })))
+                }
+                onEditCheck={
+                  onChange &&
+                  ((index, spec) => onChange(withStepCheck(content, step.id, index, spec)))
+                }
+                onRemoveCheck={
+                  onChange && ((index) => onChange(withoutStepCheck(content, step.id, index)))
+                }
+                onAddCheck={onChange && (() => onChange(withAddedStepCheck(content, step.id)))}
+                onEditScope={
+                  onChange && ((scope) => onChange(withStep(content, step.id, { scope })))
+                }
+                onToggleDecisionRef={
+                  onChange &&
+                  ((decisionId) =>
+                    onChange(
+                      withStep(content, step.id, {
+                        decisionRefs: step.decisionRefs.includes(decisionId)
+                          ? step.decisionRefs.filter((ref) => ref !== decisionId)
+                          : [...step.decisionRefs, decisionId],
+                      }),
+                    ))
+                }
               />
             ))}
           </ol>
@@ -1006,9 +1046,17 @@ function StepRow(props: {
   readonly onControl: (action: "skip" | "reset") => void;
   readonly onRename: ((title: string) => void) | undefined;
   readonly onRemove: (() => void) | undefined;
+  readonly onEditDescription: ((description: string) => void) | undefined;
+  readonly onEditCheck: ((index: number, spec: string) => void) | undefined;
+  readonly onRemoveCheck: ((index: number) => void) | undefined;
+  readonly onAddCheck: (() => void) | undefined;
+  readonly onEditScope: ((scope: ReadonlyArray<string>) => void) | undefined;
+  readonly onToggleDecisionRef: ((decisionId: string) => void) | undefined;
 }) {
   const status = stepStatusOf(props.plan, props.step.id);
   const finished = status === "done" || status === "skipped";
+  const state = props.plan.stepStates.find((entry) => entry.stepId === props.step.id);
+  const checkResults = state?.checkResults ?? [];
   return (
     <li
       className="flex items-start gap-2 text-sm"
@@ -1040,29 +1088,173 @@ function StepRow(props: {
             onRemove={props.onRemove}
           />
         </div>
-        <p className="mt-1 text-sm leading-relaxed whitespace-pre-wrap text-muted-foreground">
-          {props.step.description}
-        </p>
-        {props.step.checks.length === 0 ? null : (
+        {props.onEditDescription === undefined ? (
+          <p className="mt-1 text-sm leading-relaxed whitespace-pre-wrap text-muted-foreground">
+            {props.step.description}
+          </p>
+        ) : (
+          <div className="mt-1 flex text-sm">
+            <InlineText
+              value={props.step.description}
+              label={`${props.step.id} description`}
+              multiline
+              busy={props.busy}
+              className="text-sm leading-relaxed whitespace-pre-wrap text-muted-foreground"
+              onSave={props.onEditDescription}
+            />
+          </div>
+        )}
+        {props.step.checks.length === 0 && props.onAddCheck === undefined ? null : (
           <ul className="mt-1.5 flex flex-col gap-0.5">
-            {props.step.checks.map((check) => (
+            {props.step.checks.map((check, index) => (
               <li
-                key={`${check.type}:${check.spec}`}
-                className="text-xs leading-relaxed whitespace-pre-wrap text-muted-foreground"
+                key={`${check.type}:${check.spec}:${index}`}
+                className="flex items-start gap-1 text-xs"
               >
-                <span className="font-medium">{check.type}</span>: {check.spec}
+                <span className="mt-0.5 shrink-0 font-medium text-muted-foreground">
+                  {check.type}
+                </span>
+                {props.onEditCheck === undefined ? (
+                  <span className="min-w-0 flex-1 leading-relaxed whitespace-pre-wrap text-muted-foreground">
+                    {check.spec}
+                  </span>
+                ) : (
+                  <InlineText
+                    value={check.spec}
+                    label={`${props.step.id} check ${index + 1}`}
+                    busy={props.busy}
+                    className="leading-relaxed whitespace-pre-wrap text-muted-foreground"
+                    onSave={(spec) => props.onEditCheck?.(index, spec)}
+                    onRemove={
+                      props.onRemoveCheck === undefined
+                        ? undefined
+                        : () => props.onRemoveCheck?.(index)
+                    }
+                  />
+                )}
+              </li>
+            ))}
+            {props.onAddCheck === undefined ? null : (
+              <li>
+                <Button
+                  size="xs"
+                  variant="ghost-muted"
+                  disabled={props.busy}
+                  onClick={props.onAddCheck}
+                >
+                  <PlusIcon aria-hidden className="size-3.5" />
+                  Add check
+                </Button>
+              </li>
+            )}
+          </ul>
+        )}
+        {checkResults.length === 0 ? null : (
+          <ul className="mt-1.5 flex flex-col gap-0.5">
+            {checkResults.map((result, index) => (
+              <li
+                key={`${result.type}:${result.spec}:${index}`}
+                className="flex items-start gap-1.5 text-xs leading-relaxed"
+              >
+                {result.status === "passed" ? (
+                  <CheckIcon
+                    aria-hidden
+                    className="mt-0.5 size-3.5 shrink-0 text-success-foreground"
+                  />
+                ) : result.status === "failed" ? (
+                  <XIcon aria-hidden className="mt-0.5 size-3.5 shrink-0 text-destructive" />
+                ) : (
+                  <TriangleAlertIcon
+                    aria-hidden
+                    className="mt-0.5 size-3.5 shrink-0 text-warning-foreground"
+                  />
+                )}
+                <span className="min-w-0 whitespace-pre-wrap">
+                  <span className="font-medium">{result.type}</span>: {result.spec}{" "}
+                  <span className="text-muted-foreground">— {result.detail}</span>
+                </span>
               </li>
             ))}
           </ul>
         )}
-        {props.step.scope.length === 0 && props.step.decisionRefs.length === 0 ? null : (
-          <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
-            {props.step.scope.length > 0 ? `Changes only: ${props.step.scope.join(", ")}` : null}
-            {props.step.scope.length > 0 && props.step.decisionRefs.length > 0 ? " · " : null}
-            {props.step.decisionRefs.length > 0
-              ? `Uses ${props.step.decisionRefs.join(", ")}`
-              : null}
+        {state?.evidence ? (
+          <p className="mt-1.5 text-xs leading-relaxed whitespace-pre-wrap text-muted-foreground">
+            <span className="font-medium text-foreground/80">Evidence:</span> {state.evidence}
           </p>
+        ) : null}
+        {props.step.scope.length === 0 &&
+        props.step.decisionRefs.length === 0 &&
+        props.onEditScope === undefined ? null : (
+          <div className="mt-1 flex flex-col gap-1 text-xs leading-relaxed text-muted-foreground">
+            {props.step.scope.length === 0 && props.onEditScope === undefined ? null : (
+              <div className="flex items-start gap-1">
+                <span className="shrink-0">Changes only:</span>
+                {props.onEditScope === undefined ? (
+                  <span className="min-w-0 flex-1">{props.step.scope.join(", ")}</span>
+                ) : (
+                  <InlineText
+                    value={props.step.scope.join(", ")}
+                    label={`${props.step.id} scope`}
+                    busy={props.busy}
+                    className="flex-1"
+                    onSave={(text) =>
+                      props.onEditScope?.(
+                        text
+                          .split(",")
+                          .map((entry) => entry.trim())
+                          .filter((entry) => entry !== ""),
+                      )
+                    }
+                  />
+                )}
+              </div>
+            )}
+            {props.step.decisionRefs.length === 0 &&
+            props.onToggleDecisionRef === undefined ? null : (
+              <div className="flex flex-wrap items-center gap-1">
+                <span>Uses</span>
+                {props.step.decisionRefs.map((ref) => (
+                  <span
+                    key={ref}
+                    className="inline-flex items-center gap-0.5 rounded-md border border-border/60 px-1.5 py-0.5"
+                  >
+                    {ref}
+                    {props.onToggleDecisionRef === undefined ? null : (
+                      <button
+                        type="button"
+                        aria-label={`Remove ${ref} from ${props.step.id}`}
+                        disabled={props.busy}
+                        onClick={() => props.onToggleDecisionRef?.(ref)}
+                      >
+                        <XIcon aria-hidden className="size-3" />
+                      </button>
+                    )}
+                  </span>
+                ))}
+                {props.onToggleDecisionRef === undefined ? null : (
+                  <select
+                    aria-label={`Add a decision to ${props.step.id}`}
+                    disabled={props.busy}
+                    className="rounded-md border border-border/60 bg-transparent px-1 py-0.5 text-xs"
+                    value=""
+                    onChange={(event) => {
+                      if (event.target.value !== "")
+                        props.onToggleDecisionRef?.(event.target.value);
+                    }}
+                  >
+                    <option value="">+ decision</option>
+                    {props.plan.content.decisions
+                      .filter((decision) => !props.step.decisionRefs.includes(decision.id))
+                      .map((decision) => (
+                        <option key={decision.id} value={decision.id}>
+                          {decision.id}
+                        </option>
+                      ))}
+                  </select>
+                )}
+              </div>
+            )}
+          </div>
         )}
       </div>
       {props.controls ? (
