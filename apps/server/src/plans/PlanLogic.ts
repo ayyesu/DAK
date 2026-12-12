@@ -221,6 +221,103 @@ export function applyPlanChange(
         ...content,
         openQuestions: content.openQuestions.filter((entry) => entry.id !== change.questionId),
       });
+    case "editDecision": {
+      const decision = content.decisions.find((entry) => entry.id === change.decisionId);
+      if (decision === undefined) {
+        return fail("not_found", `${change.decisionId} is not a decision.`);
+      }
+      const nextDecision = {
+        ...decision,
+        ...(change.text === undefined ? {} : { text: change.text }),
+        ...(change.rationale === undefined ? {} : { rationale: change.rationale }),
+        ...(change.strength === undefined ? {} : { strength: change.strength }),
+      };
+      if (JSON.stringify(nextDecision) === JSON.stringify(decision)) {
+        return fail("invalid", `That edit changes nothing about ${decision.id}.`);
+      }
+      return ok({
+        ...content,
+        decisions: content.decisions.map((entry) =>
+          entry.id === decision.id ? nextDecision : entry,
+        ),
+      });
+    }
+    case "removeDecision": {
+      if (!content.decisions.some((entry) => entry.id === change.decisionId)) {
+        return fail("not_found", `${change.decisionId} is not a decision.`);
+      }
+      return ok({
+        ...content,
+        decisions: content.decisions.filter((entry) => entry.id !== change.decisionId),
+        steps: content.steps.map((step) => ({
+          ...step,
+          decisionRefs: step.decisionRefs.filter((ref) => ref !== change.decisionId),
+        })),
+      });
+    }
+    case "removeRejected": {
+      if (!content.rejected.some((entry) => entry.id === change.rejectedId)) {
+        return fail("not_found", `${change.rejectedId} is not a rejected alternative.`);
+      }
+      return ok({
+        ...content,
+        rejected: content.rejected.filter((entry) => entry.id !== change.rejectedId),
+      });
+    }
+    case "editStep": {
+      const step = content.steps.find((entry) => entry.id === change.stepId);
+      if (step === undefined) {
+        return fail("not_found", `${change.stepId} is not a step.`);
+      }
+      const nextStep = {
+        ...step,
+        ...(change.title === undefined ? {} : { title: change.title }),
+        ...(change.description === undefined ? {} : { description: change.description }),
+        ...(change.checks === undefined ? {} : { checks: change.checks }),
+        ...(change.scope === undefined ? {} : { scope: change.scope }),
+        ...(change.decisionRefs === undefined ? {} : { decisionRefs: change.decisionRefs }),
+        ...(change.dependsOn === undefined ? {} : { dependsOn: change.dependsOn }),
+      };
+      if (JSON.stringify(nextStep) === JSON.stringify(step)) {
+        return fail("invalid", `That edit changes nothing about ${step.id}.`);
+      }
+      const candidate = {
+        ...content,
+        steps: content.steps.map((entry) => (entry.id === step.id ? nextStep : entry)),
+      };
+      const problems = structuralProblems(candidate);
+      return problems.length > 0 ? fail("invalid", problems.join(" ")) : ok(candidate);
+    }
+    case "removeStep": {
+      if (!content.steps.some((entry) => entry.id === change.stepId)) {
+        return fail("not_found", `${change.stepId} is not a step.`);
+      }
+      return ok({
+        ...content,
+        steps: content.steps
+          .filter((entry) => entry.id !== change.stepId)
+          .map((entry) => ({
+            ...entry,
+            dependsOn: entry.dependsOn.filter((ref) => ref !== change.stepId),
+          })),
+      });
+    }
+    case "removeListItem": {
+      const wanted = normalizePlanText(change.text);
+      const index = content[change.section].findIndex(
+        (entry) => normalizePlanText(entry) === wanted,
+      );
+      if (index < 0) {
+        return fail(
+          "not_found",
+          `That ${change.section === "constraints" ? "constraint" : "non-goal"} is not in the plan.`,
+        );
+      }
+      return ok({
+        ...content,
+        [change.section]: content[change.section].filter((_, at) => at !== index),
+      });
+    }
   }
 }
 
@@ -241,6 +338,16 @@ export function proposalSubject(change: PlanProposalChange): string {
       return change.step.title;
     case "resolveQuestion":
       return change.questionId;
+    case "editDecision":
+    case "removeDecision":
+      return change.decisionId;
+    case "removeRejected":
+      return change.rejectedId;
+    case "editStep":
+    case "removeStep":
+      return change.stepId;
+    case "removeListItem":
+      return change.text;
   }
 }
 
@@ -394,6 +501,44 @@ export function allStepsFinished(
 const clip = (text: string, limit: number) =>
   text.length <= limit ? text : `${text.slice(0, limit - 1).trimEnd()}…`;
 
+/** Whether a workspace-relative path matches one scope glob (`**`, `*`, `?`). */
+export function globMatches(pattern: string, path: string): boolean {
+  const normalizedPattern = pattern.replaceAll("\\", "/").replace(/^\.\//, "");
+  const normalizedPath = path.replaceAll("\\", "/").replace(/^\.\//, "");
+  const escape = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  let source = "^";
+  for (let index = 0; index < normalizedPattern.length; index += 1) {
+    const char = normalizedPattern[index]!;
+    if (char === "*") {
+      if (normalizedPattern[index + 1] === "*") {
+        if (normalizedPattern[index + 2] === "/") {
+          source += "(?:.*/)?";
+          index += 2;
+        } else {
+          source += ".*";
+          index += 1;
+        }
+      } else {
+        source += "[^/]*";
+      }
+    } else if (char === "?") {
+      source += "[^/]";
+    } else {
+      source += escape(char);
+    }
+  }
+  return new RegExp(`${source}$`).test(normalizedPath);
+}
+
+/** Changed files outside every scope glob; empty scope means unscoped (no violations). */
+export function scopeViolations(
+  scope: ReadonlyArray<string>,
+  changedFiles: ReadonlyArray<string>,
+): ReadonlyArray<string> {
+  if (scope.length === 0) return [];
+  return changedFiles.filter((file) => !scope.some((pattern) => globMatches(pattern, file)));
+}
+
 /**
  * The index of an approved plan: its name, decision ids, and step titles, and
  * nothing else. The full text is retrieved with `dak_plan_get` when the agent
@@ -412,9 +557,21 @@ export function renderPlanIndex(input: {
     "This thread follows an approved plan, retrieved on demand rather than sent in full. The current step and its decisions are below. Before acting on any other decision or step, call dak_plan_get with its id. If a step cannot be done as written, or a decision turns out to be wrong, call dak_plan_request_deviation and stop work on that step. Do not work around the plan or bring back a rejected approach.",
   ];
   if (content.goal !== null) lines.push(`Goal: ${clip(content.goal, 400)}`);
+  if (content.constraints.length > 0) {
+    lines.push("Constraints:", ...content.constraints.map((text) => `- ${clip(text, 160)}`));
+  }
+  if (content.nonGoals.length > 0) {
+    lines.push("Not doing:", ...content.nonGoals.map((text) => `- ${clip(text, 160)}`));
+  }
   if (content.decisions.length > 0) {
     lines.push(
       `Decisions: ${content.decisions.map((decision) => `${decision.id} (${decision.strength})`).join(", ")}`,
+    );
+  }
+  if (content.rejected.length > 0) {
+    lines.push(
+      "Rejected, do not use:",
+      ...content.rejected.map((entry) => `- ${entry.id}: ${clip(entry.text, 90)}`),
     );
   }
   lines.push(

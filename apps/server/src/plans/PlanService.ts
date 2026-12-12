@@ -1,5 +1,11 @@
+// @effect-diagnostics nodeBuiltinImport:off
+import * as NodeFS from "node:fs";
+import * as NodePath from "node:path";
+
+import { HostProcessPlatform } from "@dak/shared/hostProcess";
 import {
   type Plan,
+  type PlanCheckResult,
   PlanContent,
   PlanDeviation,
   PlanError,
@@ -13,6 +19,7 @@ import {
   type PlanResolveDeviationInput,
   type PlanResolveProposalInput,
   PlanSnapshot,
+  type PlanStep,
   PlanStepState,
   type PlanStepControlInput,
   type PlanStepDoneInput,
@@ -24,6 +31,8 @@ import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
+import { ChildProcess, ChildProcessSpawner } from "effect/process";
 import * as PubSub from "effect/PubSub";
 import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
@@ -32,6 +41,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 
 import { randomUuidV4 } from "../orchestration-v2/RandomUuid.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
+import * as ProjectStore from "../orchestration-v2/ProjectStore.ts";
 import {
   allStepsFinished,
   applyPlanChange,
@@ -44,6 +54,7 @@ import {
   renderPlanIndex,
   renderPlanningContext,
   renderStepBlock,
+  scopeViolations,
   stepStateOf,
   structuralProblems,
   versionHash,
@@ -342,6 +353,196 @@ export const layer = Layer.effect(
       allowed.includes(plan.status)
         ? Effect.void
         : failWith("state", `The plan is ${plan.status}. ${hint}`, plan.threadId);
+
+    // Check execution and scope enforcement need a process spawner and the
+    // project store; both are optional layers so runtimes and tests without
+    // them still complete steps, recording checks as skipped instead of run.
+    const spawner = yield* Effect.serviceOption(ChildProcessSpawner.ChildProcessSpawner);
+    const hostPlatform = yield* HostProcessPlatform;
+    const projects = yield* Effect.serviceOption(ProjectStore.ProjectStoreV2);
+
+    const workspaceCwd = (plan: Plan) =>
+      Effect.gen(function* () {
+        const shell = yield* projection.getThreadShell(plan.threadId).pipe(Effect.option);
+        const worktreePath = Option.isSome(shell) ? shell.value?.worktreePath : null;
+        if (worktreePath) return worktreePath;
+        if (Option.isNone(projects)) return null;
+        const project = yield* projects.value
+          .getShell(plan.projectId)
+          .pipe(Effect.catch(() => Effect.succeed(Option.none())));
+        return Option.isSome(project) ? project.value.workspaceRoot : null;
+      });
+
+    interface ProcessOutcome {
+      readonly exitCode: number | null;
+      readonly stdout: string;
+      readonly stderr: string;
+      readonly timedOut: boolean;
+    }
+
+    const runProcess = (
+      command: string,
+      args: ReadonlyArray<string>,
+      cwd: string,
+      timeoutMs: number,
+    ): Effect.Effect<ProcessOutcome> =>
+      Effect.gen(function* () {
+        if (Option.isNone(spawner)) {
+          return { exitCode: null, stdout: "", stderr: "no process runner", timedOut: false };
+        }
+        const outcome = yield* Effect.scoped(
+          Effect.gen(function* () {
+            const child = yield* spawner.value
+              .spawn(ChildProcess.make(command, [...args], { cwd }))
+              .pipe(Effect.catch(() => Effect.succeed(null)));
+            if (child === null) {
+              return { exitCode: null, stdout: "", stderr: "failed to spawn", timedOut: false };
+            }
+            const collect = (stream: typeof child.stdout) => {
+              const decoder = new TextDecoder();
+              let text = "";
+              return Stream.runForEach(stream, (chunk) =>
+                Effect.sync(() => {
+                  if (text.length < 8192) text += decoder.decode(chunk, { stream: true });
+                }),
+              ).pipe(
+                Effect.map(() => text),
+                Effect.catch(() => Effect.succeed(text)),
+              );
+            };
+            const [stdout, stderr, exitCode] = yield* Effect.all(
+              [
+                collect(child.stdout),
+                collect(child.stderr),
+                child.exitCode.pipe(
+                  Effect.catch(() => Effect.succeed(null)),
+                  Effect.map((code) => (typeof code === "number" ? code : null)),
+                ),
+              ],
+              { concurrency: "unbounded" },
+            );
+            return { exitCode, stdout, stderr, timedOut: false };
+          }),
+        ).pipe(Effect.timeoutOption(timeoutMs));
+        return Option.isSome(outcome)
+          ? outcome.value
+          : { exitCode: null, stdout: "", stderr: "", timedOut: true };
+      });
+
+    const shellInvocation = (spec: string) =>
+      hostPlatform === "win32"
+        ? { command: "cmd.exe", args: ["/d", "/s", "/c", spec] }
+        : { command: "sh", args: ["-c", spec] };
+
+    const CHECK_TIMEOUT_MS = 180_000;
+    const GIT_TIMEOUT_MS = 30_000;
+
+    /** Runs a step's checks server-side. Manual checks are recorded as reported, never run. */
+    const runChecks = (step: PlanStep, cwd: string | null) =>
+      Effect.forEach(
+        step.checks,
+        (check): Effect.Effect<PlanCheckResult> =>
+          Effect.gen(function* () {
+            const base = { type: check.type, spec: check.spec };
+            if (check.type === "manual") {
+              return {
+                ...base,
+                status: "skipped" as const,
+                detail: "Manual check — reported by the agent, not run by DAK.",
+              };
+            }
+            if (cwd === null) {
+              return {
+                ...base,
+                status: "skipped" as const,
+                detail: "Not run: no workspace for this thread.",
+              };
+            }
+            if (check.type === "file") {
+              const exists = NodeFS.existsSync(NodePath.resolve(cwd, check.spec));
+              return exists
+                ? { ...base, status: "passed" as const, detail: "Exists." }
+                : { ...base, status: "failed" as const, detail: `Missing: ${check.spec}` };
+            }
+            if (Option.isNone(spawner)) {
+              return {
+                ...base,
+                status: "skipped" as const,
+                detail: "Not run: no process runner available.",
+              };
+            }
+            const invocation = shellInvocation(check.spec);
+            const outcome = yield* runProcess(
+              invocation.command,
+              invocation.args,
+              cwd,
+              CHECK_TIMEOUT_MS,
+            );
+            const tail = `${outcome.stdout}\n${outcome.stderr}`.trim().slice(-500);
+            if (outcome.timedOut) {
+              return {
+                ...base,
+                status: "failed" as const,
+                detail: `Timed out after ${CHECK_TIMEOUT_MS / 1000}s.`,
+              };
+            }
+            if (outcome.exitCode === 0) {
+              return { ...base, status: "passed" as const, detail: tail === "" ? "Exit 0." : tail };
+            }
+            return {
+              ...base,
+              status: "failed" as const,
+              detail: `Exited ${outcome.exitCode ?? "without a code"}${tail === "" ? "." : `: ${tail}`}`,
+            };
+          }),
+        { concurrency: 1 },
+      );
+
+    const gitHead = (cwd: string) =>
+      Effect.gen(function* () {
+        if (Option.isNone(spawner)) return null;
+        const outcome = yield* runProcess("git", ["rev-parse", "HEAD"], cwd, GIT_TIMEOUT_MS);
+        if (outcome.exitCode !== 0) return null;
+        const head = outcome.stdout.trim().split("\n")[0]?.trim() ?? "";
+        return head === "" ? null : head;
+      });
+
+    const changedFilesSince = (cwd: string, baseRef: string) =>
+      Effect.gen(function* () {
+        if (Option.isNone(spawner)) return [] as ReadonlyArray<string>;
+        const diff = yield* runProcess(
+          "git",
+          ["diff", "--name-only", "-z", baseRef],
+          cwd,
+          GIT_TIMEOUT_MS,
+        );
+        const untracked = yield* runProcess(
+          "git",
+          ["ls-files", "--others", "--exclude-standard", "-z"],
+          cwd,
+          GIT_TIMEOUT_MS,
+        );
+        const parse = (text: string) =>
+          text
+            .split("\0")
+            .map((entry) => entry.trim().replaceAll("\\", "/"))
+            .filter((entry) => entry !== "");
+        return Array.from(new Set([...parse(diff.stdout), ...parse(untracked.stdout)]));
+      });
+
+    const hasApprovedDeviationSince = (
+      threadId: ThreadId,
+      stepId: string,
+      since: string | null,
+    ) => {
+      if (since === null) return Effect.succeed(false);
+      return sql<{ readonly deviation_id: string }>`
+        SELECT deviation_id FROM thread_plan_deviations
+        WHERE thread_id = ${threadId} AND step_id = ${stepId} AND status = 'approved'
+          AND resolved_at >= ${since}
+        LIMIT 1
+      `.pipe(Effect.map((rows) => rows.length > 0));
+    };
 
     /** Freezes `content` as the next version and settles step progress against it. */
     const freezeVersion = (plan: Plan, content: PlanContent, at: string) =>
@@ -811,79 +1012,140 @@ export const layer = Layer.effect(
         );
 
     const startStep: PlanService["Service"]["startStep"] = (threadId, input) =>
-      mutate(
-        threadId,
-        Effect.gen(function* () {
-          const plan = yield* requirePlan(threadId);
-          yield* requireStatus(
-            plan,
-            ["approved", "executing"],
-            "Steps start once the user approves the plan.",
-          );
-          const step = yield* requireStep(plan, input.stepId);
-          const state = stepStateOf(plan.stepStates, step.id) ?? pendingStepState(step.id);
-          if (state.status === "running") return;
-          if (state.status !== "pending") {
-            return yield* failWith("state", `${step.id} is already ${state.status}.`, threadId);
-          }
-          const blocker = step.dependsOn.find((id) => {
-            const status = stepStateOf(plan.stepStates, id)?.status ?? "pending";
-            return status !== "done" && status !== "skipped";
-          });
-          if (blocker !== undefined) {
-            return yield* failWith(
-              "state",
-              `${step.id} waits for ${blocker}. Finish that step first.`,
-              threadId,
-            );
-          }
-          const running = plan.stepStates.find((entry) => entry.status === "running");
-          if (running !== undefined) {
-            return yield* failWith(
-              "state",
-              `${running.stepId} is still running. Finish it with dak_plan_step_done first.`,
-              threadId,
-            );
-          }
-          const at = yield* nowIso;
-          yield* writePlan(
-            withStepState(
+      Effect.gen(function* () {
+        // Capture HEAD before the transaction so finishing can diff against it.
+        const before = yield* readPlan(threadId);
+        const cwd = before === null ? null : yield* workspaceCwd(before);
+        const baseRef = cwd === null ? null : yield* gitHead(cwd);
+        return yield* mutate(
+          threadId,
+          Effect.gen(function* () {
+            const plan = yield* requirePlan(threadId);
+            yield* requireStatus(
               plan,
-              step.id,
-              (entry) => ({ ...entry, status: "running", startedAt: at }),
-              at,
-            ),
-          );
-        }),
-      );
+              ["approved", "executing"],
+              "Steps start once the user approves the plan.",
+            );
+            const step = yield* requireStep(plan, input.stepId);
+            const state = stepStateOf(plan.stepStates, step.id) ?? pendingStepState(step.id);
+            if (state.status === "running") return;
+            if (state.status !== "pending") {
+              return yield* failWith("state", `${step.id} is already ${state.status}.`, threadId);
+            }
+            const blocker = step.dependsOn.find((id) => {
+              const status = stepStateOf(plan.stepStates, id)?.status ?? "pending";
+              return status !== "done" && status !== "skipped";
+            });
+            if (blocker !== undefined) {
+              return yield* failWith(
+                "state",
+                `${step.id} waits for ${blocker}. Finish that step first.`,
+                threadId,
+              );
+            }
+            const running = plan.stepStates.find((entry) => entry.status === "running");
+            if (running !== undefined) {
+              return yield* failWith(
+                "state",
+                `${running.stepId} is still running. Finish it with dak_plan_step_done first.`,
+                threadId,
+              );
+            }
+            const at = yield* nowIso;
+            yield* writePlan(
+              withStepState(
+                plan,
+                step.id,
+                (entry) => ({ ...entry, status: "running", startedAt: at, baseRef }),
+                at,
+              ),
+            );
+          }),
+        );
+      }).pipe(Effect.mapError(toPlanError(threadId)));
 
     const finishStep: PlanService["Service"]["finishStep"] = (threadId, input) =>
-      mutate(
-        threadId,
-        Effect.gen(function* () {
-          const plan = yield* requirePlan(threadId);
-          yield* requireStatus(plan, ["approved", "executing"], "No step is open for this plan.");
-          const step = yield* requireStep(plan, input.stepId);
-          const state = stepStateOf(plan.stepStates, step.id) ?? pendingStepState(step.id);
-          if (state.status === "done") return;
-          if (state.status !== "running") {
-            return yield* failWith(
-              "state",
-              `${step.id} is ${state.status}. Call dak_plan_step_start first.`,
-              threadId,
-            );
+      Effect.gen(function* () {
+        // Checks run and scope is enforced before the transaction, outside any
+        // database lock; a refusal leaves the step running so the agent can fix
+        // the work and call dak_plan_step_done again.
+        let checkResults: ReadonlyArray<PlanCheckResult> = [];
+        const before = yield* readPlan(threadId);
+        if (before !== null && (before.status === "approved" || before.status === "executing")) {
+          const step = stepOf(before, input.stepId);
+          const state =
+            step === undefined
+              ? null
+              : (stepStateOf(before.stepStates, step.id) ?? pendingStepState(step.id));
+          if (step !== undefined && state?.status === "running") {
+            const cwd = yield* workspaceCwd(before);
+            checkResults = yield* runChecks(step, cwd);
+            const failed = checkResults.filter((result) => result.status === "failed");
+            if (failed.length > 0) {
+              return yield* failWith(
+                "invalid",
+                `Checks failed for ${step.id}: ${failed.map((result) => `${result.spec} — ${result.detail}`).join("; ")}. Fix them and call dak_plan_step_done again.`,
+                threadId,
+              );
+            }
+            if (step.scope.length > 0 && cwd !== null && state.baseRef) {
+              const changed = yield* changedFilesSince(cwd, state.baseRef);
+              const violations = scopeViolations(step.scope, changed);
+              if (violations.length > 0) {
+                const allowed = yield* hasApprovedDeviationSince(
+                  threadId,
+                  step.id,
+                  state.startedAt,
+                );
+                if (!allowed) {
+                  const shown = violations.slice(0, 20);
+                  const more =
+                    violations.length > shown.length
+                      ? ` and ${violations.length - shown.length} more`
+                      : "";
+                  return yield* failWith(
+                    "invalid",
+                    `Changes outside ${step.id}'s scope (${step.scope.join(", ")}): ${shown.join(", ")}${more}. Move or revert them, or request a deviation.`,
+                    threadId,
+                  );
+                }
+              }
+            }
           }
-          const at = yield* nowIso;
-          yield* writePlan(
-            withStepState(
-              plan,
-              step.id,
-              (entry) => ({ ...entry, status: "done", evidence: input.evidence, completedAt: at }),
-              at,
-            ),
-          );
-        }),
-      );
+        }
+        return yield* mutate(
+          threadId,
+          Effect.gen(function* () {
+            const plan = yield* requirePlan(threadId);
+            yield* requireStatus(plan, ["approved", "executing"], "No step is open for this plan.");
+            const step = yield* requireStep(plan, input.stepId);
+            const state = stepStateOf(plan.stepStates, step.id) ?? pendingStepState(step.id);
+            if (state.status === "done") return;
+            if (state.status !== "running") {
+              return yield* failWith(
+                "state",
+                `${step.id} is ${state.status}. Call dak_plan_step_start first.`,
+                threadId,
+              );
+            }
+            const at = yield* nowIso;
+            yield* writePlan(
+              withStepState(
+                plan,
+                step.id,
+                (entry) => ({
+                  ...entry,
+                  status: "done",
+                  evidence: input.evidence,
+                  completedAt: at,
+                  checkResults,
+                }),
+                at,
+              ),
+            );
+          }),
+        );
+      }).pipe(Effect.mapError(toPlanError(threadId)));
 
     const contextFor: PlanService["Service"]["contextFor"] = (threadId) =>
       Effect.gen(function* () {
