@@ -439,7 +439,7 @@ import {
 import { environmentShell } from "../state/shell";
 import { ChatComposer, type ChatComposerHandle } from "./chat/ChatComposer";
 import { GoalModePanel } from "./chat/GoalModePanel";
-import { PlanPanel, PlanPanelSurface } from "./chat/PlanPanel";
+import { PlanPanelEntryButton, PlanPanelSurface } from "./chat/PlanPanel";
 import {
   getGoalSlashObjective,
   goalDrivesThread,
@@ -11843,21 +11843,6 @@ export default function ChatView(props: ChatViewProps) {
                       </div>
                     </div>
                   ) : null}
-                  <PlanPanel
-                    environmentId={environmentId}
-                    threadId={isServerThread ? (activeThreadId ?? null) : null}
-                    canOperate={canOperateThread}
-                    onOpenPlan={addPlanSurface}
-                    draft={
-                      !isServerThread && activeProject
-                        ? {
-                            projectId: activeProject.id,
-                            planFirst: planFirstDraft,
-                            onPlanFirstChange: setPlanFirstDraft,
-                          }
-                        : null
-                    }
-                  />
                   <GoalModePanel
                     environmentId={environmentId}
                     projectId={
@@ -11914,6 +11899,23 @@ export default function ChatView(props: ChatViewProps) {
                           {!composerMounted ? null : (
                             <ChatComposer
                               canOperateThread={canOperateThread}
+                              planEntryButton={
+                                <PlanPanelEntryButton
+                                  environmentId={environmentId}
+                                  threadId={isServerThread ? (activeThreadId ?? null) : null}
+                                  canOperate={canOperateThread}
+                                  onOpenPlan={addPlanSurface}
+                                  draft={
+                                    !isServerThread && activeProject
+                                      ? {
+                                          projectId: activeProject.id,
+                                          planFirst: planFirstDraft,
+                                          onPlanFirstChange: setPlanFirstDraft,
+                                        }
+                                      : null
+                                  }
+                                />
+                              }
                               reportedModelSelection={reportedModelSelection}
                               multipleModelSelections={multipleModelSelections}
                               supportsMultipleModels={

@@ -18,16 +18,16 @@ import { useAtomValue } from "@effect/atom-react";
 import {
   CheckIcon,
   ClipboardListIcon,
-  PanelRightIcon,
   PencilIcon,
   RotateCcwIcon,
   SkipForwardIcon,
   TriangleAlertIcon,
   XIcon,
 } from "lucide-react";
-import { useState, type KeyboardEvent, type ReactNode } from "react";
+import { useEffect, useEffectEvent, useState, type KeyboardEvent } from "react";
 
 import { cn } from "../../lib/utils";
+import { onTogglePlanEntry } from "../../planModeBus";
 import { useServerConfigs } from "~/state/entities";
 import { useEnvironmentQuery } from "../../state/query";
 import { serverEnvironment } from "../../state/server";
@@ -79,33 +79,151 @@ export interface PlanDraftEntry {
 }
 
 /**
- * The thread's plan at the composer: for a thread that does not exist yet, the
- * switch that makes the first message start a plan; for an existing thread, a
- * one-line chip. The plan itself reads in the right panel (`PlanPanelSurface`),
- * beside the chat, so it never covers the conversation it is about.
+ * The Plan First entry point, rendered in the composer's action row: a quiet
+ * toggle that arms plan-first on a new thread, starts a plan on an existing
+ * one, or opens the plan in the right panel once it exists. It takes no
+ * vertical space, so the chat view is never covered by the offer to plan.
  */
-export function PlanPanel(props: {
+export function PlanPanelEntryButton(props: {
   readonly environmentId: EnvironmentId;
   readonly threadId: ThreadId | null;
   readonly canOperate: boolean;
   readonly draft: PlanDraftEntry | null;
-  /** Opens the plan surface in the right panel. Absent, the chip is display only. */
-  readonly onOpenPlan?: (() => void) | undefined;
+  /** Opens the plan surface in the right panel. */
+  readonly onOpenPlan: () => void;
 }) {
   const configs = useServerConfigs();
   if (configs.get(props.environmentId)?.environment.capabilities.threadPlans !== true) return null;
   if (props.threadId === null) {
     return props.draft !== null && props.canOperate ? (
-      <DraftPlanEntryCard draft={props.draft} />
+      <DraftPlanEntryButton draft={props.draft} />
     ) : null;
   }
   return (
-    <EnabledPlanPanel
+    <ThreadPlanEntryButton
       environmentId={props.environmentId}
       threadId={props.threadId}
       canOperate={props.canOperate}
-      variant="composer"
       onOpenPlan={props.onOpenPlan}
+    />
+  );
+}
+
+function PlanEntryToggleButton(props: {
+  readonly active: boolean;
+  readonly label: string;
+  readonly tooltip: string;
+  readonly badgeCount?: number;
+  readonly disabled?: boolean;
+  readonly onClick: () => void;
+}) {
+  return (
+    <Tooltip>
+      <TooltipTrigger
+        render={
+          <Button
+            type="button"
+            variant={props.active ? "secondary" : "ghost"}
+            size="sm"
+            disabled={props.disabled}
+            aria-pressed={props.active || undefined}
+            aria-label={props.tooltip}
+            data-plan-entry-button="true"
+            className="shrink-0"
+            onClick={props.onClick}
+          />
+        }
+      >
+        <ClipboardListIcon aria-hidden className="size-3.5" />
+        <span className="hidden min-[480px]:inline">{props.label}</span>
+        {props.badgeCount === undefined || props.badgeCount === 0 ? null : (
+          <Badge size="sm" variant="warning">
+            {props.badgeCount}
+          </Badge>
+        )}
+      </TooltipTrigger>
+      <TooltipPopup>{props.tooltip}</TooltipPopup>
+    </Tooltip>
+  );
+}
+
+function DraftPlanEntryButton({ draft }: { readonly draft: PlanDraftEntry }) {
+  const toggle = () => draft.onPlanFirstChange(!draft.planFirst);
+  const onToggleEvent = useEffectEvent(toggle);
+  useEffect(() => onTogglePlanEntry(onToggleEvent), []);
+  return (
+    <PlanEntryToggleButton
+      active={draft.planFirst}
+      label="Plan first"
+      tooltip={
+        draft.planFirst
+          ? "Planning first: your first message starts a plan. Click to turn off."
+          : "Plan this with the agent first"
+      }
+      onClick={toggle}
+    />
+  );
+}
+
+function ThreadPlanEntryButton(props: {
+  readonly environmentId: EnvironmentId;
+  readonly threadId: ThreadId;
+  readonly canOperate: boolean;
+  readonly onOpenPlan: () => void;
+}) {
+  const { environmentId, threadId } = props;
+  const canOperatePlan = useAtomValue(serverEnvironment.startPlan.permissionAtom(environmentId));
+  const canOperate = props.canOperate && canOperatePlan;
+  const watch = useEnvironmentQuery(
+    serverEnvironment.planWatch({ environmentId, input: { threadId } }),
+  );
+  const snapshot: PlanSnapshot | null = watch.data ?? null;
+  const startPlan = useAtomCommand(serverEnvironment.startPlan, { label: "start plan" });
+  const [busy, setBusy] = useState(false);
+
+  const plan = snapshot?.plan ?? null;
+  const start = async () => {
+    if (busy || !canOperate) return;
+    setBusy(true);
+    const result = await startPlan({ environmentId, input: { threadId } });
+    setBusy(false);
+    if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
+      const error = squashAtomCommandFailure(result);
+      toastManager.add({
+        type: "error",
+        title: "Could not start a plan",
+        description: error instanceof Error ? error.message : String(error),
+      });
+    }
+  };
+  const toggle = () => {
+    if (plan === null) void start();
+    else props.onOpenPlan();
+  };
+  const onToggleEvent = useEffectEvent(toggle);
+  useEffect(() => onTogglePlanEntry(onToggleEvent), []);
+
+  // Until the first snapshot arrives there is nothing to offer or open.
+  if (snapshot === null) return null;
+  if (plan === null) {
+    return (
+      <PlanEntryToggleButton
+        active={false}
+        label="Plan first"
+        tooltip="Plan this with the agent first"
+        disabled={!canOperate || busy}
+        onClick={toggle}
+      />
+    );
+  }
+  const attentionCount = snapshot.proposals.length + snapshot.deviations.length;
+  return (
+    <PlanEntryToggleButton
+      active={plan.status !== "completed"}
+      label="Plan"
+      tooltip={planChipLabel(snapshot)}
+      badgeCount={attentionCount}
+      onClick={() => props.onOpenPlan()}
     />
   );
 }
@@ -132,67 +250,7 @@ export function PlanPanelSurface(props: {
       environmentId={props.environmentId}
       threadId={props.threadId}
       canOperate={props.canOperate}
-      variant="surface"
     />
-  );
-}
-
-/** The call to action: a bordered card, so planning is offered where the user is about to type. */
-function PlanEntryCard(props: {
-  readonly state: "idle" | "armed";
-  readonly title: string;
-  readonly description: string;
-  readonly children: ReactNode;
-}) {
-  return (
-    <div
-      data-plan-panel="start"
-      data-state={props.state}
-      className={cn(
-        "pointer-events-auto mb-2 flex items-center gap-3 rounded-2xl border px-3 py-2 shadow-sm",
-        props.state === "armed"
-          ? "border-primary/50 bg-primary/10"
-          : "border-primary/25 bg-primary/5",
-      )}
-    >
-      <ClipboardListIcon aria-hidden className="size-4 shrink-0 text-primary" />
-      <div className="min-w-0 flex-1">
-        <p className="text-sm font-medium">{props.title}</p>
-        <p className="text-xs text-muted-foreground">{props.description}</p>
-      </div>
-      {props.children}
-    </div>
-  );
-}
-
-function DraftPlanEntryCard({ draft }: { readonly draft: PlanDraftEntry }) {
-  return draft.planFirst ? (
-    <PlanEntryCard
-      state="armed"
-      title="Planning first"
-      description="Your first message starts a plan with the agent. It proposes, you decide what goes in, and nothing changes until you approve."
-    >
-      <Button
-        size="xs"
-        variant="ghost-muted"
-        aria-pressed
-        onClick={() => draft.onPlanFirstChange(false)}
-      >
-        <XIcon aria-hidden className="size-3.5" />
-        Turn off
-      </Button>
-    </PlanEntryCard>
-  ) : (
-    <PlanEntryCard
-      state="idle"
-      title="Plan this with the agent first"
-      description="Agree on decisions, steps and checks before it touches any code."
-    >
-      <Button size="xs" aria-pressed={false} onClick={() => draft.onPlanFirstChange(true)}>
-        <ClipboardListIcon aria-hidden className="size-3.5" />
-        Plan first
-      </Button>
-    </PlanEntryCard>
   );
 }
 
@@ -200,8 +258,6 @@ function EnabledPlanPanel(props: {
   readonly environmentId: EnvironmentId;
   readonly threadId: ThreadId;
   readonly canOperate: boolean;
-  readonly variant: "composer" | "surface";
-  readonly onOpenPlan?: (() => void) | undefined;
 }) {
   const { environmentId, threadId } = props;
   const canOperatePlan = useAtomValue(serverEnvironment.startPlan.permissionAtom(environmentId));
@@ -253,58 +309,39 @@ function EnabledPlanPanel(props: {
   const plan = snapshot?.plan ?? null;
 
   if (plan === null) {
-    // Until the first snapshot arrives there is nothing to offer.
-    if (snapshot === null || !canOperate) return null;
+    // Until the first snapshot arrives there is nothing to offer. In the
+    // surface itself, starting is offered here too for anyone who opened the
+    // panel from the add-surface menu before using the composer entry point.
+    if (snapshot === null) return null;
     return (
-      <PlanEntryCard
-        state="idle"
-        title="Plan this with the agent first"
-        description="Agree on decisions, steps and checks. Nothing changes until you approve."
-      >
-        <Button
-          size="xs"
-          disabled={busy}
-          onClick={() =>
-            void run("Could not start a plan", () =>
-              startPlan({ environmentId, input: { threadId } }),
-            )
-          }
-        >
-          <ClipboardListIcon aria-hidden className="size-3.5" />
-          Plan first
-        </Button>
-      </PlanEntryCard>
+      <div className="flex h-full flex-col items-center justify-center gap-3 p-6 text-center">
+        <ClipboardListIcon aria-hidden className="size-6 text-muted-foreground" />
+        <p className="text-sm font-medium">No plan yet</p>
+        <p className="max-w-xs text-sm leading-relaxed text-muted-foreground">
+          Plan this with the agent first: agree on decisions, steps and checks. Nothing changes
+          until you approve.
+        </p>
+        {canOperate ? (
+          <Button
+            size="sm"
+            disabled={busy}
+            onClick={() =>
+              void run("Could not start a plan", () =>
+                startPlan({ environmentId, input: { threadId } }),
+              )
+            }
+          >
+            <ClipboardListIcon aria-hidden className="size-3.5" />
+            Plan first
+          </Button>
+        ) : null}
+      </div>
     );
   }
 
   const attention = planNeedsAttention(snapshot);
   const drafting = plan.status === "drafting";
   const blockers = approvalBlockers(plan.content, snapshot?.proposals.length ?? 0);
-
-  if (props.variant === "composer") {
-    // One line at the composer: the plan reads in the right panel, so the
-    // conversation stays visible while the plan exists.
-    return (
-      <div
-        data-plan-panel="chip"
-        className="pointer-events-auto mb-2 flex items-center gap-2 rounded-xl border border-border/60 bg-card/80 px-3 py-1.5 text-card-foreground shadow-sm backdrop-blur-xl"
-      >
-        <ClipboardListIcon aria-hidden className="size-4 shrink-0 text-muted-foreground" />
-        <span className="min-w-0 flex-1 truncate text-sm">
-          {snapshot === null ? "Plan" : planChipLabel(snapshot)}
-        </span>
-        <Badge size="sm" variant={attention ? "warning" : drafting ? "info" : "secondary"}>
-          {PLAN_STATUS_LABEL[plan.status]}
-        </Badge>
-        {props.onOpenPlan === undefined ? null : (
-          <Button size="xs" variant="ghost-muted" onClick={props.onOpenPlan}>
-            <PanelRightIcon aria-hidden className="size-3.5" />
-            Open plan
-          </Button>
-        )}
-      </div>
-    );
-  }
 
   return (
     <>
