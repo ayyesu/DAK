@@ -2,6 +2,7 @@
 import * as NodeCrypto from "node:crypto";
 
 import {
+  estimatePlanStableBlockTokens,
   PLAN_STABLE_BLOCK_TOKEN_BUDGET,
   PLAN_STEP_BLOCK_TOKEN_BUDGET,
   type PlanContent,
@@ -9,6 +10,13 @@ import {
   type PlanProposalChange,
   type PlanStep,
   type PlanStepState,
+} from "@dak/contracts";
+
+// The stable block's rendering and budget are contracts: the panel budgets
+// against the same text this server sends, so the two can never drift.
+export {
+  planContextBudgetProblem as budgetProblem,
+  renderPlanStableBlock as renderStableBlock,
 } from "@dak/contracts";
 
 /**
@@ -45,10 +53,6 @@ export function normalizePlanText(text: string): string {
     .replaceAll(/\s+/g, " ")
     .trim()
     .replace(/[.!?;:,]+$/, "");
-}
-
-function estimateTokens(text: string): number {
-  return Math.ceil(text.length / 4);
 }
 
 /** Ids count up per prefix and are never reused while the item they named exists. */
@@ -399,50 +403,6 @@ export function allStepsFinished(
 const clip = (text: string, limit: number) =>
   text.length <= limit ? text : `${text.slice(0, limit - 1).trimEnd()}…`;
 
-/**
- * The always-present part of an approved plan. It carries nothing that changes
- * while steps run, so its text is identical on every turn of a version and a
- * provider's prompt cache keeps hitting it.
- */
-export function renderStableBlock(input: {
-  readonly version: number;
-  readonly hash: string;
-  readonly content: PlanContent;
-}): string {
-  const { content } = input;
-  const lines: Array<string> = [
-    `<thread-plan version="${input.version}" hash="${input.hash}">`,
-    "This thread follows an approved plan. Follow it exactly. If a step cannot be done as written, or a decision turns out to be wrong, call dak_plan_request_deviation and stop work on that step. Do not work around the plan or bring back a rejected approach.",
-  ];
-  if (content.goal !== null) lines.push(`Goal: ${content.goal}`);
-  if (content.nonGoals.length > 0) {
-    lines.push("Non-goals:", ...content.nonGoals.map((text) => `- ${text}`));
-  }
-  if (content.constraints.length > 0) {
-    lines.push("Constraints:", ...content.constraints.map((text) => `- ${text}`));
-  }
-  const hard = content.decisions.filter((decision) => decision.strength === "hard");
-  if (hard.length > 0) {
-    lines.push(
-      "Decisions to follow exactly:",
-      ...hard.map((decision) => `- ${decision.id}: ${decision.text} (why: ${decision.rationale})`),
-    );
-  }
-  if (content.rejected.length > 0) {
-    lines.push(
-      "Rejected, do not use:",
-      ...content.rejected.map((entry) => `- ${entry.id}: ${entry.text} (${entry.reason})`),
-    );
-  }
-  lines.push(
-    "Steps, in order:",
-    ...content.steps.map((step) => `- ${step.id}: ${step.title}`),
-    "Call dak_plan_get for any step's full detail.",
-    "</thread-plan>",
-  );
-  return lines.join("\n");
-}
-
 /** The part that changes as steps finish: where the agent is, and what this step requires. */
 export function renderStepBlock(input: {
   readonly content: PlanContent;
@@ -483,18 +443,6 @@ export function renderStepBlock(input: {
     : `${clip(text, cap - 80)}\n(Cut for length: call dak_plan_get for the full step.)\n</current-step>`;
 }
 
-/** Tokens the stable block takes; approval refuses a plan over the budget. */
-function stableBlockTokens(content: PlanContent): number {
-  return estimateTokens(renderStableBlock({ version: 1, hash: "000000000000", content }));
-}
-
-export function budgetProblem(content: PlanContent): string | null {
-  const tokens = stableBlockTokens(content);
-  return tokens <= PLAN_STABLE_BLOCK_TOKEN_BUDGET
-    ? null
-    : `The plan takes about ${tokens} tokens of the agent's context on every turn, over the ${PLAN_STABLE_BLOCK_TOKEN_BUDGET} allowed. Split it into phases, or shorten the decisions.`;
-}
-
 /** What the agent is told while a plan is still being built. */
 export function renderPlanningContext(input: {
   readonly rev: number;
@@ -508,6 +456,7 @@ export function renderPlanningContext(input: {
     "This thread is building a plan with the user. Nothing is saved until the user accepts it.",
     "When the conversation reaches a conclusion, call dak_plan_propose once for it: a goal, constraint, decision, rejected alternative, step, or open question. Propose conclusions the user agreed to or clearly leaned toward, never ideas still being explored.",
     "Before proposing a decision, check it against the goal, the constraints, the project's conventions and sound engineering principles such as single responsibility, idempotency, least privilege, reversibility and testability. Name the principles it serves and the alternatives it beat. When the user rules an approach out, propose it as rejected with the reason.",
+    `Context budget: when approved, the goal, non-goals, constraints, hard decisions (text and why), rejected alternatives and step titles are sent on every turn, capped at ${PLAN_STABLE_BLOCK_TOKEN_BUDGET} tokens. This draft already uses about ${estimatePlanStableBlockTokens(content)}. Keep hard decisions short and put detail in step descriptions, which do not spend this budget; make a decision soft unless it must be followed exactly.`,
     "Do not change files while planning unless the user asks.",
     "Draft so far:",
     `Goal: ${content.goal === null ? "not set" : line(content.goal)}`,

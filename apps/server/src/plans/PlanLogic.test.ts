@@ -166,7 +166,7 @@ it("finds dangling references and dependency loops", () => {
   expect(structuralProblems(dangling).join(" ")).toContain("D-9");
 });
 
-it("a plan over the context budget is refused with advice to split it", () => {
+it("a plan over the context budget is refused naming its biggest parts", () => {
   let content = approvable();
   for (let index = 0; index < 40; index += 1) {
     content = apply(content, {
@@ -176,7 +176,10 @@ it("a plan over the context budget is refused with advice to split it", () => {
       ),
     });
   }
-  expect(budgetProblem(content)).toContain("Split it into phases");
+  const problem = budgetProblem(content);
+  expect(problem).toContain("over the 1500 allowed");
+  expect(problem).toContain("Biggest parts: hard decisions");
+  expect(problem).not.toContain("Split it into phases");
   expect(budgetProblem(approvable())).toBeNull();
 });
 
@@ -262,6 +265,9 @@ it("the planning context carries the draft and what the user already dismissed",
   expect(text).toContain("D-1 [hard]: Use optimistic concurrency");
   expect(text).toContain("Use a message queue");
   expect(text).toContain("dak_plan_propose");
+  expect(text).toContain("Context budget:");
+  expect(text).toContain("capped at 1500 tokens");
+  expect(text).toContain("uses about");
 });
 
 it("hashes the same plan identically and a changed plan differently", () => {
