@@ -5,15 +5,14 @@ import {
   allStepsFinished,
   applyPlanChange,
   approvalProblems,
-  budgetProblem,
   currentStep,
   emptyPlanContent,
   nextPlanId,
   normalizePlanText,
   pendingStepState,
   reconcileStepStates,
+  renderPlanIndex,
   renderPlanningContext,
-  renderStableBlock,
   renderStepBlock,
   structuralProblems,
   versionHash,
@@ -166,7 +165,7 @@ it("finds dangling references and dependency loops", () => {
   expect(structuralProblems(dangling).join(" ")).toContain("D-9");
 });
 
-it("a plan over the context budget is refused naming its biggest parts", () => {
+it("the plan index names decisions and steps without sending their detail", () => {
   let content = approvable();
   for (let index = 0; index < 40; index += 1) {
     content = apply(content, {
@@ -176,11 +175,13 @@ it("a plan over the context budget is refused naming its biggest parts", () => {
       ),
     });
   }
-  const problem = budgetProblem(content);
-  expect(problem).toContain("over the 1500 allowed");
-  expect(problem).toContain("Biggest parts: hard decisions");
-  expect(problem).not.toContain("Split it into phases");
-  expect(budgetProblem(approvable())).toBeNull();
+  const index = renderPlanIndex({ version: 1, hash: versionHash(content), content });
+  expect(index).toContain("D-1 (hard)");
+  expect(index).toContain("D-41 (hard)");
+  expect(index).toContain("- S-1: Add revision column");
+  expect(index).not.toContain("keep every boundary explicit");
+  expect(index).not.toContain("It keeps writes idempotent");
+  expect(index).toContain("dak_plan_get");
 });
 
 it("picks the running step first, then the first step whose dependencies finished", () => {
@@ -223,10 +224,10 @@ it("a new version keeps progress for unchanged steps and restarts changed ones",
   expect(reconciled[1]).toMatchObject({ stepId: "S-2", status: "pending" });
 });
 
-it("the stable block does not change while steps progress, so provider caches keep hitting it", () => {
+it("the plan index does not change while steps progress, so provider caches keep hitting it", () => {
   const content = approvable();
   const hash = versionHash(content);
-  const stable = renderStableBlock({ version: 1, hash, content });
+  const index = renderPlanIndex({ version: 1, hash, content });
   const fresh = renderStepBlock({
     content,
     states: [pendingStepState("S-1"), pendingStepState("S-2")],
@@ -237,22 +238,26 @@ it("the stable block does not change while steps progress, so provider caches ke
   });
   expect(fresh).toContain('<current-step id="S-1"');
   expect(later).toContain('<current-step id="S-2"');
-  expect(renderStableBlock({ version: 1, hash, content })).toBe(stable);
-  expect(stable).not.toContain("progress");
-  expect(stable).toContain("dak_plan_request_deviation");
+  expect(renderPlanIndex({ version: 1, hash, content })).toBe(index);
+  expect(index).not.toContain("progress");
+  expect(index).toContain("dak_plan_request_deviation");
+  // The step block carries the current step's own hard decisions in full.
+  expect(fresh).toContain("D-1: Use optimistic concurrency (why: It keeps writes idempotent.)");
+  expect(later).not.toContain("D-1: Use optimistic concurrency");
 });
 
-it("the approved plan lists hard decisions and rejections, and keeps soft ones for their steps", () => {
+it("the plan index lists decisions by id and strength, and keeps rejected text for retrieval", () => {
   let content = approvable();
   content = apply(content, {
     type: "addDecision",
     decision: decisionDraft("Prefer small functions", { strength: "soft" }),
   });
   content = apply(content, { type: "addRejected", text: "Use a global lock", reason: "Too slow." });
-  const stable = renderStableBlock({ version: 2, hash: versionHash(content), content });
-  expect(stable).toContain("D-1: Use optimistic concurrency");
-  expect(stable).not.toContain("Prefer small functions");
-  expect(stable).toContain("R-1: Use a global lock (Too slow.)");
+  const index = renderPlanIndex({ version: 2, hash: versionHash(content), content });
+  expect(index).toContain("Decisions: D-1 (hard), D-2 (soft)");
+  expect(index).not.toContain("Use optimistic concurrency");
+  expect(index).not.toContain("Prefer small functions");
+  expect(index).not.toContain("Use a global lock");
 });
 
 it("the planning context carries the draft and what the user already dismissed", () => {
@@ -265,9 +270,8 @@ it("the planning context carries the draft and what the user already dismissed",
   expect(text).toContain("D-1 [hard]: Use optimistic concurrency");
   expect(text).toContain("Use a message queue");
   expect(text).toContain("dak_plan_propose");
-  expect(text).toContain("Context budget:");
-  expect(text).toContain("capped at 1500 tokens");
-  expect(text).toContain("uses about");
+  expect(text).toContain("not sent in full");
+  expect(text).toContain("dak_plan_get");
 });
 
 it("hashes the same plan identically and a changed plan differently", () => {

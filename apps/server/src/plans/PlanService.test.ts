@@ -191,19 +191,54 @@ it.effect("refuses approval until the plan is complete, then freezes version 1",
   }).pipe(Effect.provide(layer)),
 );
 
-it.effect("approval refuses a plan too large for the agent's context", () =>
+it.effect("a large plan approves, and the agent retrieves only the slice it asks for", () =>
   Effect.gen(function* () {
     const plans = yield* buildDraft;
-    for (let index = 0; index < 40; index += 1) {
+    for (let index = 0; index < 3; index += 1) {
       const { proposal } = yield* plans.propose(threadId, {
         type: "addDecision",
         decision: decision(`Decision ${index}: ${"keep every boundary explicit ".repeat(8)}`),
       });
       yield* plans.resolveProposal({ threadId, proposalId: proposal.id, resolution: "accept" });
     }
+    const rejected = yield* plans.propose(threadId, {
+      type: "addRejected",
+      text: "Use a global lock",
+      reason: "Too slow.",
+    });
+    yield* plans.resolveProposal({
+      threadId,
+      proposalId: rejected.proposal.id,
+      resolution: "accept",
+    });
     const draft = planOf(yield* plans.get(threadId));
-    const refused = yield* Effect.flip(plans.approve({ threadId, expectedRev: draft.rev }));
-    expect(refused.reason).toBe("budget");
+    // No size gate: the plan is retrieved on demand, so length alone never refuses approval.
+    const frozen = planOf(yield* plans.approve({ threadId, expectedRev: draft.rev }));
+    expect(frozen).toMatchObject({ status: "approved", version: 1 });
+
+    const overview = yield* plans.getForAgent(threadId, {});
+    expect(overview).toMatchObject({
+      status: "approved",
+      version: 1,
+      goal: "Add optimistic edits",
+    });
+    expect(overview.decisions).toEqual([]);
+    expect(overview.steps).toEqual([]);
+    expect(overview.rejected).toEqual([]);
+
+    const slice = yield* plans.getForAgent(threadId, {
+      decisionIds: ["D-1"],
+      stepIds: ["S-1"],
+      includeRejected: true,
+    });
+    expect(slice.decisions.map((entry) => entry.id)).toEqual(["D-1"]);
+    expect(slice.steps.map((entry) => entry.id)).toEqual(["S-1"]);
+    expect(slice.stepStates.map((entry) => entry.stepId)).toEqual(["S-1"]);
+    expect(slice.rejected.map((entry) => entry.text)).toEqual(["Use a global lock"]);
+
+    const unknown = yield* Effect.flip(plans.getForAgent(threadId, { decisionIds: ["D-99"] }));
+    expect(unknown.reason).toBe("invalid");
+    expect(unknown.message).toContain("D-99");
   }).pipe(Effect.provide(layer)),
 );
 

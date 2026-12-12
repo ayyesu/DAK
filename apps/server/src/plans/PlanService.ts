@@ -4,6 +4,8 @@ import {
   PlanDeviation,
   PlanError,
   type PlanErrorReason,
+  type PlanGetInput,
+  type PlanGetResult,
   PlanProposal,
   PlanProposalChange,
   type PlanProposeResult,
@@ -34,14 +36,13 @@ import {
   allStepsFinished,
   applyPlanChange,
   approvalProblems,
-  budgetProblem,
   emptyPlanContent,
   normalizePlanText,
   pendingStepState,
   proposalSubject,
   reconcileStepStates,
+  renderPlanIndex,
   renderPlanningContext,
-  renderStableBlock,
   renderStepBlock,
   stepStateOf,
   structuralProblems,
@@ -124,6 +125,11 @@ export class PlanService extends Context.Service<
   PlanService,
   {
     readonly get: (threadId: ThreadId) => Effect.Effect<PlanSnapshot, PlanError>;
+    /** The slice of the plan the agent selected by id; never the whole plan unless it asks for every id. */
+    readonly getForAgent: (
+      threadId: ThreadId,
+      input: PlanGetInput,
+    ) => Effect.Effect<PlanGetResult, PlanError>;
     /** Snapshot on subscribe, then a fresh one whenever this thread's plan changes. */
     readonly watch: (threadId: ThreadId) => Stream.Stream<PlanSnapshot, PlanError>;
     /** Starts the thread's plan. `projectId` is for a thread its first message has not created yet. */
@@ -344,9 +350,6 @@ export const layer = Layer.effect(
         if (problems.length > 0) {
           return yield* failWith("invalid", problems.join(" "), plan.threadId);
         }
-        const overBudget = budgetProblem(content);
-        if (overBudget !== null) return yield* failWith("budget", overBudget, plan.threadId);
-
         const previousRows = yield* sql<{ readonly content_json: string }>`
           SELECT content_json FROM thread_plan_versions
           WHERE thread_id = ${plan.threadId} AND version = ${plan.version}
@@ -381,6 +384,62 @@ export const layer = Layer.effect(
 
     const get: PlanService["Service"]["get"] = (threadId) =>
       readSnapshot(threadId).pipe(Effect.mapError(toPlanError(threadId)));
+
+    const getForAgent: PlanService["Service"]["getForAgent"] = (threadId, input) =>
+      Effect.gen(function* () {
+        const plan = yield* readPlan(threadId);
+        if (plan === null) {
+          return {
+            status: null,
+            version: 0,
+            goal: null,
+            constraints: [],
+            nonGoals: [],
+            decisions: [],
+            rejected: [],
+            steps: [],
+            stepStates: [],
+            proposals: [],
+            deviations: [],
+          };
+        }
+        const { content } = plan;
+        const unknownDecision = (input.decisionIds ?? []).find(
+          (id) => !content.decisions.some((decision) => decision.id === id),
+        );
+        if (unknownDecision !== undefined) {
+          return yield* failWith(
+            "invalid",
+            `${unknownDecision} is not a decision of this plan.`,
+            threadId,
+          );
+        }
+        const unknownStep = (input.stepIds ?? []).find(
+          (id) => !content.steps.some((step) => step.id === id),
+        );
+        if (unknownStep !== undefined) {
+          return yield* failWith("invalid", `${unknownStep} is not a step of this plan.`, threadId);
+        }
+        const proposals = yield* readProposals(threadId, "pending");
+        const deviations = yield* readPendingDeviations(threadId);
+        return {
+          status: plan.status,
+          version: plan.version,
+          goal: content.goal,
+          constraints: content.constraints,
+          nonGoals: content.nonGoals,
+          decisions: content.decisions.filter((decision) =>
+            (input.decisionIds ?? []).includes(decision.id),
+          ),
+          rejected: input.includeRejected === true ? content.rejected : [],
+          steps: content.steps.filter((step) => (input.stepIds ?? []).includes(step.id)),
+          stepStates: plan.stepStates.filter((state) =>
+            (input.stepIds ?? []).includes(state.stepId),
+          ),
+          proposals,
+          deviations,
+        };
+      }).pipe(Effect.mapError(toPlanError(threadId)));
 
     const watch: PlanService["Service"]["watch"] = (threadId) =>
       Stream.unwrap(
@@ -838,7 +897,7 @@ export const layer = Layer.effect(
             dismissed: dismissed.map((entry) => proposalSubject(entry.change)),
           });
         }
-        const stable = renderStableBlock({
+        const stable = renderPlanIndex({
           version: plan.version,
           hash: plan.versionHash ?? "",
           content: plan.content,
@@ -858,6 +917,7 @@ export const layer = Layer.effect(
 
     return {
       get,
+      getForAgent,
       watch,
       start,
       resolveProposal,

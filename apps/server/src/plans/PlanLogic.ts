@@ -2,21 +2,12 @@
 import * as NodeCrypto from "node:crypto";
 
 import {
-  estimatePlanStableBlockTokens,
-  PLAN_STABLE_BLOCK_TOKEN_BUDGET,
   PLAN_STEP_BLOCK_TOKEN_BUDGET,
   type PlanContent,
   type PlanErrorReason,
   type PlanProposalChange,
   type PlanStep,
   type PlanStepState,
-} from "@dak/contracts";
-
-// The stable block's rendering and budget are contracts: the panel budgets
-// against the same text this server sends, so the two can never drift.
-export {
-  planContextBudgetProblem as budgetProblem,
-  renderPlanStableBlock as renderStableBlock,
 } from "@dak/contracts";
 
 /**
@@ -403,6 +394,38 @@ export function allStepsFinished(
 const clip = (text: string, limit: number) =>
   text.length <= limit ? text : `${text.slice(0, limit - 1).trimEnd()}…`;
 
+/**
+ * The index of an approved plan: its name, decision ids, and step titles, and
+ * nothing else. The full text is retrieved with `dak_plan_get` when the agent
+ * needs it, so a long plan costs the same index on every turn however much
+ * detail it carries. It changes only when the plan version does, so provider
+ * prompt caches keep hitting it between versions.
+ */
+export function renderPlanIndex(input: {
+  readonly version: number;
+  readonly hash: string;
+  readonly content: PlanContent;
+}): string {
+  const { content } = input;
+  const lines: Array<string> = [
+    `<thread-plan version="${input.version}" hash="${input.hash}">`,
+    "This thread follows an approved plan, retrieved on demand rather than sent in full. The current step and its decisions are below. Before acting on any other decision or step, call dak_plan_get with its id. If a step cannot be done as written, or a decision turns out to be wrong, call dak_plan_request_deviation and stop work on that step. Do not work around the plan or bring back a rejected approach.",
+  ];
+  if (content.goal !== null) lines.push(`Goal: ${clip(content.goal, 400)}`);
+  if (content.decisions.length > 0) {
+    lines.push(
+      `Decisions: ${content.decisions.map((decision) => `${decision.id} (${decision.strength})`).join(", ")}`,
+    );
+  }
+  lines.push(
+    "Steps, in order:",
+    ...content.steps.map((step) => `- ${step.id}: ${clip(step.title, 90)}`),
+    "Call dak_plan_get with a decision or step id for its full detail, and includeRejected for the rejected list.",
+    "</thread-plan>",
+  );
+  return lines.join("\n");
+}
+
 /** The part that changes as steps finish: where the agent is, and what this step requires. */
 export function renderStepBlock(input: {
   readonly content: PlanContent;
@@ -418,6 +441,9 @@ export function renderStepBlock(input: {
       ? `<plan-progress>${finished} of ${content.steps.length} steps finished. Report the result to the user.</plan-progress>`
       : `<plan-progress>${finished} of ${content.steps.length} steps finished. No step can start yet; check dependencies with dak_plan_get.</plan-progress>`;
   }
+  const hard = content.decisions.filter(
+    (decision) => decision.strength === "hard" && step.decisionRefs.includes(decision.id),
+  );
   const soft = content.decisions.filter(
     (decision) => decision.strength === "soft" && step.decisionRefs.includes(decision.id),
   );
@@ -428,6 +454,14 @@ export function renderStepBlock(input: {
     step.scope.length > 0
       ? `Change only files matching: ${step.scope.join(", ")}`
       : "No file scope is set for this step.",
+    ...(hard.length > 0
+      ? [
+          "Decisions to follow exactly:",
+          ...hard.map(
+            (decision) => `- ${decision.id}: ${decision.text} (why: ${decision.rationale})`,
+          ),
+        ]
+      : []),
     "Checks:",
     ...step.checks.map((check, index) => `${index + 1}. [${check.type}] ${check.spec}`),
     ...(soft.length > 0
@@ -456,7 +490,7 @@ export function renderPlanningContext(input: {
     "This thread is building a plan with the user. Nothing is saved until the user accepts it.",
     "When the conversation reaches a conclusion, call dak_plan_propose once for it: a goal, constraint, decision, rejected alternative, step, or open question. Propose conclusions the user agreed to or clearly leaned toward, never ideas still being explored.",
     "Before proposing a decision, check it against the goal, the constraints, the project's conventions and sound engineering principles such as single responsibility, idempotency, least privilege, reversibility and testability. Name the principles it serves and the alternatives it beat. When the user rules an approach out, propose it as rejected with the reason.",
-    `Context budget: when approved, the goal, non-goals, constraints, hard decisions (text and why), rejected alternatives and step titles are sent on every turn, capped at ${PLAN_STABLE_BLOCK_TOKEN_BUDGET} tokens. This draft already uses about ${estimatePlanStableBlockTokens(content)}. Keep hard decisions short and put detail in step descriptions, which do not spend this budget; make a decision soft unless it must be followed exactly.`,
+    "When approved, the plan is not sent in full: each turn carries an index (goal, decision ids, step titles), the current step with its decisions, and dak_plan_get for anything else the agent selects. Retrieved text still enters the agent's context, so keep decisions concise anyway and put step detail in the steps.",
     "Do not change files while planning unless the user asks.",
     "Draft so far:",
     `Goal: ${content.goal === null ? "not set" : line(content.goal)}`,

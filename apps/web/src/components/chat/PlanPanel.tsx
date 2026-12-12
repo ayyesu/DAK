@@ -3,18 +3,16 @@ import {
   squashAtomCommandFailure,
   type AtomCommandResult,
 } from "@dak/client-runtime/state/runtime";
-import {
-  estimatePlanStableBlockTokens,
-  PLAN_STABLE_BLOCK_TOKEN_BUDGET,
-  type EnvironmentId,
-  type Plan,
-  type PlanContent,
-  type PlanDeviation,
-  type PlanProposal,
-  type PlanSnapshot,
-  type PlanStep,
-  type ProjectId,
-  type ThreadId,
+import type {
+  EnvironmentId,
+  Plan,
+  PlanContent,
+  PlanDeviation,
+  PlanProposal,
+  PlanSnapshot,
+  PlanStep,
+  ProjectId,
+  ThreadId,
 } from "@dak/contracts";
 import { useAtomValue } from "@effect/atom-react";
 import {
@@ -114,7 +112,7 @@ export function PlanPanel(props: {
 
 /**
  * The thread's plan as a right-panel surface: what was agreed, what the agent
- * is proposing, the context budget, and how far execution has got.
+ * is proposing, and how far execution has got.
  */
 export function PlanPanelSurface(props: {
   readonly environmentId: EnvironmentId;
@@ -282,8 +280,6 @@ function EnabledPlanPanel(props: {
   const attention = planNeedsAttention(snapshot);
   const drafting = plan.status === "drafting";
   const blockers = approvalBlockers(plan.content, snapshot?.proposals.length ?? 0);
-  const stableTokens = estimatePlanStableBlockTokens(plan.content);
-  const overBudget = stableTokens > PLAN_STABLE_BLOCK_TOKEN_BUDGET;
 
   if (props.variant === "composer") {
     // One line at the composer: the plan reads in the right panel, so the
@@ -297,11 +293,6 @@ function EnabledPlanPanel(props: {
         <span className="min-w-0 flex-1 truncate text-sm">
           {snapshot === null ? "Plan" : planChipLabel(snapshot)}
         </span>
-        {overBudget ? (
-          <Badge size="sm" variant="warning">
-            Over context budget
-          </Badge>
-        ) : null}
         <Badge size="sm" variant={attention ? "warning" : drafting ? "info" : "secondary"}>
           {PLAN_STATUS_LABEL[plan.status]}
         </Badge>
@@ -332,7 +323,6 @@ function EnabledPlanPanel(props: {
             {PLAN_STATUS_LABEL[plan.status]}
           </Badge>
         </div>
-        <PlanBudgetMeter content={plan.content} />
         <div className="min-h-0 flex-1 overflow-y-auto px-4 py-4">
           <div className="flex flex-col gap-4">
             {(snapshot?.deviations ?? []).map((deviation) => (
@@ -508,47 +498,6 @@ function EnabledPlanPanel(props: {
         </AlertDialogPopup>
       </AlertDialog>
     </>
-  );
-}
-
-/** What the approved plan will spend on every turn, against the same cap approval enforces. */
-function PlanBudgetMeter({ content }: { readonly content: PlanContent }) {
-  const tokens = estimatePlanStableBlockTokens(content);
-  const over = tokens > PLAN_STABLE_BLOCK_TOKEN_BUDGET;
-  const percent = Math.min(100, Math.round((tokens / PLAN_STABLE_BLOCK_TOKEN_BUDGET) * 100));
-  return (
-    <div className="border-b border-border/60 px-4 py-3">
-      <div className="flex items-baseline justify-between gap-3">
-        <span className="text-xs font-medium">Context budget</span>
-        <span
-          className={cn(
-            "text-xs tabular-nums",
-            over ? "font-medium text-warning-foreground" : "text-muted-foreground",
-          )}
-        >
-          {tokens.toLocaleString()} / {PLAN_STABLE_BLOCK_TOKEN_BUDGET.toLocaleString()} tokens every
-          turn
-        </span>
-      </div>
-      <div
-        role="progressbar"
-        aria-label="Plan context budget"
-        aria-valuemin={0}
-        aria-valuemax={PLAN_STABLE_BLOCK_TOKEN_BUDGET}
-        aria-valuenow={tokens}
-        className="mt-2 h-1.5 overflow-hidden rounded-full bg-muted"
-      >
-        <div
-          className={cn("h-full rounded-full", over ? "bg-warning" : "bg-primary")}
-          style={{ width: `${percent}%` }}
-        />
-      </div>
-      <p className="mt-2 text-xs leading-relaxed text-muted-foreground">
-        {over
-          ? "Over budget: approval stays blocked until the always-sent part fits. Shorten hard decisions, constraints, or the goal — step detail does not count."
-          : "The goal, constraints, hard decisions, rejected list and step titles ride on every turn. Step descriptions and checks do not count against this."}
-      </p>
-    </div>
   );
 }
 

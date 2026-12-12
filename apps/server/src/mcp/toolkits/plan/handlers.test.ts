@@ -49,7 +49,25 @@ const harness = (thread: boolean) => {
       getThreadShell: () => Effect.succeed(liveThreadShell(callerThreadId)),
     }),
     Layer.mock(PlanService.PlanService)({
-      get: (id) => Effect.sync(() => (seen.push(`get:${id}`), emptySnapshot)),
+      getForAgent: (id, input) =>
+        Effect.sync(
+          () => (
+            seen.push(`getForAgent:${id}:${input.decisionIds?.join(",") ?? ""}`),
+            {
+              status: null,
+              version: 0,
+              goal: null,
+              constraints: [],
+              nonGoals: [],
+              decisions: [],
+              rejected: [],
+              steps: [],
+              stepStates: [],
+              proposals: [],
+              deviations: [],
+            }
+          ),
+        ),
       propose: (id, change: PlanProposalChange) =>
         change.type === "setGoal" && change.goal === "repeat"
           ? Effect.fail(
@@ -99,12 +117,12 @@ it.effect("every plan tool acts on the calling thread's own plan", () =>
   Effect.gen(function* () {
     const { seen, layerDependencies } = harness(true);
     const call = yield* open(layerDependencies);
-    yield* call("dak_plan_get", {} as never);
+    yield* call("dak_plan_get", { decisionIds: ["D-1"] });
     yield* call("dak_plan_propose", { change: { type: "setGoal", goal: "Ship it" } });
     yield* call("dak_plan_step_start", { stepId: "S-1" });
     yield* call("dak_plan_step_done", { stepId: "S-1", evidence: "tests pass" });
     expect(seen).toEqual([
-      `get:${callerThreadId}`,
+      `getForAgent:${callerThreadId}:D-1`,
       `propose:${callerThreadId}:setGoal`,
       `start:${callerThreadId}:S-1`,
       `done:${callerThreadId}:S-1`,

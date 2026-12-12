@@ -221,27 +221,6 @@ describe("approvalBlockers", () => {
       "Review 2 proposals first.",
     ]);
   });
-
-  it("blocks approval while the always-sent part is over the context budget", () => {
-    const decision = {
-      id: "D-1",
-      text: "keep every boundary explicit ".repeat(300),
-      rationale: "Conflicts are rare.",
-      principles: ["reversibility"],
-      alternativesConsidered: [],
-      sourceMessageId: null,
-    } as const;
-    const over = approvalBlockers(
-      content({ decisions: [{ ...decision, strength: "hard" as const }] }),
-      0,
-    ).join(" ");
-    expect(over).toContain("Over the context budget by");
-    expect(over).toContain("of 1500 on every turn");
-    // Soft decisions ride only on the steps that use them, so they are free here.
-    expect(
-      approvalBlockers(content({ decisions: [{ ...decision, strength: "soft" as const }] }), 0),
-    ).toEqual([]);
-  });
 });
 
 describe("draft edits", () => {

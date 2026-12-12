@@ -1,11 +1,9 @@
-import {
-  estimatePlanStableBlockTokens,
-  PLAN_STABLE_BLOCK_TOKEN_BUDGET,
-  type Plan,
-  type PlanContent,
-  type PlanProposalChange,
-  type PlanSnapshot,
-  type PlanStepStatus,
+import type {
+  Plan,
+  PlanContent,
+  PlanProposalChange,
+  PlanSnapshot,
+  PlanStepStatus,
 } from "@dak/contracts";
 
 /**
@@ -124,12 +122,6 @@ export function approvalBlockers(
   }
   for (const step of content.steps) {
     if (step.checks.length === 0) blockers.push(`${step.id} needs an acceptance check.`);
-  }
-  const stableTokens = estimatePlanStableBlockTokens(content);
-  if (stableTokens > PLAN_STABLE_BLOCK_TOKEN_BUDGET) {
-    blockers.push(
-      `Over the context budget by ${stableTokens - PLAN_STABLE_BLOCK_TOKEN_BUDGET} tokens (${stableTokens} of ${PLAN_STABLE_BLOCK_TOKEN_BUDGET} on every turn). Shorten hard decisions, constraints, or the goal; step detail does not count.`,
-    );
   }
   if (pendingProposals > 0) {
     blockers.push(`Review ${plural(pendingProposals, "proposal")} first.`);

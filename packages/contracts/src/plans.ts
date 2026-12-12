@@ -197,6 +197,39 @@ export const PlanSnapshot = Schema.Struct({
 });
 export type PlanSnapshot = typeof PlanSnapshot.Type;
 
+/**
+ * What the agent asks `dak_plan_get` for: only the decisions and steps it
+ * selects, by the ids the plan index in its context lists. The plan is never
+ * sent in full on a turn; retrieved text still enters the agent's context, so
+ * asking narrowly is what keeps a long plan cheap.
+ */
+export const PlanGetInput = Schema.Struct({
+  decisionIds: Schema.optional(Schema.Array(TrimmedNonEmptyString).check(Schema.isMaxLength(50))),
+  stepIds: Schema.optional(Schema.Array(TrimmedNonEmptyString).check(Schema.isMaxLength(50))),
+  includeRejected: Schema.optional(Schema.Boolean),
+});
+export type PlanGetInput = typeof PlanGetInput.Type;
+
+/**
+ * One slice of a plan, as the agent retrieves it. `status` is null when the
+ * thread has no plan. The goal, constraints, and non-goals always ride along;
+ * decisions, steps, and rejected alternatives appear only when asked for.
+ */
+export const PlanGetResult = Schema.Struct({
+  status: Schema.NullOr(PlanStatus),
+  version: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
+  goal: Schema.NullOr(PlanText),
+  constraints: Schema.Array(PlanText),
+  nonGoals: Schema.Array(PlanText),
+  decisions: Schema.Array(PlanDecision),
+  rejected: Schema.Array(PlanRejected),
+  steps: Schema.Array(PlanStep),
+  stepStates: Schema.Array(PlanStepState),
+  proposals: Schema.Array(PlanProposal),
+  deviations: Schema.Array(PlanDeviation),
+});
+export type PlanGetResult = typeof PlanGetResult.Type;
+
 export const PlanThreadInput = Schema.Struct({ threadId: ThreadId });
 export type PlanThreadInput = typeof PlanThreadInput.Type;
 
@@ -297,7 +330,6 @@ export const PlanErrorReason = Schema.Literals([
   "conflict",
   "invalid",
   "state",
-  "budget",
   "duplicate",
   "internal",
 ]);
@@ -310,133 +342,5 @@ export class PlanError extends Schema.TaggedError<PlanError>()("PlanError", {
   cause: Schema.optional(Schema.Defect()),
 }) {}
 
-/**
- * Tokens (estimated as characters over four) the always-present part of an
- * approved plan may take in the agent's context. Approval refuses a plan over
- * this instead of truncating it silently; the planning context and the plan
- * panel surface the usage before approval, so the limit is never a surprise.
- */
-export const PLAN_STABLE_BLOCK_TOKEN_BUDGET = 1_500;
-/** The same for the block describing the current step. Longer text is cut. */
+/** Tokens (estimated as characters over four) for the block describing the current step. Longer text is cut with a pointer to dak_plan_get. */
 export const PLAN_STEP_BLOCK_TOKEN_BUDGET = 400;
-
-/**
- * The always-present part of an approved plan. It carries nothing that changes
- * while steps run, so its text is identical on every turn of a version and a
- * provider's prompt cache keeps hitting it. Lives with the contracts because
- * the server sends it and the client budgets against it: one rendering, so the
- * estimate can never drift from what the agent actually receives.
- */
-export function renderPlanStableBlock(input: {
-  readonly version: number;
-  readonly hash: string;
-  readonly content: PlanContent;
-}): string {
-  const { content } = input;
-  const lines: Array<string> = [
-    `<thread-plan version="${input.version}" hash="${input.hash}">`,
-    "This thread follows an approved plan. Follow it exactly. If a step cannot be done as written, or a decision turns out to be wrong, call dak_plan_request_deviation and stop work on that step. Do not work around the plan or bring back a rejected approach.",
-  ];
-  if (content.goal !== null) lines.push(`Goal: ${content.goal}`);
-  if (content.nonGoals.length > 0) {
-    lines.push("Non-goals:", ...content.nonGoals.map((text) => `- ${text}`));
-  }
-  if (content.constraints.length > 0) {
-    lines.push("Constraints:", ...content.constraints.map((text) => `- ${text}`));
-  }
-  const hard = content.decisions.filter((decision) => decision.strength === "hard");
-  if (hard.length > 0) {
-    lines.push(
-      "Decisions to follow exactly:",
-      ...hard.map((decision) => `- ${decision.id}: ${decision.text} (why: ${decision.rationale})`),
-    );
-  }
-  if (content.rejected.length > 0) {
-    lines.push(
-      "Rejected, do not use:",
-      ...content.rejected.map((entry) => `- ${entry.id}: ${entry.text} (${entry.reason})`),
-    );
-  }
-  lines.push(
-    "Steps, in order:",
-    ...content.steps.map((step) => `- ${step.id}: ${step.title}`),
-    "Call dak_plan_get for any step's full detail.",
-    "</thread-plan>",
-  );
-  return lines.join("\n");
-}
-
-const estimateTokens = (text: string): number => Math.ceil(text.length / 4);
-
-/** Tokens the stable block takes; approval refuses a plan over the budget. */
-export function estimatePlanStableBlockTokens(content: PlanContent): number {
-  return estimateTokens(renderPlanStableBlock({ version: 1, hash: "000000000000", content }));
-}
-
-/** The content sections of the stable block, estimated the same way as the whole. */
-function planStableBlockSections(
-  content: PlanContent,
-): ReadonlyArray<{ readonly label: string; readonly tokens: number }> {
-  const sections: Array<{ readonly label: string; readonly lines: ReadonlyArray<string> }> = [
-    {
-      label: "goal",
-      lines: content.goal === null ? [] : [`Goal: ${content.goal}`],
-    },
-    {
-      label: "non-goals",
-      lines:
-        content.nonGoals.length === 0
-          ? []
-          : ["Non-goals:", ...content.nonGoals.map((text) => `- ${text}`)],
-    },
-    {
-      label: "constraints",
-      lines:
-        content.constraints.length === 0
-          ? []
-          : ["Constraints:", ...content.constraints.map((text) => `- ${text}`)],
-    },
-    {
-      label: "hard decisions",
-      lines: content.decisions
-        .filter((decision) => decision.strength === "hard")
-        .flatMap((decision, index) => [
-          ...(index === 0 ? ["Decisions to follow exactly:"] : []),
-          `- ${decision.id}: ${decision.text} (why: ${decision.rationale})`,
-        ]),
-    },
-    {
-      label: "rejected alternatives",
-      lines:
-        content.rejected.length === 0
-          ? []
-          : [
-              "Rejected, do not use:",
-              ...content.rejected.map((entry) => `- ${entry.id}: ${entry.text} (${entry.reason})`),
-            ],
-    },
-    {
-      label: "step titles",
-      lines: ["Steps, in order:", ...content.steps.map((step) => `- ${step.id}: ${step.title}`)],
-    },
-  ];
-  return sections
-    .filter((section) => section.lines.length > 0)
-    .map((section) => ({ label: section.label, tokens: estimateTokens(section.lines.join("\n")) }));
-}
-
-/**
- * Why a plan cannot be approved yet, naming the parts that spend the budget so
- * the fix is obvious. Null while the plan fits.
- */
-export function planContextBudgetProblem(content: PlanContent): string | null {
-  const tokens = estimatePlanStableBlockTokens(content);
-  if (tokens <= PLAN_STABLE_BLOCK_TOKEN_BUDGET) return null;
-  const biggest = planStableBlockSections(content)
-    .slice()
-    .sort((left, right) => right.tokens - left.tokens)
-    .slice(0, 3)
-    .map((section) => `${section.label} (${section.tokens})`)
-    .join(", ");
-  return `The plan takes about ${tokens} tokens of the agent's context on every turn, over the ${PLAN_STABLE_BLOCK_TOKEN_BUDGET} allowed. Biggest parts: ${biggest}. Shorten the biggest parts, or make a hard decision soft — soft decisions only appear on the steps that use them.`;
-}
