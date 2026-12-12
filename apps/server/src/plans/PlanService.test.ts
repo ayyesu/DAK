@@ -351,6 +351,51 @@ it.effect("runs command and file checks and enforces step scope at step done", (
   ),
 );
 
+it.effect("steps in later phases cannot start until their phase is approved", () =>
+  Effect.gen(function* () {
+    const plans = yield* PlanService.PlanService;
+    yield* plans.start(threadId);
+    const accept = (change: Parameters<typeof plans.propose>[1]) =>
+      Effect.gen(function* () {
+        const { proposal } = yield* plans.propose(threadId, change);
+        yield* plans.resolveProposal({ threadId, proposalId: proposal.id, resolution: "accept" });
+      });
+    yield* accept({ type: "setGoal", goal: "Ship in two phases" });
+    yield* accept({
+      type: "addStep",
+      step: step("Phase one step", { checks: [{ type: "manual", spec: "Confirm phase one" }] }),
+    });
+    yield* accept({
+      type: "addStep",
+      step: step("Phase two step", {
+        phase: 2,
+        dependsOn: ["S-1"],
+        checks: [{ type: "manual", spec: "Confirm phase two" }],
+      }),
+    });
+    const draft = planOf(yield* plans.get(threadId));
+    const first = planOf(
+      yield* plans.approve({ threadId, expectedRev: draft.rev, throughPhase: 1 }),
+    );
+    expect(first.approvedPhase).toBe(1);
+
+    yield* plans.startStep(threadId, { stepId: "S-1" });
+    yield* plans.finishStep(threadId, { stepId: "S-1", evidence: "phase one done" });
+    const locked = yield* Effect.flip(plans.startStep(threadId, { stepId: "S-2" }));
+    expect(locked.reason).toBe("state");
+    expect(locked.message).toContain("phase 2");
+
+    const executing = planOf(yield* plans.get(threadId));
+    const second = planOf(
+      yield* plans.approve({ threadId, expectedRev: executing.rev, throughPhase: 2 }),
+    );
+    expect(second.approvedPhase).toBe(2);
+    expect(second.version).toBe(2);
+    const started = planOf(yield* plans.startStep(threadId, { stepId: "S-2" }));
+    expect(started.stepStates.find((entry) => entry.stepId === "S-2")?.status).toBe("running");
+  }).pipe(Effect.provide(layer)),
+);
+
 it.effect("runs steps in order, one at a time, and completes the plan on the last one", () =>
   Effect.gen(function* () {
     const plans = yield* approved;
@@ -431,10 +476,11 @@ it.effect("a deviation waits for the user; approving with a revised plan mints v
     const next = planOf(resolved);
     expect(next.version).toBe(2);
     expect(resolved.deviations).toEqual([]);
-    // Finished work is not redone; the step whose text changed starts over.
+    // Finished work is not redone, and a wording-only revision keeps the
+    // running step running instead of restarting it.
     expect(next.stepStates.map((state) => [state.stepId, state.status])).toEqual([
       ["S-1", "done"],
-      ["S-2", "pending"],
+      ["S-2", "running"],
     ]);
     expect(yield* plans.contextFor(threadId)).not.toContain("plan-deviation-pending");
   }).pipe(Effect.provide(layer)),
@@ -500,29 +546,36 @@ it.effect("revising reopens the draft, and approving again keeps finished steps 
   }).pipe(Effect.provide(layer)),
 );
 
-it.effect("hands the agent the draft while planning, the plan while executing, nothing after", () =>
-  Effect.gen(function* () {
-    const plans = yield* PlanService.PlanService;
-    expect(yield* plans.contextFor(threadId)).toBe("");
+it.effect(
+  "hands the agent the draft while planning, the plan while executing, a reminder after",
+  () =>
+    Effect.gen(function* () {
+      const plans = yield* PlanService.PlanService;
+      expect(yield* plans.contextFor(threadId)).toBe("");
 
-    yield* plans.start(threadId);
-    const { proposal } = yield* plans.propose(threadId, { type: "addNonGoal", text: "No UI work" });
-    yield* plans.resolveProposal({ threadId, proposalId: proposal.id, resolution: "dismiss" });
-    const drafting = yield* plans.contextFor(threadId);
-    expect(drafting).toContain('status="drafting"');
-    expect(drafting).toContain("No UI work");
+      yield* plans.start(threadId);
+      const { proposal } = yield* plans.propose(threadId, {
+        type: "addNonGoal",
+        text: "No UI work",
+      });
+      yield* plans.resolveProposal({ threadId, proposalId: proposal.id, resolution: "dismiss" });
+      const drafting = yield* plans.contextFor(threadId);
+      expect(drafting).toContain('status="drafting"');
+      expect(drafting).toContain("No UI work");
 
-    yield* plans.discard(threadId);
-    yield* buildDraft;
-    const draft = planOf(yield* plans.get(threadId));
-    const frozen = planOf(yield* plans.approve({ threadId, expectedRev: draft.rev }));
-    const executing = yield* plans.contextFor(threadId);
-    expect(executing).toContain(`<thread-plan version="1" hash="${frozen.versionHash}">`);
-    expect(executing).toContain('<current-step id="S-1"');
+      yield* plans.discard(threadId);
+      yield* buildDraft;
+      const draft = planOf(yield* plans.get(threadId));
+      const frozen = planOf(yield* plans.approve({ threadId, expectedRev: draft.rev }));
+      const executing = yield* plans.contextFor(threadId);
+      expect(executing).toContain(`<thread-plan version="1" hash="${frozen.versionHash}">`);
+      expect(executing).toContain('<current-step id="S-1"');
 
-    yield* plans.complete(threadId);
-    expect(yield* plans.contextFor(threadId)).toBe("");
-  }).pipe(Effect.provide(layer)),
+      yield* plans.complete(threadId);
+      const completed = yield* plans.contextFor(threadId);
+      expect(completed).toContain('<thread-plan-complete version="1">');
+      expect(completed).toContain("D-1 (hard)");
+    }).pipe(Effect.provide(layer)),
 );
 
 it.effect("a plan belongs to one thread", () =>

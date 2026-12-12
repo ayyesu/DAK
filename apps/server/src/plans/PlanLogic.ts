@@ -264,6 +264,26 @@ export function applyPlanChange(
         rejected: content.rejected.filter((entry) => entry.id !== change.rejectedId),
       });
     }
+    case "editRejected": {
+      const entry = content.rejected.find((candidate) => candidate.id === change.rejectedId);
+      if (entry === undefined) {
+        return fail("not_found", `${change.rejectedId} is not a rejected alternative.`);
+      }
+      const next = {
+        ...entry,
+        ...(change.text === undefined ? {} : { text: change.text }),
+        ...(change.reason === undefined ? {} : { reason: change.reason }),
+      };
+      if (JSON.stringify(next) === JSON.stringify(entry)) {
+        return fail("invalid", `That edit changes nothing about ${entry.id}.`);
+      }
+      return ok({
+        ...content,
+        rejected: content.rejected.map((candidate) =>
+          candidate.id === entry.id ? next : candidate,
+        ),
+      });
+    }
     case "editStep": {
       const step = content.steps.find((entry) => entry.id === change.stepId);
       if (step === undefined) {
@@ -342,6 +362,7 @@ export function proposalSubject(change: PlanProposalChange): string {
     case "removeDecision":
       return change.decisionId;
     case "removeRejected":
+    case "editRejected":
       return change.rejectedId;
     case "editStep":
     case "removeStep":
@@ -442,22 +463,30 @@ export const pendingStepState = (stepId: string): PlanStepState => ({
 });
 
 /**
- * Step progress for a new version of the plan. A step that is unchanged keeps
- * its progress, so revising the plan never makes finished work run again; a
- * step whose text changed starts over.
+ * Step progress for a new version of the plan. Progress survives wording
+ * changes (title, description, phase); only changes to what execution must
+ * satisfy — checks, scope, decision refs, dependencies — send a step back to
+ * pending, so revising the plan never makes finished work run again over a typo.
  */
 export function reconcileStepStates(
   previous: PlanContent,
   next: PlanContent,
   states: ReadonlyArray<PlanStepState>,
 ): ReadonlyArray<PlanStepState> {
+  const executionShape = (step: PlanContent["steps"][number]) =>
+    JSON.stringify({
+      checks: step.checks,
+      scope: step.scope,
+      decisionRefs: step.decisionRefs,
+      dependsOn: step.dependsOn,
+    });
   const previousSteps = new Map(
-    previous.steps.map((step) => [step.id, JSON.stringify(step)] as const),
+    previous.steps.map((step) => [step.id, executionShape(step)] as const),
   );
   const previousStates = new Map(states.map((state) => [state.stepId, state] as const));
   return next.steps.map((step) => {
     const carried = previousStates.get(step.id);
-    return carried !== undefined && previousSteps.get(step.id) === JSON.stringify(step)
+    return carried !== undefined && previousSteps.get(step.id) === executionShape(step)
       ? carried
       : pendingStepState(step.id);
   });
@@ -539,6 +568,19 @@ export function scopeViolations(
   return changedFiles.filter((file) => !scope.some((pattern) => globMatches(pattern, file)));
 }
 
+/** The highest phase any step belongs to (1 when the plan has no phases). */
+export function planMaxPhase(content: PlanContent): number {
+  return content.steps.reduce((max, step) => Math.max(max, step.phase ?? 1), 1);
+}
+
+/** Phases unlocked for execution; plans approved before phases read as fully approved. */
+export function approvedPhaseOf(plan: {
+  readonly approvedPhase?: number;
+  readonly content: PlanContent;
+}): number {
+  return plan.approvedPhase ?? planMaxPhase(plan.content);
+}
+
 /**
  * The index of an approved plan: its name, decision ids, and step titles, and
  * nothing else. The full text is retrieved with `dak_plan_get` when the agent
@@ -563,10 +605,31 @@ export function renderPlanIndex(input: {
   if (content.nonGoals.length > 0) {
     lines.push("Not doing:", ...content.nonGoals.map((text) => `- ${clip(text, 160)}`));
   }
-  if (content.decisions.length > 0) {
-    lines.push(
-      `Decisions: ${content.decisions.map((decision) => `${decision.id} (${decision.strength})`).join(", ")}`,
-    );
+  const hard = content.decisions.filter((decision) => decision.strength === "hard");
+  const soft = content.decisions.filter((decision) => decision.strength === "soft");
+  if (hard.length > 0) {
+    lines.push("Hard decisions, follow exactly:");
+    // Gists ride in the index so global rules are never invisible; the section
+    // has its own ceiling, past which ids substitute for text until retrieval.
+    let spent = 0;
+    const omitted: Array<string> = [];
+    for (const decision of hard) {
+      const text = `- ${decision.id}: ${clip(decision.text, 160)} (why: ${clip(decision.rationale, 120)})`;
+      if (spent + text.length > 2400) {
+        omitted.push(decision.id);
+      } else {
+        lines.push(text);
+        spent += text.length + 1;
+      }
+    }
+    if (omitted.length > 0) {
+      lines.push(
+        `…and ${omitted.length} more hard decisions (${omitted.join(", ")}): call dak_plan_get for their full text.`,
+      );
+    }
+  }
+  if (soft.length > 0) {
+    lines.push(`Preferences: ${soft.map((decision) => `${decision.id} (soft)`).join(", ")}`);
   }
   if (content.rejected.length > 0) {
     lines.push(
@@ -580,6 +643,25 @@ export function renderPlanIndex(input: {
     "Call dak_plan_get with a decision or step id for its full detail, and includeRejected for the rejected list.",
     "</thread-plan>",
   );
+  return lines.join("\n");
+}
+
+/** One line kept on completed-plan follow-up turns so the decisions are not forgotten outright. */
+export function renderCompletedReminder(input: {
+  readonly version: number;
+  readonly content: PlanContent;
+}): string {
+  const { content } = input;
+  const lines: Array<string> = [
+    `<thread-plan-complete version="${input.version}">This thread completed its plan${
+      content.goal === null ? "" : `: ${clip(content.goal, 160)}`
+    }. Its decisions still describe how this work was agreed; call dak_plan_get for detail if a follow-up touches them.</thread-plan-complete>`,
+  ];
+  if (content.decisions.length > 0) {
+    lines.push(
+      `Decisions: ${content.decisions.map((decision) => `${decision.id} (${decision.strength})`).join(", ")}`,
+    );
+  }
   return lines.join("\n");
 }
 
@@ -604,34 +686,45 @@ export function renderStepBlock(input: {
   const soft = content.decisions.filter(
     (decision) => decision.strength === "soft" && step.decisionRefs.includes(decision.id),
   );
-  const lines = [
-    `<current-step id="${step.id}" progress="${finished}/${content.steps.length}">`,
-    step.title,
-    step.description,
-    step.scope.length > 0
-      ? `Change only files matching: ${step.scope.join(", ")}`
-      : "No file scope is set for this step.",
-    ...(hard.length > 0
-      ? [
-          "Decisions to follow exactly:",
-          ...hard.map(
-            (decision) => `- ${decision.id}: ${decision.text} (why: ${decision.rationale})`,
-          ),
-        ]
-      : []),
-    "Checks:",
-    ...step.checks.map((check, index) => `${index + 1}. [${check.type}] ${check.spec}`),
-    ...(soft.length > 0
-      ? ["Preferences:", ...soft.map((decision) => `- ${decision.id}: ${decision.text}`)]
-      : []),
-    `Call dak_plan_step_start before changing files, and dak_plan_step_done with evidence for every check when finished.`,
-    "</current-step>",
-  ];
-  const text = lines.join("\n");
+  // Clip per section first so a long description cannot push the checks and
+  // decisions out entirely; the whole-block tail cut below is only a backstop.
+  const assemble = (descriptionLimit: number, specLimit: number, rationaleLimit: number) =>
+    [
+      `<current-step id="${step.id}" progress="${finished}/${content.steps.length}">`,
+      clip(step.title, 300),
+      clip(step.description, descriptionLimit),
+      step.scope.length > 0
+        ? `Change only files matching: ${clip(step.scope.join(", "), 300)}`
+        : "No file scope is set for this step.",
+      ...(hard.length > 0
+        ? [
+            "Decisions to follow exactly:",
+            ...hard.map(
+              (decision) =>
+                `- ${decision.id}: ${clip(decision.text, 400)} (why: ${clip(decision.rationale, rationaleLimit)})`,
+            ),
+          ]
+        : []),
+      "Checks:",
+      ...step.checks.map(
+        (check, index) => `${index + 1}. [${check.type}] ${clip(check.spec, specLimit)}`,
+      ),
+      ...(soft.length > 0
+        ? [
+            "Preferences:",
+            ...soft.map((decision) => `- ${decision.id}: ${clip(decision.text, specLimit)}`),
+          ]
+        : []),
+      `Call dak_plan_step_start before changing files, and dak_plan_step_done with evidence for every check when finished.`,
+      "</current-step>",
+    ].join("\n");
   const cap = PLAN_STEP_BLOCK_TOKEN_BUDGET * 4;
-  return text.length <= cap
-    ? text
-    : `${clip(text, cap - 80)}\n(Cut for length: call dak_plan_get for the full step.)\n</current-step>`;
+  const text = assemble(700, 300, 300);
+  if (text.length <= cap) return text;
+  const tightened = assemble(240, 120, 120);
+  return tightened.length <= cap
+    ? tightened
+    : `${clip(tightened, cap - 80)}\n(Cut for length: call dak_plan_get for the full step.)\n</current-step>`;
 }
 
 /** What the agent is told while a plan is still being built. */
@@ -642,7 +735,7 @@ export function renderPlanningContext(input: {
 }): string {
   const { content } = input;
   const line = (text: string) => clip(text, 200);
-  const lines: Array<string> = [
+  const header: Array<string> = [
     `<thread-plan status="drafting" rev="${input.rev}">`,
     "This thread is building a plan with the user. Nothing is saved until the user accepts it.",
     "When the conversation reaches a conclusion, call dak_plan_propose once for it: a goal, constraint, decision, rejected alternative, step, or open question. Propose conclusions the user agreed to or clearly leaned toward, never ideas still being explored.",
@@ -650,36 +743,111 @@ export function renderPlanningContext(input: {
     "When approved, the plan is not sent in full: each turn carries an index (goal, decision ids, step titles), the current step with its decisions, and dak_plan_get for anything else the agent selects. Retrieved text still enters the agent's context, so keep decisions concise anyway and put step detail in the steps.",
     "Do not change files while planning unless the user asks.",
     "Draft so far:",
-    `Goal: ${content.goal === null ? "not set" : line(content.goal)}`,
   ];
-  if (content.constraints.length > 0) {
-    lines.push("Constraints:", ...content.constraints.map((text) => `- ${line(text)}`));
+  // Sections in output order, filled in priority order under one total budget
+  // so a large draft cannot grow this block without bound every planning turn.
+  const sections: Array<{
+    readonly label: string | null;
+    readonly lines: ReadonlyArray<string>;
+    readonly priority: number;
+  }> = [
+    {
+      label: null,
+      lines: [`Goal: ${content.goal === null ? "not set" : line(content.goal)}`],
+      priority: 0,
+    },
+    ...(content.constraints.length > 0
+      ? [
+          {
+            label: "Constraints:",
+            lines: content.constraints.map((text) => `- ${line(text)}`),
+            priority: 1,
+          },
+        ]
+      : []),
+    ...(content.decisions.length > 0
+      ? [
+          {
+            label: "Decisions:",
+            lines: content.decisions.map(
+              (entry) => `- ${entry.id} [${entry.strength}]: ${line(entry.text)}`,
+            ),
+            priority: 2,
+          },
+        ]
+      : []),
+    ...(content.rejected.length > 0
+      ? [
+          {
+            label: "Rejected:",
+            lines: content.rejected.map((entry) => `- ${entry.id}: ${line(entry.text)}`),
+            priority: 5,
+          },
+        ]
+      : []),
+    ...(content.steps.length > 0
+      ? [
+          {
+            label: "Steps:",
+            lines: content.steps.map((entry) => `- ${entry.id}: ${line(entry.title)}`),
+            priority: 3,
+          },
+        ]
+      : []),
+    ...(content.openQuestions.length > 0
+      ? [
+          {
+            label: "Open questions:",
+            lines: content.openQuestions.map((entry) => `- ${entry.id}: ${line(entry.text)}`),
+            priority: 4,
+          },
+        ]
+      : []),
+    ...(input.dismissed.length > 0
+      ? [
+          {
+            label: "The user dismissed these proposals; do not propose them again:",
+            lines: input.dismissed.slice(-20).map((text) => `- ${clip(text, 120)}`),
+            priority: 6,
+          },
+        ]
+      : []),
+  ];
+  const MAX_TOTAL_CHARS = 6000;
+  let budget = MAX_TOTAL_CHARS - header.join("\n").length - 200;
+  const included = sections.map(() => [] as Array<string>);
+  let omitted = 0;
+  const byPriority = sections
+    .map((section, index) => ({ section, index }))
+    .toSorted((left, right) => left.section.priority - right.section.priority);
+  for (const { section, index } of byPriority) {
+    const target = included[index]!;
+    if (section.label !== null) {
+      if (budget < section.label.length + 1) {
+        omitted += section.lines.length;
+        continue;
+      }
+      budget -= section.label.length + 1;
+    }
+    for (const entryLine of section.lines) {
+      if (budget < entryLine.length + 1) {
+        omitted += 1;
+        continue;
+      }
+      budget -= entryLine.length + 1;
+      target.push(entryLine);
+    }
   }
-  if (content.decisions.length > 0) {
+  const lines: Array<string> = [...header];
+  sections.forEach((section, index) => {
+    const sectionLines = included[index]!;
+    if (sectionLines.length === 0) return;
+    if (section.label !== null) lines.push(section.label);
+    lines.push(...sectionLines);
+  });
+  if (omitted > 0) {
     lines.push(
-      "Decisions:",
-      ...content.decisions.map((entry) => `- ${entry.id} [${entry.strength}]: ${line(entry.text)}`),
-    );
-  }
-  if (content.rejected.length > 0) {
-    lines.push(
-      "Rejected:",
-      ...content.rejected.map((entry) => `- ${entry.id}: ${line(entry.text)}`),
-    );
-  }
-  if (content.steps.length > 0) {
-    lines.push("Steps:", ...content.steps.map((entry) => `- ${entry.id}: ${line(entry.title)}`));
-  }
-  if (content.openQuestions.length > 0) {
-    lines.push(
-      "Open questions:",
-      ...content.openQuestions.map((entry) => `- ${entry.id}: ${line(entry.text)}`),
-    );
-  }
-  if (input.dismissed.length > 0) {
-    lines.push(
-      "The user dismissed these proposals; do not propose them again:",
-      ...input.dismissed.slice(-20).map((text) => `- ${clip(text, 120)}`),
+      `(Draft summary cut for length: ${omitted} item(s) omitted — call dak_plan_get with ids for specific decisions or steps.)`,
     );
   }
   lines.push("</thread-plan>");

@@ -6,7 +6,6 @@ import {
   PlanProposeResult,
   PlanRequestDeviationInput,
   PlanRequestDeviationResult,
-  PlanSnapshot,
   PlanStepDoneInput,
   PlanStepStartInput,
 } from "@dak/contracts";
@@ -54,9 +53,9 @@ const PlanRequestDeviationTool = Tool.make("dak_plan_request_deviation", {
 
 const PlanStepStartTool = Tool.make("dak_plan_step_start", {
   description:
-    "Mark a plan step as started. Call it before changing files for that step. Only one step runs at a time, and a step cannot start until the steps it depends on are finished.",
+    "Mark a plan step as started. Call it before changing files for that step. Only one step runs at a time, and a step cannot start until the steps it depends on are finished. Returns the started step, its decisions, and the next step.",
   parameters: PlanStepStartInput,
-  success: PlanSnapshot,
+  success: PlanGetResult,
   failure: OrchestratorMcpFailure,
   dependencies,
 })
@@ -65,9 +64,9 @@ const PlanStepStartTool = Tool.make("dak_plan_step_start", {
 
 const PlanStepDoneTool = Tool.make("dak_plan_step_done", {
   description:
-    "Mark the running plan step finished. Pass evidence for every one of the step's checks: what you ran or inspected and what it showed. Do not call it until every check has been done.",
+    "Mark the running plan step finished. Pass evidence for every one of the step's checks: what you ran or inspected and what it showed. Do not call it until every check has been done. The server runs command and file checks itself and refuses completion when they fail. Returns the finished step with its server-run check results, its decisions, and the next step.",
   parameters: PlanStepDoneInput,
-  success: PlanSnapshot,
+  success: PlanGetResult,
   failure: OrchestratorMcpFailure,
   dependencies,
 })

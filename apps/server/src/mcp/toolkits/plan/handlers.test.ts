@@ -125,7 +125,9 @@ it.effect("every plan tool acts on the calling thread's own plan", () =>
       `getForAgent:${callerThreadId}:D-1`,
       `propose:${callerThreadId}:setGoal`,
       `start:${callerThreadId}:S-1`,
+      `getForAgent:${callerThreadId}:`,
       `done:${callerThreadId}:S-1`,
+      `getForAgent:${callerThreadId}:`,
     ]);
   }),
 );

@@ -1,6 +1,7 @@
-import { OrchestratorMcpFailure, type PlanError } from "@dak/contracts";
+import { OrchestratorMcpFailure, type PlanError, type PlanSnapshot } from "@dak/contracts";
 import * as Effect from "effect/Effect";
 
+import { currentStep } from "../../../plans/PlanLogic.ts";
 import * as PlanService from "../../../plans/PlanService.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";
@@ -19,6 +20,24 @@ const callerThreadId = Effect.gen(function* () {
 
 const make = Effect.gen(function* () {
   const plans = yield* PlanService.PlanService;
+  // Step transitions return a slice — the step itself, its decisions, and the
+  // next step — instead of the whole-plan snapshot the service returns for the UI.
+  const sliceForStep = (snapshot: PlanSnapshot, stepId: string) =>
+    Effect.gen(function* () {
+      const plan = snapshot.plan;
+      const next = plan === null ? null : currentStep(plan.content, plan.stepStates);
+      const stepIds = Array.from(
+        new Set([stepId, ...(next !== null && next.id !== stepId ? [next.id] : [])]),
+      );
+      const decisionIds = Array.from(
+        new Set(
+          stepIds.flatMap(
+            (id) => plan?.content.steps.find((step) => step.id === id)?.decisionRefs ?? [],
+          ),
+        ),
+      );
+      return yield* plans.getForAgent(yield* callerThreadId, { stepIds, decisionIds });
+    });
   return {
     dak_plan_get: McpToolAccess.readsAsCaller((input) =>
       Effect.gen(function* () {
@@ -44,14 +63,16 @@ const make = Effect.gen(function* () {
     ),
     dak_plan_step_start: McpToolAccess.actsAsCaller((input) =>
       Effect.gen(function* () {
-        return yield* plans.startStep(yield* callerThreadId, input);
+        const snapshot = yield* plans.startStep(yield* callerThreadId, input);
+        return yield* sliceForStep(snapshot, input.stepId);
       }).pipe(
         Effect.mapError((error) => (error._tag === "PlanError" ? planFailure(error) : error)),
       ),
     ),
     dak_plan_step_done: McpToolAccess.actsAsCaller((input) =>
       Effect.gen(function* () {
-        return yield* plans.finishStep(yield* callerThreadId, input);
+        const snapshot = yield* plans.finishStep(yield* callerThreadId, input);
+        return yield* sliceForStep(snapshot, input.stepId);
       }).pipe(
         Effect.mapError((error) => (error._tag === "PlanError" ? planFailure(error) : error)),
       ),

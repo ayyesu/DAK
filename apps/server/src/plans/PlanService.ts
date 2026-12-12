@@ -46,11 +46,14 @@ import {
   allStepsFinished,
   applyPlanChange,
   approvalProblems,
+  approvedPhaseOf,
   emptyPlanContent,
   normalizePlanText,
   pendingStepState,
+  planMaxPhase,
   proposalSubject,
   reconcileStepStates,
+  renderCompletedReminder,
   renderPlanIndex,
   renderPlanningContext,
   renderStepBlock,
@@ -76,6 +79,7 @@ interface PlanRow {
   readonly created_at: string;
   readonly updated_at: string;
   readonly approved_at: string | null;
+  readonly approved_phase: number | null;
 }
 
 interface ProposalRow {
@@ -99,6 +103,7 @@ interface DeviationRow {
   readonly resolution_note: string | null;
   readonly created_at: string;
   readonly resolved_at: string | null;
+  readonly allowed_files_json: string | null;
 }
 
 const decodeContent = Schema.decodeUnknownEffect(Schema.fromJsonString(PlanContent));
@@ -217,6 +222,7 @@ export const layer = Layer.effect(
           rev: row.rev,
           version: row.version,
           versionHash: row.version_hash,
+          ...(row.approved_phase === null ? {} : { approvedPhase: row.approved_phase }),
           content,
           stepStates,
           createdAt: row.created_at,
@@ -255,20 +261,36 @@ export const layer = Layer.effect(
         resolvedAt: row.resolved_at,
       }));
 
+    const parseAllowedFiles = (json: string | null): ReadonlyArray<string> | undefined => {
+      if (json === null) return undefined;
+      try {
+        const parsed: unknown = JSON.parse(json);
+        return Array.isArray(parsed) && parsed.every((entry) => typeof entry === "string")
+          ? (parsed as ReadonlyArray<string>)
+          : undefined;
+      } catch {
+        return undefined;
+      }
+    };
+
     const decodeDeviation = (row: DeviationRow) =>
-      Effect.map(decodeIds(row.affects_json), (affectsDecisionIds) => ({
-        id: row.deviation_id,
-        threadId: row.thread_id as ThreadId,
-        stepId: row.step_id,
-        version: row.version,
-        summary: row.summary,
-        proposedChange: row.proposed_change,
-        affectsDecisionIds,
-        status: row.status as PlanDeviation["status"],
-        resolutionNote: row.resolution_note,
-        createdAt: row.created_at,
-        resolvedAt: row.resolved_at,
-      }));
+      Effect.map(decodeIds(row.affects_json), (affectsDecisionIds) => {
+        const allowedFiles = parseAllowedFiles(row.allowed_files_json);
+        return {
+          id: row.deviation_id,
+          threadId: row.thread_id as ThreadId,
+          stepId: row.step_id,
+          version: row.version,
+          summary: row.summary,
+          proposedChange: row.proposed_change,
+          affectsDecisionIds,
+          status: row.status as PlanDeviation["status"],
+          ...(allowedFiles === undefined ? {} : { allowedFiles }),
+          resolutionNote: row.resolution_note,
+          createdAt: row.created_at,
+          resolvedAt: row.resolved_at,
+        };
+      });
 
     /** A row that no longer decodes is skipped and logged; it must not blank the whole plan. */
     const decodeAll = <Row, A, E>(
@@ -315,6 +337,7 @@ export const layer = Layer.effect(
           version_hash = ${plan.versionHash},
           content_json = ${encodeContent(plan.content)},
           step_states_json = ${encodeStates(plan.stepStates)},
+          approved_phase = ${plan.approvedPhase ?? null},
           updated_at = ${plan.updatedAt},
           approved_at = ${plan.approvedAt}
         WHERE thread_id = ${plan.threadId}
@@ -437,8 +460,17 @@ export const layer = Layer.effect(
     const CHECK_TIMEOUT_MS = 180_000;
     const GIT_TIMEOUT_MS = 30_000;
 
-    /** Runs a step's checks server-side. Manual checks are recorded as reported, never run. */
-    const runChecks = (step: PlanStep, cwd: string | null) =>
+    /**
+     * Runs a step's checks server-side. Manual checks are recorded as reported,
+     * never run. A file check on a path that already existed at the step's base
+     * ref must have changed since, so it cannot pass on a pre-existing file.
+     */
+    const runChecks = (
+      step: PlanStep,
+      cwd: string | null,
+      baseRef: string | null,
+      changedFiles: ReadonlyArray<string>,
+    ) =>
       Effect.forEach(
         step.checks,
         (check): Effect.Effect<PlanCheckResult> =>
@@ -459,10 +491,27 @@ export const layer = Layer.effect(
               };
             }
             if (check.type === "file") {
-              const exists = NodeFS.existsSync(NodePath.resolve(cwd, check.spec));
-              return exists
-                ? { ...base, status: "passed" as const, detail: "Exists." }
-                : { ...base, status: "failed" as const, detail: `Missing: ${check.spec}` };
+              const absolute = NodePath.resolve(cwd, check.spec);
+              if (!NodeFS.existsSync(absolute)) {
+                return { ...base, status: "failed" as const, detail: `Missing: ${check.spec}` };
+              }
+              const relative = NodePath.relative(cwd, absolute).replaceAll("\\", "/");
+              if (baseRef !== null && !relative.startsWith("..") && Option.isSome(spawner)) {
+                const atBase = yield* runProcess(
+                  "git",
+                  ["cat-file", "-e", `${baseRef}:${relative}`],
+                  cwd,
+                  GIT_TIMEOUT_MS,
+                );
+                if (atBase.exitCode === 0 && !changedFiles.includes(relative)) {
+                  return {
+                    ...base,
+                    status: "failed" as const,
+                    detail: `Unchanged since the step started: ${check.spec}`,
+                  };
+                }
+              }
+              return { ...base, status: "passed" as const, detail: "Exists." };
             }
             if (Option.isNone(spawner)) {
               return {
@@ -495,7 +544,7 @@ export const layer = Layer.effect(
               detail: `Exited ${outcome.exitCode ?? "without a code"}${tail === "" ? "." : `: ${tail}`}`,
             };
           }),
-        { concurrency: 1 },
+        { concurrency: 2 },
       );
 
     const gitHead = (cwd: string) =>
@@ -530,22 +579,34 @@ export const layer = Layer.effect(
         return Array.from(new Set([...parse(diff.stdout), ...parse(untracked.stdout)]));
       });
 
-    const hasApprovedDeviationSince = (
-      threadId: ThreadId,
-      stepId: string,
-      since: string | null,
-    ) => {
-      if (since === null) return Effect.succeed(false);
-      return sql<{ readonly deviation_id: string }>`
-        SELECT deviation_id FROM thread_plan_deviations
-        WHERE thread_id = ${threadId} AND step_id = ${stepId} AND status = 'approved'
-          AND resolved_at >= ${since}
-        LIMIT 1
-      `.pipe(Effect.map((rows) => rows.length > 0));
-    };
+    /**
+     * What scope enforcement may ignore for this step: the exact files an
+     * approved deviation snapshotted when the user approved it mid-step, or
+     * everything when permission was granted before the step started (the
+     * files it concerned could not be known then).
+     */
+    const deviationAllowance = (threadId: ThreadId, stepId: string, startedAt: string | null) =>
+      Effect.gen(function* () {
+        const rows = yield* sql<{
+          readonly resolved_at: string | null;
+          readonly allowed_files_json: string | null;
+        }>`
+          SELECT resolved_at, allowed_files_json FROM thread_plan_deviations
+          WHERE thread_id = ${threadId} AND step_id = ${stepId} AND status = 'approved'
+        `;
+        const files = new Set<string>();
+        let bypassAll = false;
+        for (const row of rows) {
+          if (startedAt === null || (row.resolved_at !== null && row.resolved_at < startedAt)) {
+            bypassAll = true;
+          }
+          for (const file of parseAllowedFiles(row.allowed_files_json) ?? []) files.add(file);
+        }
+        return { bypassAll, files };
+      });
 
     /** Freezes `content` as the next version and settles step progress against it. */
-    const freezeVersion = (plan: Plan, content: PlanContent, at: string) =>
+    const freezeVersion = (plan: Plan, content: PlanContent, at: string, approvedPhase?: number) =>
       Effect.gen(function* () {
         const problems = approvalProblems(content);
         if (problems.length > 0) {
@@ -573,6 +634,7 @@ export const layer = Layer.effect(
           stepStates,
           version,
           versionHash: hash,
+          approvedPhase: approvedPhase ?? plan.approvedPhase ?? planMaxPhase(content),
           approvedAt: at,
           rev: plan.rev + 1,
           updatedAt: at,
@@ -758,7 +820,26 @@ export const layer = Layer.effect(
         input.threadId,
         Effect.gen(function* () {
           const plan = yield* requirePlan(input.threadId);
-          yield* requireStatus(plan, ["drafting"], "Only a draft can be approved.");
+          const maxPhase = planMaxPhase(plan.content);
+          const throughPhase = input.throughPhase ?? maxPhase;
+          if (throughPhase < 1 || throughPhase > maxPhase) {
+            return yield* failWith(
+              "invalid",
+              `Phase ${throughPhase} does not exist in this plan (phases run to ${maxPhase}).`,
+              input.threadId,
+            );
+          }
+          const isDraftApproval = plan.status === "drafting";
+          const isPhaseApproval =
+            (plan.status === "approved" || plan.status === "executing") &&
+            throughPhase > approvedPhaseOf(plan);
+          if (!isDraftApproval && !isPhaseApproval) {
+            return yield* failWith(
+              "state",
+              "Only a draft or a later phase can be approved.",
+              input.threadId,
+            );
+          }
           if (plan.rev !== input.expectedRev) {
             return yield* failWith(
               "conflict",
@@ -767,16 +848,18 @@ export const layer = Layer.effect(
             );
           }
           const at = yield* nowIso;
-          const frozen = yield* freezeVersion(plan, plan.content, at);
-          // A revised plan answers the deviation requests that led to it: the
-          // user changed the plan itself, so there is nothing left to waive.
-          yield* sql`
-            UPDATE thread_plan_deviations
-            SET status = 'approved',
-                resolution_note = ${`Resolved by plan version ${frozen.version}.`},
-                resolved_at = ${at}
-            WHERE thread_id = ${input.threadId} AND status = 'pending'
-          `;
+          const frozen = yield* freezeVersion(plan, plan.content, at, throughPhase);
+          if (isDraftApproval) {
+            // A revised plan answers the deviation requests that led to it: the
+            // user changed the plan itself, so there is nothing left to waive.
+            yield* sql`
+              UPDATE thread_plan_deviations
+              SET status = 'approved',
+                  resolution_note = ${`Resolved by plan version ${frozen.version}.`},
+                  resolved_at = ${at}
+              WHERE thread_id = ${input.threadId} AND status = 'pending'
+            `;
+          }
         }),
       );
 
@@ -891,9 +974,26 @@ export const layer = Layer.effect(
             // reviewed; step progress carries over for steps left unchanged.
             yield* freezeVersion(plan, revised, at);
           }
+          // Snapshot exactly which out-of-scope files this approval permits, so
+          // finishing the step waives those files and no others.
+          let allowedFilesJson: string | null = null;
+          if (input.resolution === "approve" && row.step_id !== null) {
+            const step = stepOf(plan, row.step_id);
+            const runningState =
+              step === undefined ? undefined : stepStateOf(plan.stepStates, step.id);
+            if (step !== undefined && runningState?.baseRef) {
+              const cwd = yield* workspaceCwd(plan);
+              if (cwd !== null) {
+                const changed = yield* changedFilesSince(cwd, runningState.baseRef);
+                const violations = scopeViolations(step.scope, changed);
+                if (violations.length > 0) allowedFilesJson = JSON.stringify(violations);
+              }
+            }
+          }
           yield* sql`
             UPDATE thread_plan_deviations
-            SET status = ${wanted}, resolution_note = ${input.note ?? null}, resolved_at = ${at}
+            SET status = ${wanted}, resolution_note = ${input.note ?? null}, resolved_at = ${at},
+                allowed_files_json = ${allowedFilesJson}
             WHERE deviation_id = ${input.deviationId}
           `;
         }),
@@ -1032,6 +1132,14 @@ export const layer = Layer.effect(
             if (state.status !== "pending") {
               return yield* failWith("state", `${step.id} is already ${state.status}.`, threadId);
             }
+            const stepPhase = step.phase ?? 1;
+            if (stepPhase > approvedPhaseOf(plan)) {
+              return yield* failWith(
+                "state",
+                `${step.id} is in phase ${stepPhase}, which is not approved yet. Approve through phase ${stepPhase} in the panel first.`,
+                threadId,
+              );
+            }
             const blocker = step.dependsOn.find((id) => {
               const status = stepStateOf(plan.stepStates, id)?.status ?? "pending";
               return status !== "done" && status !== "skipped";
@@ -1079,7 +1187,9 @@ export const layer = Layer.effect(
               : (stepStateOf(before.stepStates, step.id) ?? pendingStepState(step.id));
           if (step !== undefined && state?.status === "running") {
             const cwd = yield* workspaceCwd(before);
-            checkResults = yield* runChecks(step, cwd);
+            const changed =
+              cwd !== null && state.baseRef ? yield* changedFilesSince(cwd, state.baseRef) : [];
+            checkResults = yield* runChecks(step, cwd, state.baseRef ?? null, changed);
             const failed = checkResults.filter((result) => result.status === "failed");
             if (failed.length > 0) {
               return yield* failWith(
@@ -1089,26 +1199,21 @@ export const layer = Layer.effect(
               );
             }
             if (step.scope.length > 0 && cwd !== null && state.baseRef) {
-              const changed = yield* changedFilesSince(cwd, state.baseRef);
-              const violations = scopeViolations(step.scope, changed);
+              const allowance = yield* deviationAllowance(threadId, step.id, state.startedAt);
+              const violations = scopeViolations(step.scope, changed).filter(
+                (file) => !allowance.bypassAll && !allowance.files.has(file),
+              );
               if (violations.length > 0) {
-                const allowed = yield* hasApprovedDeviationSince(
+                const shown = violations.slice(0, 20);
+                const more =
+                  violations.length > shown.length
+                    ? ` and ${violations.length - shown.length} more`
+                    : "";
+                return yield* failWith(
+                  "invalid",
+                  `Changes outside ${step.id}'s scope (${step.scope.join(", ")}): ${shown.join(", ")}${more}. Move or revert them, or request a deviation.`,
                   threadId,
-                  step.id,
-                  state.startedAt,
                 );
-                if (!allowed) {
-                  const shown = violations.slice(0, 20);
-                  const more =
-                    violations.length > shown.length
-                      ? ` and ${violations.length - shown.length} more`
-                      : "";
-                  return yield* failWith(
-                    "invalid",
-                    `Changes outside ${step.id}'s scope (${step.scope.join(", ")}): ${shown.join(", ")}${more}. Move or revert them, or request a deviation.`,
-                    threadId,
-                  );
-                }
               }
             }
           }
@@ -1150,7 +1255,10 @@ export const layer = Layer.effect(
     const contextFor: PlanService["Service"]["contextFor"] = (threadId) =>
       Effect.gen(function* () {
         const plan = yield* readPlan(threadId);
-        if (plan === null || plan.status === "completed") return "";
+        if (plan === null) return "";
+        if (plan.status === "completed") {
+          return renderCompletedReminder({ version: plan.version, content: plan.content });
+        }
         if (plan.status === "drafting") {
           const dismissed = yield* readProposals(threadId, "dismissed");
           return renderPlanningContext({

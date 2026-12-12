@@ -82,6 +82,12 @@ export const PlanStepDraft = Schema.Struct({
   dependsOn: Schema.Array(TrimmedNonEmptyString).annotate({
     description: "Ids of steps that must finish first.",
   }),
+  phase: Schema.optional(
+    Schema.Int.check(Schema.isGreaterThanOrEqualTo(1)).annotate({
+      description:
+        "Approval phase (default 1). Steps in later phases cannot start until the user approves through their phase.",
+    }),
+  ),
 });
 export type PlanStepDraft = typeof PlanStepDraft.Type;
 
@@ -141,6 +147,11 @@ export const Plan = Schema.Struct({
   version: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
   /** Identifies the frozen version in the context the agent receives. */
   versionHash: Schema.NullOr(Schema.String),
+  /**
+   * Highest approval phase unlocked for execution. Absent on plans approved
+   * before phases existed, which read as fully approved.
+   */
+  approvedPhase: Schema.optional(Schema.Int.check(Schema.isGreaterThanOrEqualTo(1))),
   content: PlanContent,
   stepStates: Schema.Array(PlanStepState),
   createdAt: IsoDateTime,
@@ -173,6 +184,12 @@ export const PlanProposalChange = Schema.Union([
   }),
   Schema.Struct({ type: Schema.Literal("removeDecision"), decisionId: TrimmedNonEmptyString }),
   Schema.Struct({ type: Schema.Literal("removeRejected"), rejectedId: TrimmedNonEmptyString }),
+  Schema.Struct({
+    type: Schema.Literal("editRejected"),
+    rejectedId: TrimmedNonEmptyString,
+    text: Schema.optional(PlanText),
+    reason: Schema.optional(PlanText),
+  }),
   Schema.Struct({
     type: Schema.Literal("editStep"),
     stepId: TrimmedNonEmptyString,
@@ -225,6 +242,11 @@ export const PlanDeviation = Schema.Struct({
   proposedChange: PlanText,
   affectsDecisionIds: Schema.Array(TrimmedNonEmptyString),
   status: PlanDeviationStatus,
+  /**
+   * Files outside scope this approval permits for its step, snapshotted when
+   * the user approved. Absent until the deviation is resolved.
+   */
+  allowedFiles: Schema.optional(Schema.Array(Schema.String)),
   resolutionNote: Schema.NullOr(Schema.String),
   createdAt: IsoDateTime,
   resolvedAt: Schema.NullOr(IsoDateTime),
@@ -306,6 +328,8 @@ export type PlanEditInput = typeof PlanEditInput.Type;
 export const PlanApproveInput = Schema.Struct({
   threadId: ThreadId,
   expectedRev: Schema.Int,
+  /** Approve only through this phase; later phases stay locked until approved. Absent means all phases. */
+  throughPhase: Schema.optional(Schema.Int.check(Schema.isGreaterThanOrEqualTo(1))),
 });
 export type PlanApproveInput = typeof PlanApproveInput.Type;
 

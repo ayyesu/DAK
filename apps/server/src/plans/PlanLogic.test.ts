@@ -178,11 +178,10 @@ it("the plan index names decisions and steps without sending their detail", () =
     });
   }
   const index = renderPlanIndex({ version: 1, hash: versionHash(content), content });
-  expect(index).toContain("D-1 (hard)");
-  expect(index).toContain("D-41 (hard)");
+  expect(index).toContain("- D-1: Use optimistic concurrency (why: It keeps writes idempotent.)");
   expect(index).toContain("- S-1: Add revision column");
-  expect(index).not.toContain("keep every boundary explicit");
-  expect(index).not.toContain("It keeps writes idempotent");
+  // Forty-one hard decisions cannot all fit: the section caps out and names the rest by id.
+  expect(index).toContain("more hard decisions (");
   expect(index).toContain("dak_plan_get");
 });
 
@@ -209,21 +208,34 @@ it("picks the running step first, then the first step whose dependencies finishe
   ).toBe(true);
 });
 
-it("a new version keeps progress for unchanged steps and restarts changed ones", () => {
+it("a new version keeps progress across wording changes and restarts steps whose execution shape changed", () => {
   const previous = approvable();
   const states: ReadonlyArray<PlanStepState> = [
     { ...pendingStepState("S-1"), status: "done", evidence: "tests pass" },
     { ...pendingStepState("S-2"), status: "running" },
   ];
-  const next: PlanContent = {
+  const reworded: PlanContent = {
     ...previous,
     steps: previous.steps.map((step) =>
       step.id === "S-2" ? { ...step, description: "A different description." } : step,
     ),
   };
-  const reconciled = reconcileStepStates(previous, next, states);
-  expect(reconciled[0]).toMatchObject({ stepId: "S-1", status: "done", evidence: "tests pass" });
-  expect(reconciled[1]).toMatchObject({ stepId: "S-2", status: "pending" });
+  const kept = reconcileStepStates(previous, reworded, states);
+  expect(kept[0]).toMatchObject({ stepId: "S-1", status: "done", evidence: "tests pass" });
+  expect(kept[1]).toMatchObject({ stepId: "S-2", status: "running" });
+
+  const rechecked: PlanContent = {
+    ...previous,
+    steps: previous.steps.map((step) =>
+      step.id === "S-2"
+        ? { ...step, checks: [{ type: "manual" as const, spec: "Confirm it by hand" }] }
+        : step,
+    ),
+  };
+  expect(reconcileStepStates(previous, rechecked, states)[1]).toMatchObject({
+    stepId: "S-2",
+    status: "pending",
+  });
 });
 
 it("the plan index does not change while steps progress, so provider caches keep hitting it", () => {
@@ -258,8 +270,8 @@ it("the plan index lists decisions by id and strength, and keeps rejected text f
   });
   content = apply(content, { type: "addRejected", text: "Use a global lock", reason: "Too slow." });
   const index = renderPlanIndex({ version: 2, hash: versionHash(content), content });
-  expect(index).toContain("Decisions: D-1 (hard), D-2 (soft)");
-  expect(index).not.toContain("Use optimistic concurrency");
+  expect(index).toContain("- D-1: Use optimistic concurrency (why: It keeps writes idempotent.)");
+  expect(index).toContain("Preferences: D-2 (soft)");
   expect(index).not.toContain("Prefer small functions");
   // Global rules ride in the index; rejected approaches appear by title, reasons on retrieval.
   expect(index).toContain("- No new dependencies");
