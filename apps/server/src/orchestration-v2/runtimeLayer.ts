@@ -158,7 +158,9 @@ const layerRunExecutionServiceProvided = RunExecutionService.layer.pipe(
 // Plans read and write their own tables and look up threads through the
 // projection store, so the same instance serves the RPC handlers, the MCP tools
 // and every turn start without joining the orchestrator's dependency chain.
-const layerPlanServiceProvided = PlanService.layer.pipe(Layer.provide(ProjectionStore.layer));
+const layerPlanServiceProvided = PlanService.layer.pipe(
+  Layer.provide(Layer.merge(ProjectionStore.layer, ProjectStore.layer)),
+);
 
 const layerProviderTurnStartServiceProvided = ProviderTurnStartService.layer.pipe(
   Layer.provide(

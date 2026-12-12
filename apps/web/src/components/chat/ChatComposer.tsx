@@ -1568,6 +1568,8 @@ export interface ChatComposerProps {
   canOperateGoal: boolean;
   /** A goal is working in this thread, so the send joins the goal's work. */
   goalDrivesThread: boolean;
+  /** Rendered in the action row beside Attach: the Plan First entry button. */
+  planEntryButton?: ReactNode;
 
   // Provider / model
   lockedProvider: ProviderDriverKind | null;
@@ -7540,6 +7542,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                   }
                   className="flex shrink-0 flex-nowrap items-center justify-end gap-2"
                 >
+                  {props.planEntryButton ?? null}
                   {showComposerAttachAction ? (
                     <>
                       <input

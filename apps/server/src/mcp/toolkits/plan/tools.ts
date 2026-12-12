@@ -1,5 +1,7 @@
 import {
   OrchestratorMcpFailure,
+  PlanGetInput,
+  PlanGetResult,
   PlanProposeInput,
   PlanProposeResult,
   PlanRequestDeviationInput,
@@ -22,10 +24,9 @@ const dependencies = [
 
 const PlanGetTool = Tool.make("dak_plan_get", {
   description:
-    "Read this thread's plan: the goal, constraints, decisions, rejected approaches, every step with its checks and progress, and any proposals or deviation requests still waiting for the user. The plan summary already in your context is shortened; call this for a step's full detail.",
-  // No `parameters`: an explicit empty struct serializes to `anyOf: [object, array]`,
-  // which MCP clients reject as a tool input schema.
-  success: PlanSnapshot,
+    "Read the parts of this thread's plan you need, selected by id from the plan index in your context: pass decisionIds and/or stepIds for their full text, checks, and progress. With no ids it returns only the goal, constraints, non-goals, and any proposals or deviation requests still waiting for the user — the plan is never dumped in full, and retrieved text enters your context, so ask narrowly. Set includeRejected to see the rejected approaches.",
+  parameters: PlanGetInput,
+  success: PlanGetResult,
   failure: OrchestratorMcpFailure,
   dependencies,
 })
@@ -35,7 +36,7 @@ const PlanGetTool = Tool.make("dak_plan_get", {
 
 const PlanProposeTool = Tool.make("dak_plan_propose", {
   description:
-    "While this thread is planning, propose one conclusion for the user to accept into the plan: a goal, constraint, non-goal, decision, rejected approach, step, or open question. Nothing is saved until the user accepts it. Propose only what the user agreed to or clearly leaned toward, never an idea still being explored. A decision needs its rationale, the engineering principles it serves, and the alternatives it beat. The call fails with the reason if the proposal repeats something in the plan, was dismissed before, or revives a rejected approach.",
+    "While this thread is planning, propose one conclusion for the user to accept into the plan: a goal, constraint, non-goal, decision, rejected approach, step, or open question. Nothing is saved until the user accepts it. Propose only what the user agreed to or clearly leaned toward, never an idea still being explored. A decision needs its rationale, the engineering principles it serves, and the alternatives it beat. The call fails with the reason if the proposal repeats something in the plan, was dismissed before, or revives a rejected approach. Approved plans are retrieved on demand rather than sent in full each turn, but retrieved text still enters your context — keep decisions concise and put detail in step descriptions. Proposals can also edit or remove an accepted decision, step, rejected alternative, or list item by id when the plan needs repair.",
   parameters: PlanProposeInput,
   success: PlanProposeResult,
   failure: OrchestratorMcpFailure,

@@ -20,9 +20,9 @@ const callerThreadId = Effect.gen(function* () {
 const make = Effect.gen(function* () {
   const plans = yield* PlanService.PlanService;
   return {
-    dak_plan_get: McpToolAccess.readsAsCaller(() =>
+    dak_plan_get: McpToolAccess.readsAsCaller((input) =>
       Effect.gen(function* () {
-        return yield* plans.get(yield* callerThreadId);
+        return yield* plans.getForAgent(yield* callerThreadId, input);
       }).pipe(
         Effect.mapError((error) => (error._tag === "PlanError" ? planFailure(error) : error)),
       ),

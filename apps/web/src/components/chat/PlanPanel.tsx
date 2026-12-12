@@ -17,17 +17,18 @@ import type {
 import { useAtomValue } from "@effect/atom-react";
 import {
   CheckIcon,
-  ChevronDownIcon,
   ClipboardListIcon,
   PencilIcon,
+  PlusIcon,
   RotateCcwIcon,
   SkipForwardIcon,
   TriangleAlertIcon,
   XIcon,
 } from "lucide-react";
-import { useState, type KeyboardEvent, type ReactNode } from "react";
+import { useEffect, useEffectEvent, useState, type KeyboardEvent } from "react";
 
 import { cn } from "../../lib/utils";
+import { onTogglePlanEntry } from "../../planModeBus";
 import { useServerConfigs } from "~/state/entities";
 import { useEnvironmentQuery } from "../../state/query";
 import { serverEnvironment } from "../../state/server";
@@ -57,12 +58,15 @@ import {
   STEP_STATUS_LABEL,
   withDecision,
   withGoal,
+  withAddedStepCheck,
   withStep,
+  withStepCheck,
   withTextAt,
   withoutDecision,
   withoutQuestion,
   withoutRejected,
   withoutStep,
+  withoutStepCheck,
   withoutTextAt,
 } from "./PlanPanel.logic";
 
@@ -79,23 +83,181 @@ export interface PlanDraftEntry {
 }
 
 /**
- * The thread's plan: what the user and the agent agreed, what the agent is
- * proposing, and how far execution has got. It renders only where the server
- * understands plans. For an existing thread it is the panel; for a thread that
- * does not exist yet it is the switch that makes the first message start a plan.
+ * The Plan First entry point, rendered in the composer's action row: a quiet
+ * toggle that arms plan-first on a new thread, starts a plan on an existing
+ * one, or opens the plan in the right panel once it exists. It takes no
+ * vertical space, so the chat view is never covered by the offer to plan.
  */
-export function PlanPanel(props: {
+export function PlanPanelEntryButton(props: {
   readonly environmentId: EnvironmentId;
   readonly threadId: ThreadId | null;
   readonly canOperate: boolean;
   readonly draft: PlanDraftEntry | null;
+  /** Opens the plan surface in the right panel. */
+  readonly onOpenPlan: () => void;
+  /** Reports proposals/deviations awaiting the user, for the Plan tab badge. */
+  readonly onAttentionCountChange?: ((count: number) => void) | undefined;
 }) {
   const configs = useServerConfigs();
   if (configs.get(props.environmentId)?.environment.capabilities.threadPlans !== true) return null;
   if (props.threadId === null) {
     return props.draft !== null && props.canOperate ? (
-      <DraftPlanEntryCard draft={props.draft} />
+      <DraftPlanEntryButton draft={props.draft} />
     ) : null;
+  }
+  return (
+    <ThreadPlanEntryButton
+      environmentId={props.environmentId}
+      threadId={props.threadId}
+      canOperate={props.canOperate}
+      onOpenPlan={props.onOpenPlan}
+      onAttentionCountChange={props.onAttentionCountChange}
+    />
+  );
+}
+
+function PlanEntryToggleButton(props: {
+  readonly active: boolean;
+  readonly label: string;
+  readonly tooltip: string;
+  readonly badgeCount?: number;
+  readonly disabled?: boolean;
+  readonly onClick: () => void;
+}) {
+  return (
+    <Tooltip>
+      <TooltipTrigger
+        render={
+          <Button
+            type="button"
+            variant={props.active ? "secondary" : "ghost"}
+            size="sm"
+            disabled={props.disabled}
+            aria-pressed={props.active || undefined}
+            aria-label={props.tooltip}
+            data-plan-entry-button="true"
+            className="shrink-0"
+            onClick={props.onClick}
+          />
+        }
+      >
+        <ClipboardListIcon aria-hidden className="size-3.5" />
+        <span className="hidden min-[480px]:inline">{props.label}</span>
+        {props.badgeCount === undefined || props.badgeCount === 0 ? null : (
+          <Badge size="sm" variant="warning">
+            {props.badgeCount}
+          </Badge>
+        )}
+      </TooltipTrigger>
+      <TooltipPopup>{props.tooltip}</TooltipPopup>
+    </Tooltip>
+  );
+}
+
+function DraftPlanEntryButton({ draft }: { readonly draft: PlanDraftEntry }) {
+  const toggle = () => draft.onPlanFirstChange(!draft.planFirst);
+  const onToggleEvent = useEffectEvent(toggle);
+  useEffect(() => onTogglePlanEntry(onToggleEvent), []);
+  return (
+    <PlanEntryToggleButton
+      active={draft.planFirst}
+      label="Plan first"
+      tooltip={
+        draft.planFirst
+          ? "Planning first: your first message starts a plan. Click to turn off."
+          : "Plan this with the agent first"
+      }
+      onClick={toggle}
+    />
+  );
+}
+
+function ThreadPlanEntryButton(props: {
+  readonly environmentId: EnvironmentId;
+  readonly threadId: ThreadId;
+  readonly canOperate: boolean;
+  readonly onOpenPlan: () => void;
+  readonly onAttentionCountChange?: ((count: number) => void) | undefined;
+}) {
+  const { environmentId, threadId } = props;
+  const canOperatePlan = useAtomValue(serverEnvironment.startPlan.permissionAtom(environmentId));
+  const canOperate = props.canOperate && canOperatePlan;
+  const watch = useEnvironmentQuery(
+    serverEnvironment.planWatch({ environmentId, input: { threadId } }),
+  );
+  const snapshot: PlanSnapshot | null = watch.data ?? null;
+  const startPlan = useAtomCommand(serverEnvironment.startPlan, { label: "start plan" });
+  const [busy, setBusy] = useState(false);
+
+  const plan = snapshot?.plan ?? null;
+  const start = async () => {
+    if (busy || !canOperate) return;
+    setBusy(true);
+    const result = await startPlan({ environmentId, input: { threadId } });
+    setBusy(false);
+    if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
+      const error = squashAtomCommandFailure(result);
+      toastManager.add({
+        type: "error",
+        title: "Could not start a plan",
+        description: error instanceof Error ? error.message : String(error),
+      });
+    }
+  };
+  const toggle = () => {
+    if (plan === null) void start();
+    else props.onOpenPlan();
+  };
+  const onToggleEvent = useEffectEvent(toggle);
+  useEffect(() => onTogglePlanEntry(onToggleEvent), []);
+
+  const attentionTotal =
+    snapshot === null ? null : snapshot.proposals.length + snapshot.deviations.length;
+  useEffect(() => {
+    if (attentionTotal !== null) props.onAttentionCountChange?.(attentionTotal);
+  }, [attentionTotal, props.onAttentionCountChange]);
+
+  // Until the first snapshot arrives there is nothing to offer or open.
+  if (snapshot === null) return null;
+  if (plan === null) {
+    return (
+      <PlanEntryToggleButton
+        active={false}
+        label="Plan first"
+        tooltip="Plan this with the agent first"
+        disabled={!canOperate || busy}
+        onClick={toggle}
+      />
+    );
+  }
+  const attentionCount = snapshot.proposals.length + snapshot.deviations.length;
+  return (
+    <PlanEntryToggleButton
+      active={plan.status !== "completed"}
+      label="Plan"
+      tooltip={planChipLabel(snapshot)}
+      badgeCount={attentionCount}
+      onClick={() => props.onOpenPlan()}
+    />
+  );
+}
+
+/**
+ * The thread's plan as a right-panel surface: what was agreed, what the agent
+ * is proposing, and how far execution has got.
+ */
+export function PlanPanelSurface(props: {
+  readonly environmentId: EnvironmentId;
+  readonly threadId: ThreadId;
+  readonly canOperate: boolean;
+}) {
+  const configs = useServerConfigs();
+  if (configs.get(props.environmentId)?.environment.capabilities.threadPlans !== true) {
+    return (
+      <div className="flex h-full items-center justify-center p-6 text-center text-sm text-muted-foreground">
+        Plan first is not available on this server.
+      </div>
+    );
   }
   return (
     <EnabledPlanPanel
@@ -103,65 +265,6 @@ export function PlanPanel(props: {
       threadId={props.threadId}
       canOperate={props.canOperate}
     />
-  );
-}
-
-/** The call to action: a bordered card, so planning is offered where the user is about to type. */
-function PlanEntryCard(props: {
-  readonly state: "idle" | "armed";
-  readonly title: string;
-  readonly description: string;
-  readonly children: ReactNode;
-}) {
-  return (
-    <div
-      data-plan-panel="start"
-      data-state={props.state}
-      className={cn(
-        "pointer-events-auto mb-2 flex items-center gap-3 rounded-2xl border px-3 py-2 shadow-sm",
-        props.state === "armed"
-          ? "border-primary/50 bg-primary/10"
-          : "border-primary/25 bg-primary/5",
-      )}
-    >
-      <ClipboardListIcon aria-hidden className="size-4 shrink-0 text-primary" />
-      <div className="min-w-0 flex-1">
-        <p className="text-sm font-medium">{props.title}</p>
-        <p className="text-xs text-muted-foreground">{props.description}</p>
-      </div>
-      {props.children}
-    </div>
-  );
-}
-
-function DraftPlanEntryCard({ draft }: { readonly draft: PlanDraftEntry }) {
-  return draft.planFirst ? (
-    <PlanEntryCard
-      state="armed"
-      title="Planning first"
-      description="Your first message starts a plan with the agent. It proposes, you decide what goes in, and nothing changes until you approve."
-    >
-      <Button
-        size="xs"
-        variant="ghost-muted"
-        aria-pressed
-        onClick={() => draft.onPlanFirstChange(false)}
-      >
-        <XIcon aria-hidden className="size-3.5" />
-        Turn off
-      </Button>
-    </PlanEntryCard>
-  ) : (
-    <PlanEntryCard
-      state="idle"
-      title="Plan this with the agent first"
-      description="Agree on decisions, steps and checks before it touches any code."
-    >
-      <Button size="xs" aria-pressed={false} onClick={() => draft.onPlanFirstChange(true)}>
-        <ClipboardListIcon aria-hidden className="size-3.5" />
-        Plan first
-      </Button>
-    </PlanEntryCard>
   );
 }
 
@@ -195,7 +298,6 @@ function EnabledPlanPanel(props: {
     label: "resolve plan deviation",
   });
 
-  const [open, setOpen] = useState(true);
   const [busy, setBusy] = useState(false);
   const [discardOpen, setDiscardOpen] = useState(false);
 
@@ -221,27 +323,33 @@ function EnabledPlanPanel(props: {
   const plan = snapshot?.plan ?? null;
 
   if (plan === null) {
-    // Until the first snapshot arrives there is nothing to offer.
-    if (snapshot === null || !canOperate) return null;
+    // Until the first snapshot arrives there is nothing to offer. In the
+    // surface itself, starting is offered here too for anyone who opened the
+    // panel from the add-surface menu before using the composer entry point.
+    if (snapshot === null) return null;
     return (
-      <PlanEntryCard
-        state="idle"
-        title="Plan this with the agent first"
-        description="Agree on decisions, steps and checks. Nothing changes until you approve."
-      >
-        <Button
-          size="xs"
-          disabled={busy}
-          onClick={() =>
-            void run("Could not start a plan", () =>
-              startPlan({ environmentId, input: { threadId } }),
-            )
-          }
-        >
-          <ClipboardListIcon aria-hidden className="size-3.5" />
-          Plan first
-        </Button>
-      </PlanEntryCard>
+      <div className="flex h-full flex-col items-center justify-center gap-3 p-6 text-center">
+        <ClipboardListIcon aria-hidden className="size-6 text-muted-foreground" />
+        <p className="text-sm font-medium">No plan yet</p>
+        <p className="max-w-xs text-sm leading-relaxed text-muted-foreground">
+          Plan this with the agent first: agree on decisions, steps and checks. Nothing changes
+          until you approve.
+        </p>
+        {canOperate ? (
+          <Button
+            size="sm"
+            disabled={busy}
+            onClick={() =>
+              void run("Could not start a plan", () =>
+                startPlan({ environmentId, input: { threadId } }),
+              )
+            }
+          >
+            <ClipboardListIcon aria-hidden className="size-3.5" />
+            Plan first
+          </Button>
+        ) : null}
+      </div>
     );
   }
 
@@ -255,14 +363,9 @@ function EnabledPlanPanel(props: {
         data-plan-panel="true"
         role="region"
         aria-label="Thread plan"
-        className="pointer-events-auto mb-2 flex max-h-[min(30rem,45dvh)] flex-col overflow-y-auto rounded-2xl border border-border/60 bg-card/80 text-card-foreground shadow-sm backdrop-blur-xl"
+        className="flex h-full min-h-0 flex-col bg-card text-card-foreground"
       >
-        <button
-          type="button"
-          aria-expanded={open}
-          onClick={() => setOpen((value) => !value)}
-          className="flex w-full items-center gap-2 px-3 py-2 text-left"
-        >
+        <div className="flex items-center gap-2 px-4 py-3">
           <ClipboardListIcon aria-hidden className="size-4 shrink-0 text-muted-foreground" />
           <span className="min-w-0 flex-1 truncate text-sm font-medium">
             {snapshot === null ? "Plan" : planChipLabel(snapshot)}
@@ -270,17 +373,9 @@ function EnabledPlanPanel(props: {
           <Badge size="sm" variant={attention ? "warning" : drafting ? "info" : "secondary"}>
             {PLAN_STATUS_LABEL[plan.status]}
           </Badge>
-          <ChevronDownIcon
-            aria-hidden
-            className={cn(
-              "size-4 shrink-0 text-muted-foreground transition-transform",
-              open ? "" : "-rotate-90",
-            )}
-          />
-        </button>
-
-        {open ? (
-          <div className="flex flex-col gap-3 border-t border-border/50 px-3 py-3">
+        </div>
+        <div className="min-h-0 flex-1 overflow-y-auto px-4 py-4">
+          <div className="flex flex-col gap-4">
             {(snapshot?.deviations ?? []).map((deviation) => (
               <DeviationCard
                 key={deviation.id}
@@ -342,71 +437,84 @@ function EnabledPlanPanel(props: {
                 )
               }
             />
+          </div>
+        </div>
 
-            {canOperate ? (
-              <div className="flex flex-wrap items-center justify-end gap-2 pt-1">
-                {drafting ? (
-                  <>
-                    {blockers.length > 0 ? (
-                      <span className="mr-auto text-xs text-muted-foreground">{blockers[0]}</span>
-                    ) : null}
-                    <Button
-                      size="xs"
-                      disabled={busy || blockers.length > 0}
-                      onClick={() =>
-                        void run("Could not approve the plan", () =>
-                          approvePlan({
-                            environmentId,
-                            input: { threadId, expectedRev: plan.rev },
-                          }),
-                        )
-                      }
-                    >
-                      <CheckIcon aria-hidden className="size-3.5" />
-                      Approve and execute
-                    </Button>
-                  </>
-                ) : (
-                  <>
-                    <Button
-                      size="xs"
-                      variant="outline"
-                      disabled={busy}
-                      onClick={() =>
-                        void run("Could not reopen the plan", () =>
-                          revisePlan({ environmentId, input: { threadId } }),
-                        )
-                      }
-                    >
-                      <RotateCcwIcon aria-hidden className="size-3.5" />
-                      Revise
-                    </Button>
-                    {plan.status !== "completed" ? (
-                      <Button
-                        size="xs"
-                        variant="outline"
-                        disabled={busy}
-                        onClick={() =>
-                          void run("Could not close the plan", () =>
-                            completePlan({ environmentId, input: { threadId } }),
-                          )
-                        }
-                      >
-                        Mark complete
-                      </Button>
-                    ) : null}
-                  </>
-                )}
+        {canOperate ? (
+          <div className="flex flex-wrap items-center gap-2 border-t border-border/60 px-4 py-3">
+            {drafting && blockers.length > 0 ? (
+              <ul className="mr-auto flex min-w-0 flex-col gap-1">
+                {blockers.map((blocker) => (
+                  <li
+                    key={blocker}
+                    className="flex items-start gap-1.5 text-xs leading-relaxed text-muted-foreground"
+                  >
+                    <TriangleAlertIcon
+                      aria-hidden
+                      className="mt-0.5 size-3.5 shrink-0 text-warning-foreground"
+                    />
+                    <span>{blocker}</span>
+                  </li>
+                ))}
+              </ul>
+            ) : null}
+            {drafting ? (
+              <>
                 <Button
                   size="xs"
-                  variant="ghost-destructive"
-                  disabled={busy}
-                  onClick={() => setDiscardOpen(true)}
+                  disabled={busy || blockers.length > 0}
+                  onClick={() =>
+                    void run("Could not approve the plan", () =>
+                      approvePlan({
+                        environmentId,
+                        input: { threadId, expectedRev: plan.rev },
+                      }),
+                    )
+                  }
                 >
-                  Discard
+                  <CheckIcon aria-hidden className="size-3.5" />
+                  Approve and execute
                 </Button>
-              </div>
-            ) : null}
+              </>
+            ) : (
+              <>
+                <Button
+                  size="xs"
+                  variant="outline"
+                  disabled={busy}
+                  onClick={() =>
+                    void run("Could not reopen the plan", () =>
+                      revisePlan({ environmentId, input: { threadId } }),
+                    )
+                  }
+                >
+                  <RotateCcwIcon aria-hidden className="size-3.5" />
+                  Revise
+                </Button>
+                {plan.status !== "completed" ? (
+                  <Button
+                    size="xs"
+                    variant="outline"
+                    disabled={busy}
+                    onClick={() =>
+                      void run("Could not close the plan", () =>
+                        completePlan({ environmentId, input: { threadId } }),
+                      )
+                    }
+                  >
+                    Mark complete
+                  </Button>
+                ) : null}
+              </>
+            )}
+            <Button
+              size="xs"
+              variant="ghost-destructive"
+              disabled={busy}
+              onClick={() => setDiscardOpen(true)}
+            >
+              Discard
+            </Button>
           </div>
         ) : null}
       </div>
@@ -446,7 +554,7 @@ function EnabledPlanPanel(props: {
 
 function SectionLabel({ children }: { readonly children: string }) {
   return (
-    <h3 className="mb-1 text-2xs font-semibold uppercase tracking-wide text-muted-foreground">
+    <h3 className="mb-2 text-xs font-semibold uppercase tracking-wider text-muted-foreground">
       {children}
     </h3>
   );
@@ -470,9 +578,12 @@ function ProposalCard(props: {
         </Badge>
         <span className="text-xs text-muted-foreground">Proposed by the agent</span>
       </div>
-      <p className="text-sm">{described.title}</p>
+      <p className="text-sm leading-relaxed whitespace-pre-wrap">{described.title}</p>
       {described.details.map((line) => (
-        <p key={line} className="mt-0.5 text-xs text-muted-foreground">
+        <p
+          key={line}
+          className="mt-1 text-xs leading-relaxed whitespace-pre-wrap text-muted-foreground"
+        >
           {line}
         </p>
       ))}
@@ -670,7 +781,7 @@ function PlanBody(props: {
     );
   }
   return (
-    <div className="flex flex-col gap-3">
+    <div className="flex flex-col gap-6">
       {content.goal === null ? null : (
         <section>
           <SectionLabel>Goal</SectionLabel>
@@ -680,6 +791,7 @@ function PlanBody(props: {
               label="the goal"
               multiline
               busy={props.busy}
+              className="text-base leading-relaxed font-medium whitespace-pre-wrap"
               onSave={onChange && ((text) => onChange(withGoal(content, text)))}
             />
           </div>
@@ -706,9 +818,12 @@ function PlanBody(props: {
       {content.decisions.length === 0 ? null : (
         <section>
           <SectionLabel>Decisions</SectionLabel>
-          <ul className="flex flex-col gap-1.5">
+          <ul className="flex flex-col gap-3">
             {content.decisions.map((decision) => (
-              <li key={decision.id} className="text-sm">
+              <li
+                key={decision.id}
+                className="rounded-xl border border-border/60 bg-background/60 p-3 text-sm"
+              >
                 <div className="flex items-start gap-1.5">
                   {onChange === undefined ? (
                     <Badge size="sm" variant={decision.strength === "hard" ? "default" : "outline"}>
@@ -749,15 +864,44 @@ function PlanBody(props: {
                     value={decision.text}
                     label={`${decision.id}`}
                     busy={props.busy}
+                    className="font-medium leading-relaxed whitespace-pre-wrap"
                     onSave={
                       onChange && ((text) => onChange(withDecision(content, decision.id, { text })))
                     }
                     onRemove={onChange && (() => onChange(withoutDecision(content, decision.id)))}
                   />
                 </div>
-                <p className="ml-1 mt-0.5 text-xs text-muted-foreground">
-                  {decision.rationale} ({decision.principles.join(", ")})
-                </p>
+                <div className="mt-2 flex flex-col gap-2 pl-1">
+                  <div className="flex items-start gap-1.5">
+                    <span className="shrink-0 text-sm text-muted-foreground">Why:</span>
+                    <InlineText
+                      value={decision.rationale}
+                      label={`${decision.id} rationale`}
+                      multiline
+                      busy={props.busy}
+                      className="text-sm leading-relaxed text-muted-foreground whitespace-pre-wrap"
+                      onSave={
+                        onChange &&
+                        ((text) =>
+                          onChange(withDecision(content, decision.id, { rationale: text })))
+                      }
+                    />
+                  </div>
+                  <div className="flex flex-wrap items-center gap-1">
+                    <span className="mr-0.5 text-xs text-muted-foreground">Principles</span>
+                    {decision.principles.map((principle, index) => (
+                      <Badge key={`${principle}:${index}`} size="sm" variant="outline">
+                        {principle}
+                      </Badge>
+                    ))}
+                  </div>
+                  {decision.alternativesConsidered.length === 0 ? null : (
+                    <p className="text-xs leading-relaxed text-muted-foreground">
+                      <span className="font-medium">Instead of:</span>{" "}
+                      {decision.alternativesConsidered.join("; ")}
+                    </p>
+                  )}
+                </div>
               </li>
             ))}
           </ul>
@@ -766,11 +910,14 @@ function PlanBody(props: {
       {content.rejected.length === 0 ? null : (
         <section>
           <SectionLabel>Rejected</SectionLabel>
-          <ul className="flex flex-col gap-1">
+          <ul className="flex flex-col gap-2.5">
             {content.rejected.map((entry) => (
               <li key={entry.id} className="flex items-start gap-1.5 text-sm text-muted-foreground">
                 <span className="min-w-0 flex-1">
-                  <span className="line-through">{entry.text}</span> — {entry.reason}
+                  <span className="block leading-relaxed line-through decoration-muted-foreground/50">
+                    {entry.text}
+                  </span>
+                  <span className="mt-0.5 block text-xs leading-relaxed">{entry.reason}</span>
                 </span>
                 {onChange === undefined ? null : (
                   <Button
@@ -791,10 +938,10 @@ function PlanBody(props: {
       {content.openQuestions.length === 0 ? null : (
         <section>
           <SectionLabel>Open questions</SectionLabel>
-          <ul className="flex flex-col gap-1">
+          <ul className="flex flex-col gap-2">
             {content.openQuestions.map((question) => (
               <li key={question.id} className="flex items-start gap-1.5 text-sm">
-                <span className="min-w-0 flex-1">{question.text}</span>
+                <span className="min-w-0 flex-1 leading-relaxed">{question.text}</span>
                 {onChange === undefined ? null : (
                   <Button
                     size="xs"
@@ -815,7 +962,7 @@ function PlanBody(props: {
       {content.steps.length === 0 ? null : (
         <section>
           <SectionLabel>Steps</SectionLabel>
-          <ol className="flex flex-col gap-1.5">
+          <ol className="flex flex-col gap-3">
             {content.steps.map((step) => (
               <StepRow
                 key={step.id}
@@ -826,6 +973,32 @@ function PlanBody(props: {
                 onControl={(action) => props.onStepControl(step.id, action)}
                 onRename={onChange && ((title) => onChange(withStep(content, step.id, { title })))}
                 onRemove={onChange && (() => onChange(withoutStep(content, step.id)))}
+                onEditDescription={
+                  onChange &&
+                  ((description) => onChange(withStep(content, step.id, { description })))
+                }
+                onEditCheck={
+                  onChange &&
+                  ((index, spec) => onChange(withStepCheck(content, step.id, index, spec)))
+                }
+                onRemoveCheck={
+                  onChange && ((index) => onChange(withoutStepCheck(content, step.id, index)))
+                }
+                onAddCheck={onChange && (() => onChange(withAddedStepCheck(content, step.id)))}
+                onEditScope={
+                  onChange && ((scope) => onChange(withStep(content, step.id, { scope })))
+                }
+                onToggleDecisionRef={
+                  onChange &&
+                  ((decisionId) =>
+                    onChange(
+                      withStep(content, step.id, {
+                        decisionRefs: step.decisionRefs.includes(decisionId)
+                          ? step.decisionRefs.filter((ref) => ref !== decisionId)
+                          : [...step.decisionRefs, decisionId],
+                      }),
+                    ))
+                }
               />
             ))}
           </ol>
@@ -847,13 +1020,14 @@ function TextList(props: {
   return (
     <section>
       <SectionLabel>{props.label}</SectionLabel>
-      <ul className="flex flex-col gap-1">
+      <ul className="flex flex-col gap-2">
         {props.items.map((item, index) => (
           <li key={`${index}:${item}`} className="flex text-sm">
             <InlineText
               value={item}
               label={`${props.label.toLowerCase()} ${index + 1}`}
               busy={props.busy}
+              className="leading-relaxed whitespace-pre-wrap"
               onSave={onSave && ((text) => onSave(index, text))}
               onRemove={onRemove && (() => onRemove(index))}
             />
@@ -872,9 +1046,17 @@ function StepRow(props: {
   readonly onControl: (action: "skip" | "reset") => void;
   readonly onRename: ((title: string) => void) | undefined;
   readonly onRemove: (() => void) | undefined;
+  readonly onEditDescription: ((description: string) => void) | undefined;
+  readonly onEditCheck: ((index: number, spec: string) => void) | undefined;
+  readonly onRemoveCheck: ((index: number) => void) | undefined;
+  readonly onAddCheck: (() => void) | undefined;
+  readonly onEditScope: ((scope: ReadonlyArray<string>) => void) | undefined;
+  readonly onToggleDecisionRef: ((decisionId: string) => void) | undefined;
 }) {
   const status = stepStatusOf(props.plan, props.step.id);
   const finished = status === "done" || status === "skipped";
+  const state = props.plan.stepStates.find((entry) => entry.stepId === props.step.id);
+  const checkResults = state?.checkResults ?? [];
   return (
     <li
       className="flex items-start gap-2 text-sm"
@@ -901,16 +1083,179 @@ function StepRow(props: {
             value={props.step.title}
             label={props.step.id}
             busy={props.busy}
-            className={cn(finished ? "text-muted-foreground" : "")}
+            className={cn("font-medium leading-relaxed", finished ? "text-muted-foreground" : "")}
             onSave={props.onRename}
             onRemove={props.onRemove}
           />
         </div>
-        {props.step.checks.map((check) => (
-          <p key={`${check.type}:${check.spec}`} className="text-xs text-muted-foreground">
-            {check.type}: {check.spec}
+        {props.onEditDescription === undefined ? (
+          <p className="mt-1 text-sm leading-relaxed whitespace-pre-wrap text-muted-foreground">
+            {props.step.description}
           </p>
-        ))}
+        ) : (
+          <div className="mt-1 flex text-sm">
+            <InlineText
+              value={props.step.description}
+              label={`${props.step.id} description`}
+              multiline
+              busy={props.busy}
+              className="text-sm leading-relaxed whitespace-pre-wrap text-muted-foreground"
+              onSave={props.onEditDescription}
+            />
+          </div>
+        )}
+        {props.step.checks.length === 0 && props.onAddCheck === undefined ? null : (
+          <ul className="mt-1.5 flex flex-col gap-0.5">
+            {props.step.checks.map((check, index) => (
+              <li
+                key={`${check.type}:${check.spec}:${index}`}
+                className="flex items-start gap-1 text-xs"
+              >
+                <span className="mt-0.5 shrink-0 font-medium text-muted-foreground">
+                  {check.type}
+                </span>
+                {props.onEditCheck === undefined ? (
+                  <span className="min-w-0 flex-1 leading-relaxed whitespace-pre-wrap text-muted-foreground">
+                    {check.spec}
+                  </span>
+                ) : (
+                  <InlineText
+                    value={check.spec}
+                    label={`${props.step.id} check ${index + 1}`}
+                    busy={props.busy}
+                    className="leading-relaxed whitespace-pre-wrap text-muted-foreground"
+                    onSave={(spec) => props.onEditCheck?.(index, spec)}
+                    onRemove={
+                      props.onRemoveCheck === undefined
+                        ? undefined
+                        : () => props.onRemoveCheck?.(index)
+                    }
+                  />
+                )}
+              </li>
+            ))}
+            {props.onAddCheck === undefined ? null : (
+              <li>
+                <Button
+                  size="xs"
+                  variant="ghost-muted"
+                  disabled={props.busy}
+                  onClick={props.onAddCheck}
+                >
+                  <PlusIcon aria-hidden className="size-3.5" />
+                  Add check
+                </Button>
+              </li>
+            )}
+          </ul>
+        )}
+        {checkResults.length === 0 ? null : (
+          <ul className="mt-1.5 flex flex-col gap-0.5">
+            {checkResults.map((result, index) => (
+              <li
+                key={`${result.type}:${result.spec}:${index}`}
+                className="flex items-start gap-1.5 text-xs leading-relaxed"
+              >
+                {result.status === "passed" ? (
+                  <CheckIcon
+                    aria-hidden
+                    className="mt-0.5 size-3.5 shrink-0 text-success-foreground"
+                  />
+                ) : result.status === "failed" ? (
+                  <XIcon aria-hidden className="mt-0.5 size-3.5 shrink-0 text-destructive" />
+                ) : (
+                  <TriangleAlertIcon
+                    aria-hidden
+                    className="mt-0.5 size-3.5 shrink-0 text-warning-foreground"
+                  />
+                )}
+                <span className="min-w-0 whitespace-pre-wrap">
+                  <span className="font-medium">{result.type}</span>: {result.spec}{" "}
+                  <span className="text-muted-foreground">— {result.detail}</span>
+                </span>
+              </li>
+            ))}
+          </ul>
+        )}
+        {state?.evidence ? (
+          <p className="mt-1.5 text-xs leading-relaxed whitespace-pre-wrap text-muted-foreground">
+            <span className="font-medium text-foreground/80">Evidence:</span> {state.evidence}
+          </p>
+        ) : null}
+        {props.step.scope.length === 0 &&
+        props.step.decisionRefs.length === 0 &&
+        props.onEditScope === undefined ? null : (
+          <div className="mt-1 flex flex-col gap-1 text-xs leading-relaxed text-muted-foreground">
+            {props.step.scope.length === 0 && props.onEditScope === undefined ? null : (
+              <div className="flex items-start gap-1">
+                <span className="shrink-0">Changes only:</span>
+                {props.onEditScope === undefined ? (
+                  <span className="min-w-0 flex-1">{props.step.scope.join(", ")}</span>
+                ) : (
+                  <InlineText
+                    value={props.step.scope.join(", ")}
+                    label={`${props.step.id} scope`}
+                    busy={props.busy}
+                    className="flex-1"
+                    onSave={(text) =>
+                      props.onEditScope?.(
+                        text
+                          .split(",")
+                          .map((entry) => entry.trim())
+                          .filter((entry) => entry !== ""),
+                      )
+                    }
+                  />
+                )}
+              </div>
+            )}
+            {props.step.decisionRefs.length === 0 &&
+            props.onToggleDecisionRef === undefined ? null : (
+              <div className="flex flex-wrap items-center gap-1">
+                <span>Uses</span>
+                {props.step.decisionRefs.map((ref) => (
+                  <span
+                    key={ref}
+                    className="inline-flex items-center gap-0.5 rounded-md border border-border/60 px-1.5 py-0.5"
+                  >
+                    {ref}
+                    {props.onToggleDecisionRef === undefined ? null : (
+                      <button
+                        type="button"
+                        aria-label={`Remove ${ref} from ${props.step.id}`}
+                        disabled={props.busy}
+                        onClick={() => props.onToggleDecisionRef?.(ref)}
+                      >
+                        <XIcon aria-hidden className="size-3" />
+                      </button>
+                    )}
+                  </span>
+                ))}
+                {props.onToggleDecisionRef === undefined ? null : (
+                  <select
+                    aria-label={`Add a decision to ${props.step.id}`}
+                    disabled={props.busy}
+                    className="rounded-md border border-border/60 bg-transparent px-1 py-0.5 text-xs"
+                    value=""
+                    onChange={(event) => {
+                      if (event.target.value !== "")
+                        props.onToggleDecisionRef?.(event.target.value);
+                    }}
+                  >
+                    <option value="">+ decision</option>
+                    {props.plan.content.decisions
+                      .filter((decision) => !props.step.decisionRefs.includes(decision.id))
+                      .map((decision) => (
+                        <option key={decision.id} value={decision.id}>
+                          {decision.id}
+                        </option>
+                      ))}
+                  </select>
+                )}
+              </div>
+            )}
+          </div>
+        )}
       </div>
       {props.controls ? (
         status === "pending" || status === "running" ? (

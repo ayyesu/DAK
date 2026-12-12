@@ -5,16 +5,17 @@ import {
   allStepsFinished,
   applyPlanChange,
   approvalProblems,
-  budgetProblem,
   currentStep,
   emptyPlanContent,
+  globMatches,
   nextPlanId,
   normalizePlanText,
   pendingStepState,
   reconcileStepStates,
+  renderPlanIndex,
   renderPlanningContext,
-  renderStableBlock,
   renderStepBlock,
+  scopeViolations,
   structuralProblems,
   versionHash,
 } from "./PlanLogic.ts";
@@ -166,7 +167,7 @@ it("finds dangling references and dependency loops", () => {
   expect(structuralProblems(dangling).join(" ")).toContain("D-9");
 });
 
-it("a plan over the context budget is refused with advice to split it", () => {
+it("the plan index names decisions and steps without sending their detail", () => {
   let content = approvable();
   for (let index = 0; index < 40; index += 1) {
     content = apply(content, {
@@ -176,8 +177,13 @@ it("a plan over the context budget is refused with advice to split it", () => {
       ),
     });
   }
-  expect(budgetProblem(content)).toContain("Split it into phases");
-  expect(budgetProblem(approvable())).toBeNull();
+  const index = renderPlanIndex({ version: 1, hash: versionHash(content), content });
+  expect(index).toContain("D-1 (hard)");
+  expect(index).toContain("D-41 (hard)");
+  expect(index).toContain("- S-1: Add revision column");
+  expect(index).not.toContain("keep every boundary explicit");
+  expect(index).not.toContain("It keeps writes idempotent");
+  expect(index).toContain("dak_plan_get");
 });
 
 it("picks the running step first, then the first step whose dependencies finished", () => {
@@ -220,10 +226,10 @@ it("a new version keeps progress for unchanged steps and restarts changed ones",
   expect(reconciled[1]).toMatchObject({ stepId: "S-2", status: "pending" });
 });
 
-it("the stable block does not change while steps progress, so provider caches keep hitting it", () => {
+it("the plan index does not change while steps progress, so provider caches keep hitting it", () => {
   const content = approvable();
   const hash = versionHash(content);
-  const stable = renderStableBlock({ version: 1, hash, content });
+  const index = renderPlanIndex({ version: 1, hash, content });
   const fresh = renderStepBlock({
     content,
     states: [pendingStepState("S-1"), pendingStepState("S-2")],
@@ -234,22 +240,104 @@ it("the stable block does not change while steps progress, so provider caches ke
   });
   expect(fresh).toContain('<current-step id="S-1"');
   expect(later).toContain('<current-step id="S-2"');
-  expect(renderStableBlock({ version: 1, hash, content })).toBe(stable);
-  expect(stable).not.toContain("progress");
-  expect(stable).toContain("dak_plan_request_deviation");
+  expect(renderPlanIndex({ version: 1, hash, content })).toBe(index);
+  expect(index).not.toContain("progress");
+  expect(index).toContain("dak_plan_request_deviation");
+  // The step block carries the current step's own hard decisions in full.
+  expect(fresh).toContain("D-1: Use optimistic concurrency (why: It keeps writes idempotent.)");
+  expect(later).not.toContain("D-1: Use optimistic concurrency");
 });
 
-it("the approved plan lists hard decisions and rejections, and keeps soft ones for their steps", () => {
+it("the plan index lists decisions by id and strength, and keeps rejected text for retrieval", () => {
   let content = approvable();
+  content = apply(content, { type: "addConstraint", text: "No new dependencies" });
+  content = apply(content, { type: "addNonGoal", text: "No UI work" });
   content = apply(content, {
     type: "addDecision",
     decision: decisionDraft("Prefer small functions", { strength: "soft" }),
   });
   content = apply(content, { type: "addRejected", text: "Use a global lock", reason: "Too slow." });
-  const stable = renderStableBlock({ version: 2, hash: versionHash(content), content });
-  expect(stable).toContain("D-1: Use optimistic concurrency");
-  expect(stable).not.toContain("Prefer small functions");
-  expect(stable).toContain("R-1: Use a global lock (Too slow.)");
+  const index = renderPlanIndex({ version: 2, hash: versionHash(content), content });
+  expect(index).toContain("Decisions: D-1 (hard), D-2 (soft)");
+  expect(index).not.toContain("Use optimistic concurrency");
+  expect(index).not.toContain("Prefer small functions");
+  // Global rules ride in the index; rejected approaches appear by title, reasons on retrieval.
+  expect(index).toContain("- No new dependencies");
+  expect(index).toContain("- No UI work");
+  expect(index).toContain("- R-1: Use a global lock");
+  expect(index).not.toContain("Too slow.");
+});
+
+it("repairs accepted entries: demote, remove, and edit by id", () => {
+  let content = approvable();
+  content = apply(content, { type: "addRejected", text: "Use a global lock", reason: "Too slow." });
+  content = apply(content, { type: "addConstraint", text: "No new dependencies" });
+
+  const demoted = apply(content, { type: "editDecision", decisionId: "D-1", strength: "soft" });
+  expect(demoted.decisions[0]?.strength).toBe("soft");
+  expect(
+    applyPlanChange(content, { type: "editDecision", decisionId: "D-1", strength: "hard" }),
+  ).toMatchObject({
+    ok: false,
+    reason: "invalid",
+  });
+  expect(
+    applyPlanChange(content, { type: "editDecision", decisionId: "D-9", text: "x" }),
+  ).toMatchObject({
+    ok: false,
+    reason: "not_found",
+  });
+
+  const removedDecision = apply(content, { type: "removeDecision", decisionId: "D-1" });
+  expect(removedDecision.decisions).toEqual([]);
+  expect(removedDecision.steps[0]?.decisionRefs).toEqual([]);
+
+  const removedRejected = apply(content, { type: "removeRejected", rejectedId: "R-1" });
+  expect(removedRejected.rejected).toEqual([]);
+
+  const editedStep = apply(content, {
+    type: "editStep",
+    stepId: "S-1",
+    scope: ["src/**"],
+    checks: [{ type: "manual", spec: "Confirm the column exists" }],
+  });
+  expect(editedStep.steps[0]?.scope).toEqual(["src/**"]);
+  expect(editedStep.steps[0]?.checks).toEqual([
+    { type: "manual", spec: "Confirm the column exists" },
+  ]);
+  expect(
+    applyPlanChange(content, { type: "editStep", stepId: "S-1", decisionRefs: ["D-9"] }),
+  ).toMatchObject({ ok: false, reason: "invalid" });
+  expect(
+    applyPlanChange(content, { type: "editStep", stepId: "S-1", dependsOn: ["S-2"] }),
+  ).toMatchObject({ ok: false, reason: "invalid" });
+
+  const removedStep = apply(content, { type: "removeStep", stepId: "S-1" });
+  expect(removedStep.steps.map((step) => step.id)).toEqual(["S-2"]);
+  expect(removedStep.steps[0]?.dependsOn).toEqual([]);
+
+  const removedItem = apply(content, {
+    type: "removeListItem",
+    section: "constraints",
+    text: "No new dependencies",
+  });
+  expect(removedItem.constraints).toEqual([]);
+  expect(
+    applyPlanChange(content, { type: "removeListItem", section: "nonGoals", text: "Nope" }),
+  ).toMatchObject({ ok: false, reason: "not_found" });
+});
+
+it("matches scope globs against changed paths", () => {
+  expect(globMatches("src/**", "src/a/b.ts")).toBe(true);
+  expect(globMatches("src/**", "src/a.ts")).toBe(true);
+  expect(globMatches("src/**", "other/a.ts")).toBe(false);
+  expect(globMatches("**/*.ts", "a.ts")).toBe(true);
+  expect(globMatches("**/*.ts", "x/y/a.ts")).toBe(true);
+  expect(globMatches("src/*.ts", "src/a.ts")).toBe(true);
+  expect(globMatches("src/*.ts", "src/x/a.ts")).toBe(false);
+  expect(globMatches("exact.txt", "exact.txt")).toBe(true);
+  expect(scopeViolations([], ["any/thing.ts"])).toEqual([]);
+  expect(scopeViolations(["src/**"], ["src/a.ts", "docs/b.md"])).toEqual(["docs/b.md"]);
 });
 
 it("the planning context carries the draft and what the user already dismissed", () => {
@@ -262,6 +350,8 @@ it("the planning context carries the draft and what the user already dismissed",
   expect(text).toContain("D-1 [hard]: Use optimistic concurrency");
   expect(text).toContain("Use a message queue");
   expect(text).toContain("dak_plan_propose");
+  expect(text).toContain("not sent in full");
+  expect(text).toContain("dak_plan_get");
 });
 
 it("hashes the same plan identically and a changed plan differently", () => {

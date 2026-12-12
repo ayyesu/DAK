@@ -134,6 +134,7 @@ function renderTabs(
       onAddFiles={() => undefined}
       onAddDevice={() => undefined}
       onAddDesign={() => undefined}
+      onAddPlan={() => undefined}
       browserAvailable
       terminalAvailable={false}
       diffAvailable={false}
@@ -142,6 +143,7 @@ function renderTabs(
       pullRequestsAvailable={false}
       deviceAvailable={false}
       designAvailable={false}
+      planAvailable={false}
     >
       <div>content</div>
     </RightPanelTabs>,

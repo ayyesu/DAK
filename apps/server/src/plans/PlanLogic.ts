@@ -2,7 +2,6 @@
 import * as NodeCrypto from "node:crypto";
 
 import {
-  PLAN_STABLE_BLOCK_TOKEN_BUDGET,
   PLAN_STEP_BLOCK_TOKEN_BUDGET,
   type PlanContent,
   type PlanErrorReason,
@@ -45,10 +44,6 @@ export function normalizePlanText(text: string): string {
     .replaceAll(/\s+/g, " ")
     .trim()
     .replace(/[.!?;:,]+$/, "");
-}
-
-function estimateTokens(text: string): number {
-  return Math.ceil(text.length / 4);
 }
 
 /** Ids count up per prefix and are never reused while the item they named exists. */
@@ -226,6 +221,103 @@ export function applyPlanChange(
         ...content,
         openQuestions: content.openQuestions.filter((entry) => entry.id !== change.questionId),
       });
+    case "editDecision": {
+      const decision = content.decisions.find((entry) => entry.id === change.decisionId);
+      if (decision === undefined) {
+        return fail("not_found", `${change.decisionId} is not a decision.`);
+      }
+      const nextDecision = {
+        ...decision,
+        ...(change.text === undefined ? {} : { text: change.text }),
+        ...(change.rationale === undefined ? {} : { rationale: change.rationale }),
+        ...(change.strength === undefined ? {} : { strength: change.strength }),
+      };
+      if (JSON.stringify(nextDecision) === JSON.stringify(decision)) {
+        return fail("invalid", `That edit changes nothing about ${decision.id}.`);
+      }
+      return ok({
+        ...content,
+        decisions: content.decisions.map((entry) =>
+          entry.id === decision.id ? nextDecision : entry,
+        ),
+      });
+    }
+    case "removeDecision": {
+      if (!content.decisions.some((entry) => entry.id === change.decisionId)) {
+        return fail("not_found", `${change.decisionId} is not a decision.`);
+      }
+      return ok({
+        ...content,
+        decisions: content.decisions.filter((entry) => entry.id !== change.decisionId),
+        steps: content.steps.map((step) => ({
+          ...step,
+          decisionRefs: step.decisionRefs.filter((ref) => ref !== change.decisionId),
+        })),
+      });
+    }
+    case "removeRejected": {
+      if (!content.rejected.some((entry) => entry.id === change.rejectedId)) {
+        return fail("not_found", `${change.rejectedId} is not a rejected alternative.`);
+      }
+      return ok({
+        ...content,
+        rejected: content.rejected.filter((entry) => entry.id !== change.rejectedId),
+      });
+    }
+    case "editStep": {
+      const step = content.steps.find((entry) => entry.id === change.stepId);
+      if (step === undefined) {
+        return fail("not_found", `${change.stepId} is not a step.`);
+      }
+      const nextStep = {
+        ...step,
+        ...(change.title === undefined ? {} : { title: change.title }),
+        ...(change.description === undefined ? {} : { description: change.description }),
+        ...(change.checks === undefined ? {} : { checks: change.checks }),
+        ...(change.scope === undefined ? {} : { scope: change.scope }),
+        ...(change.decisionRefs === undefined ? {} : { decisionRefs: change.decisionRefs }),
+        ...(change.dependsOn === undefined ? {} : { dependsOn: change.dependsOn }),
+      };
+      if (JSON.stringify(nextStep) === JSON.stringify(step)) {
+        return fail("invalid", `That edit changes nothing about ${step.id}.`);
+      }
+      const candidate = {
+        ...content,
+        steps: content.steps.map((entry) => (entry.id === step.id ? nextStep : entry)),
+      };
+      const problems = structuralProblems(candidate);
+      return problems.length > 0 ? fail("invalid", problems.join(" ")) : ok(candidate);
+    }
+    case "removeStep": {
+      if (!content.steps.some((entry) => entry.id === change.stepId)) {
+        return fail("not_found", `${change.stepId} is not a step.`);
+      }
+      return ok({
+        ...content,
+        steps: content.steps
+          .filter((entry) => entry.id !== change.stepId)
+          .map((entry) => ({
+            ...entry,
+            dependsOn: entry.dependsOn.filter((ref) => ref !== change.stepId),
+          })),
+      });
+    }
+    case "removeListItem": {
+      const wanted = normalizePlanText(change.text);
+      const index = content[change.section].findIndex(
+        (entry) => normalizePlanText(entry) === wanted,
+      );
+      if (index < 0) {
+        return fail(
+          "not_found",
+          `That ${change.section === "constraints" ? "constraint" : "non-goal"} is not in the plan.`,
+        );
+      }
+      return ok({
+        ...content,
+        [change.section]: content[change.section].filter((_, at) => at !== index),
+      });
+    }
   }
 }
 
@@ -246,6 +338,16 @@ export function proposalSubject(change: PlanProposalChange): string {
       return change.step.title;
     case "resolveQuestion":
       return change.questionId;
+    case "editDecision":
+    case "removeDecision":
+      return change.decisionId;
+    case "removeRejected":
+      return change.rejectedId;
+    case "editStep":
+    case "removeStep":
+      return change.stepId;
+    case "removeListItem":
+      return change.text;
   }
 }
 
@@ -399,12 +501,52 @@ export function allStepsFinished(
 const clip = (text: string, limit: number) =>
   text.length <= limit ? text : `${text.slice(0, limit - 1).trimEnd()}…`;
 
+/** Whether a workspace-relative path matches one scope glob (`**`, `*`, `?`). */
+export function globMatches(pattern: string, path: string): boolean {
+  const normalizedPattern = pattern.replaceAll("\\", "/").replace(/^\.\//, "");
+  const normalizedPath = path.replaceAll("\\", "/").replace(/^\.\//, "");
+  const escape = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  let source = "^";
+  for (let index = 0; index < normalizedPattern.length; index += 1) {
+    const char = normalizedPattern[index]!;
+    if (char === "*") {
+      if (normalizedPattern[index + 1] === "*") {
+        if (normalizedPattern[index + 2] === "/") {
+          source += "(?:.*/)?";
+          index += 2;
+        } else {
+          source += ".*";
+          index += 1;
+        }
+      } else {
+        source += "[^/]*";
+      }
+    } else if (char === "?") {
+      source += "[^/]";
+    } else {
+      source += escape(char);
+    }
+  }
+  return new RegExp(`${source}$`).test(normalizedPath);
+}
+
+/** Changed files outside every scope glob; empty scope means unscoped (no violations). */
+export function scopeViolations(
+  scope: ReadonlyArray<string>,
+  changedFiles: ReadonlyArray<string>,
+): ReadonlyArray<string> {
+  if (scope.length === 0) return [];
+  return changedFiles.filter((file) => !scope.some((pattern) => globMatches(pattern, file)));
+}
+
 /**
- * The always-present part of an approved plan. It carries nothing that changes
- * while steps run, so its text is identical on every turn of a version and a
- * provider's prompt cache keeps hitting it.
+ * The index of an approved plan: its name, decision ids, and step titles, and
+ * nothing else. The full text is retrieved with `dak_plan_get` when the agent
+ * needs it, so a long plan costs the same index on every turn however much
+ * detail it carries. It changes only when the plan version does, so provider
+ * prompt caches keep hitting it between versions.
  */
-export function renderStableBlock(input: {
+export function renderPlanIndex(input: {
   readonly version: number;
   readonly hash: string;
   readonly content: PlanContent;
@@ -412,32 +554,30 @@ export function renderStableBlock(input: {
   const { content } = input;
   const lines: Array<string> = [
     `<thread-plan version="${input.version}" hash="${input.hash}">`,
-    "This thread follows an approved plan. Follow it exactly. If a step cannot be done as written, or a decision turns out to be wrong, call dak_plan_request_deviation and stop work on that step. Do not work around the plan or bring back a rejected approach.",
+    "This thread follows an approved plan, retrieved on demand rather than sent in full. The current step and its decisions are below. Before acting on any other decision or step, call dak_plan_get with its id. If a step cannot be done as written, or a decision turns out to be wrong, call dak_plan_request_deviation and stop work on that step. Do not work around the plan or bring back a rejected approach.",
   ];
-  if (content.goal !== null) lines.push(`Goal: ${content.goal}`);
-  if (content.nonGoals.length > 0) {
-    lines.push("Non-goals:", ...content.nonGoals.map((text) => `- ${text}`));
-  }
+  if (content.goal !== null) lines.push(`Goal: ${clip(content.goal, 400)}`);
   if (content.constraints.length > 0) {
-    lines.push("Constraints:", ...content.constraints.map((text) => `- ${text}`));
+    lines.push("Constraints:", ...content.constraints.map((text) => `- ${clip(text, 160)}`));
   }
-  const hard = content.decisions.filter((decision) => decision.strength === "hard");
-  if (hard.length > 0) {
+  if (content.nonGoals.length > 0) {
+    lines.push("Not doing:", ...content.nonGoals.map((text) => `- ${clip(text, 160)}`));
+  }
+  if (content.decisions.length > 0) {
     lines.push(
-      "Decisions to follow exactly:",
-      ...hard.map((decision) => `- ${decision.id}: ${decision.text} (why: ${decision.rationale})`),
+      `Decisions: ${content.decisions.map((decision) => `${decision.id} (${decision.strength})`).join(", ")}`,
     );
   }
   if (content.rejected.length > 0) {
     lines.push(
       "Rejected, do not use:",
-      ...content.rejected.map((entry) => `- ${entry.id}: ${entry.text} (${entry.reason})`),
+      ...content.rejected.map((entry) => `- ${entry.id}: ${clip(entry.text, 90)}`),
     );
   }
   lines.push(
     "Steps, in order:",
-    ...content.steps.map((step) => `- ${step.id}: ${step.title}`),
-    "Call dak_plan_get for any step's full detail.",
+    ...content.steps.map((step) => `- ${step.id}: ${clip(step.title, 90)}`),
+    "Call dak_plan_get with a decision or step id for its full detail, and includeRejected for the rejected list.",
     "</thread-plan>",
   );
   return lines.join("\n");
@@ -458,6 +598,9 @@ export function renderStepBlock(input: {
       ? `<plan-progress>${finished} of ${content.steps.length} steps finished. Report the result to the user.</plan-progress>`
       : `<plan-progress>${finished} of ${content.steps.length} steps finished. No step can start yet; check dependencies with dak_plan_get.</plan-progress>`;
   }
+  const hard = content.decisions.filter(
+    (decision) => decision.strength === "hard" && step.decisionRefs.includes(decision.id),
+  );
   const soft = content.decisions.filter(
     (decision) => decision.strength === "soft" && step.decisionRefs.includes(decision.id),
   );
@@ -468,6 +611,14 @@ export function renderStepBlock(input: {
     step.scope.length > 0
       ? `Change only files matching: ${step.scope.join(", ")}`
       : "No file scope is set for this step.",
+    ...(hard.length > 0
+      ? [
+          "Decisions to follow exactly:",
+          ...hard.map(
+            (decision) => `- ${decision.id}: ${decision.text} (why: ${decision.rationale})`,
+          ),
+        ]
+      : []),
     "Checks:",
     ...step.checks.map((check, index) => `${index + 1}. [${check.type}] ${check.spec}`),
     ...(soft.length > 0
@@ -483,18 +634,6 @@ export function renderStepBlock(input: {
     : `${clip(text, cap - 80)}\n(Cut for length: call dak_plan_get for the full step.)\n</current-step>`;
 }
 
-/** Tokens the stable block takes; approval refuses a plan over the budget. */
-function stableBlockTokens(content: PlanContent): number {
-  return estimateTokens(renderStableBlock({ version: 1, hash: "000000000000", content }));
-}
-
-export function budgetProblem(content: PlanContent): string | null {
-  const tokens = stableBlockTokens(content);
-  return tokens <= PLAN_STABLE_BLOCK_TOKEN_BUDGET
-    ? null
-    : `The plan takes about ${tokens} tokens of the agent's context on every turn, over the ${PLAN_STABLE_BLOCK_TOKEN_BUDGET} allowed. Split it into phases, or shorten the decisions.`;
-}
-
 /** What the agent is told while a plan is still being built. */
 export function renderPlanningContext(input: {
   readonly rev: number;
@@ -508,6 +647,7 @@ export function renderPlanningContext(input: {
     "This thread is building a plan with the user. Nothing is saved until the user accepts it.",
     "When the conversation reaches a conclusion, call dak_plan_propose once for it: a goal, constraint, decision, rejected alternative, step, or open question. Propose conclusions the user agreed to or clearly leaned toward, never ideas still being explored.",
     "Before proposing a decision, check it against the goal, the constraints, the project's conventions and sound engineering principles such as single responsibility, idempotency, least privilege, reversibility and testability. Name the principles it serves and the alternatives it beat. When the user rules an approach out, propose it as rejected with the reason.",
+    "When approved, the plan is not sent in full: each turn carries an index (goal, decision ids, step titles), the current step with its decisions, and dak_plan_get for anything else the agent selects. Retrieved text still enters the agent's context, so keep decisions concise anyway and put step detail in the steps.",
     "Do not change files while planning unless the user asks.",
     "Draft so far:",
     `Goal: ${content.goal === null ? "not set" : line(content.goal)}`,

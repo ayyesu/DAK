@@ -2251,6 +2251,7 @@ function PullRequestsRouteView() {
             onAddPullRequests={() => undefined}
             onAddDevice={() => undefined}
             onAddDesign={() => undefined}
+            onAddPlan={() => undefined}
             browserAvailable={false}
             terminalAvailable={false}
             diffAvailable={false}
@@ -2259,6 +2260,7 @@ function PullRequestsRouteView() {
             pullRequestsAvailable={false}
             deviceAvailable={false}
             designAvailable={false}
+            planAvailable={false}
             pullRequestStatusSeeds={listedPullRequestTabStatuses}
           >
             <PullRequestDetailPanel

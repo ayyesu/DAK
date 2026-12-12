@@ -941,6 +941,8 @@ type ShellThreadRow = {
   readonly latest_user_message_at: string | null;
   readonly latest_user_authored_message_at: string | null;
   readonly has_actionable_proposed_plan: number;
+  readonly plan_status: string | null;
+  readonly plan_pending_count: number;
   readonly item_count: number;
   readonly runless_item_count: number;
 };
@@ -1464,6 +1466,10 @@ export function threadShellFromProjection(
     hasActionableProposedPlan: projection.plans.some(
       (plan) => plan.kind === "proposed_plan" && plan.status === "active",
     ),
+    // Plan status is joined from the plan tables at the shell-row read; a
+    // projection-built shell has not read them, so it reports unknown.
+    planStatus: null,
+    planPendingCount: 0,
     pendingBackgroundTasks: [...pendingBackgroundTasks],
     providerInstanceHistory: providerInstanceHistoryForShell({
       threadId: projection.thread.id,
@@ -1559,6 +1565,8 @@ type ShellThreadState = {
   readonly latestUserMessageAt: DateTime.Utc | null;
   readonly latestUserAuthoredMessageAt: DateTime.Utc | null;
   readonly hasActionableProposedPlan: boolean;
+  readonly planStatus: "drafting" | "approved" | "executing" | "completed" | null;
+  readonly planPendingCount: number;
   readonly pendingBackgroundTasks: OrchestrationV2ThreadShell["pendingBackgroundTasks"];
   readonly providerInstanceHistory: OrchestrationV2ThreadShell["providerInstanceHistory"];
   readonly goal: OrchestrationV2ThreadShell["goal"];
@@ -1728,6 +1736,8 @@ function shellFromState(input: {
     latestUserMessageAt: input.state.latestUserMessageAt,
     latestUserAuthoredMessageAt: input.state.latestUserAuthoredMessageAt,
     hasActionableProposedPlan: input.state.hasActionableProposedPlan,
+    planStatus: input.state.planStatus,
+    planPendingCount: input.state.planPendingCount,
     pendingBackgroundTasks: input.state.pendingBackgroundTasks,
     providerInstanceHistory: input.state.providerInstanceHistory,
     goal: input.state.goal,
@@ -5071,6 +5081,15 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
                   AND plan.kind = 'proposed_plan'
                   AND plan.status = 'active'
               ) AS has_actionable_proposed_plan,
+              (
+                SELECT tp.status FROM thread_plans tp WHERE tp.thread_id = t.thread_id
+              ) AS plan_status,
+              (
+                (SELECT COUNT(*) FROM thread_plan_proposals pp
+                  WHERE pp.thread_id = t.thread_id AND pp.status = 'pending')
+                + (SELECT COUNT(*) FROM thread_plan_deviations dd
+                  WHERE dd.thread_id = t.thread_id AND dd.status = 'pending')
+              ) AS plan_pending_count,
               -- Count per run on the covering (thread_id, run_id) index, then
               -- look up each run once, instead of one run lookup per item.
               (
@@ -5520,6 +5539,14 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
               ? null
               : DateTime.makeUnsafe(row.latest_user_authored_message_at),
           hasActionableProposedPlan: row.has_actionable_proposed_plan === 1,
+          planStatus:
+            row.plan_status === "drafting" ||
+            row.plan_status === "approved" ||
+            row.plan_status === "executing" ||
+            row.plan_status === "completed"
+              ? row.plan_status
+              : null,
+          planPendingCount: row.plan_pending_count ?? 0,
           pendingBackgroundTasks,
           providerInstanceHistory: providerInstanceHistoryForShell({
             threadId: thread.id,

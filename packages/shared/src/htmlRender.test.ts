@@ -166,6 +166,24 @@ describe("htmlRenderFromToolItem", () => {
     }
   });
 
+  it("reads a reference nested in a Code Mode execute result", () => {
+    const nested = { rendered: { htmlRender: reference } };
+    expect(htmlRenderFromToolItem({ toolName: "execute", output: nested })).toEqual(reference);
+    expect(htmlRenderFromToolItem({ toolName: "execute", output: JSON.stringify(nested) })).toEqual(
+      reference,
+    );
+    expect(htmlRenderFromToolItem({ toolName: "codemode", output: nested })).toEqual(reference);
+    expect(htmlRenderFromToolItem({ toolName: "execute", output: result })).toEqual(reference);
+  });
+
+  it("still ignores nested references from other tools", () => {
+    const nested = { rendered: { htmlRender: reference } };
+    expect(htmlRenderFromToolItem({ toolName: "bash", output: nested })).toBeUndefined();
+    expect(
+      htmlRenderFromToolItem({ toolName: "mcp__other__html_render", output: nested }),
+    ).toBeUndefined();
+  });
+
   it("ignores other tools and failed calls", () => {
     expect(htmlRenderFromToolItem({ toolName: "mcp__dak__html_preview", output: result })).toBe(
       undefined,

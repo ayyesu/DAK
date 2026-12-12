@@ -5,14 +5,17 @@ import { describe, expect, it } from "vite-plus/test";
 import {
   approvalBlockers,
   describePlanChange,
+  withAddedStepCheck,
   withDecision,
   withGoal,
   withStep,
+  withStepCheck,
   withTextAt,
   withoutDecision,
   withoutQuestion,
   withoutRejected,
   withoutStep,
+  withoutStepCheck,
   withoutTextAt,
   planChipLabel,
   planNeedsAttention,
@@ -274,5 +277,42 @@ describe("draft edits", () => {
     expect(withoutRejected(base, "R-1").rejected).toEqual([]);
     expect(withoutQuestion(base, "Q-1").openQuestions).toEqual([]);
     expect(withoutQuestion(base, "Q-7")).toBe(base);
+  });
+
+  it("edits a step's checks, scope, and decision refs, refusing no-ops", () => {
+    const base = content();
+    const edited = withStepCheck(base, "S-1", 0, "vp test run apps/server/src/plans");
+    expect(edited.steps[0]?.checks[0]?.spec).toBe("vp test run apps/server/src/plans");
+    expect(withStepCheck(base, "S-1", 0, " vp test run ")).toBe(base);
+    const removed = withoutStepCheck(
+      content({
+        steps: [
+          {
+            id: "S-1",
+            title: "One",
+            description: "First.",
+            decisionRefs: [],
+            scope: [],
+            checks: [
+              { type: "command", spec: "run a" },
+              { type: "manual", spec: "check b" },
+            ],
+            dependsOn: [],
+          },
+        ],
+      }),
+      "S-1",
+      0,
+    );
+    expect(removed.steps[0]?.checks).toEqual([{ type: "manual", spec: "check b" }]);
+    // The last check cannot be removed: approval requires at least one.
+    expect(withoutStepCheck(removed, "S-1", 0)).toBe(removed);
+    const added = withAddedStepCheck(base, "S-1");
+    expect(added.steps[0]?.checks.at(-1)).toEqual({ type: "manual", spec: "Describe the check" });
+
+    const scoped = withStep(base, "S-1", { scope: ["src/**"], decisionRefs: [] });
+    expect(scoped.steps[0]?.scope).toEqual(["src/**"]);
+    expect(scoped.steps[0]?.decisionRefs).toEqual([]);
+    expect(withStep(base, "S-1", { scope: [] })).toBe(base);
   });
 });

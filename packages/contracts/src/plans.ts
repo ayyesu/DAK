@@ -106,6 +106,17 @@ export type PlanContent = typeof PlanContent.Type;
 export const PlanStepStatus = Schema.Literals(["pending", "running", "done", "skipped"]);
 export type PlanStepStatus = typeof PlanStepStatus.Type;
 
+export const PlanCheckResultStatus = Schema.Literals(["passed", "failed", "skipped"]);
+
+/** The server's own outcome for one check when a step finished: run, not reported. */
+export const PlanCheckResult = Schema.Struct({
+  type: PlanCheckType,
+  spec: PlanText,
+  status: PlanCheckResultStatus,
+  detail: Schema.String,
+});
+export type PlanCheckResult = typeof PlanCheckResult.Type;
+
 export const PlanStepState = Schema.Struct({
   stepId: TrimmedNonEmptyString,
   status: PlanStepStatus,
@@ -113,6 +124,10 @@ export const PlanStepState = Schema.Struct({
   evidence: Schema.NullOr(Schema.String),
   startedAt: Schema.NullOr(IsoDateTime),
   completedAt: Schema.NullOr(IsoDateTime),
+  /** Server-run results for this step's checks, recorded when it finished. Absent until then. */
+  checkResults: Schema.optional(Schema.Array(PlanCheckResult)),
+  /** Git HEAD when the step started; the step's scope is enforced against the diff since. */
+  baseRef: Schema.optional(Schema.NullOr(Schema.String)),
 });
 export type PlanStepState = typeof PlanStepState.Type;
 
@@ -147,6 +162,35 @@ export const PlanProposalChange = Schema.Union([
   Schema.Struct({ type: Schema.Literal("addStep"), step: PlanStepDraft }),
   Schema.Struct({ type: Schema.Literal("addQuestion"), text: PlanText }),
   Schema.Struct({ type: Schema.Literal("resolveQuestion"), questionId: TrimmedNonEmptyString }),
+  // Repairs: the agent can correct or remove its own accepted entries instead
+  // of only ever adding, so a draft never needs the user's manual surgery.
+  Schema.Struct({
+    type: Schema.Literal("editDecision"),
+    decisionId: TrimmedNonEmptyString,
+    text: Schema.optional(PlanText),
+    rationale: Schema.optional(PlanText),
+    strength: Schema.optional(PlanDecisionStrength),
+  }),
+  Schema.Struct({ type: Schema.Literal("removeDecision"), decisionId: TrimmedNonEmptyString }),
+  Schema.Struct({ type: Schema.Literal("removeRejected"), rejectedId: TrimmedNonEmptyString }),
+  Schema.Struct({
+    type: Schema.Literal("editStep"),
+    stepId: TrimmedNonEmptyString,
+    title: Schema.optional(PlanShortText),
+    description: Schema.optional(PlanText),
+    checks: Schema.optional(
+      Schema.Array(PlanCheck).check(Schema.isMinLength(1), Schema.isMaxLength(12)),
+    ),
+    scope: Schema.optional(Schema.Array(PlanShortText).check(Schema.isMaxLength(40))),
+    decisionRefs: Schema.optional(Schema.Array(TrimmedNonEmptyString)),
+    dependsOn: Schema.optional(Schema.Array(TrimmedNonEmptyString)),
+  }),
+  Schema.Struct({ type: Schema.Literal("removeStep"), stepId: TrimmedNonEmptyString }),
+  Schema.Struct({
+    type: Schema.Literal("removeListItem"),
+    section: Schema.Literals(["constraints", "nonGoals"]),
+    text: PlanText,
+  }),
 ]);
 export type PlanProposalChange = typeof PlanProposalChange.Type;
 
@@ -196,6 +240,39 @@ export const PlanSnapshot = Schema.Struct({
   deviations: Schema.Array(PlanDeviation),
 });
 export type PlanSnapshot = typeof PlanSnapshot.Type;
+
+/**
+ * What the agent asks `dak_plan_get` for: only the decisions and steps it
+ * selects, by the ids the plan index in its context lists. The plan is never
+ * sent in full on a turn; retrieved text still enters the agent's context, so
+ * asking narrowly is what keeps a long plan cheap.
+ */
+export const PlanGetInput = Schema.Struct({
+  decisionIds: Schema.optional(Schema.Array(TrimmedNonEmptyString).check(Schema.isMaxLength(50))),
+  stepIds: Schema.optional(Schema.Array(TrimmedNonEmptyString).check(Schema.isMaxLength(50))),
+  includeRejected: Schema.optional(Schema.Boolean),
+});
+export type PlanGetInput = typeof PlanGetInput.Type;
+
+/**
+ * One slice of a plan, as the agent retrieves it. `status` is null when the
+ * thread has no plan. The goal, constraints, and non-goals always ride along;
+ * decisions, steps, and rejected alternatives appear only when asked for.
+ */
+export const PlanGetResult = Schema.Struct({
+  status: Schema.NullOr(PlanStatus),
+  version: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
+  goal: Schema.NullOr(PlanText),
+  constraints: Schema.Array(PlanText),
+  nonGoals: Schema.Array(PlanText),
+  decisions: Schema.Array(PlanDecision),
+  rejected: Schema.Array(PlanRejected),
+  steps: Schema.Array(PlanStep),
+  stepStates: Schema.Array(PlanStepState),
+  proposals: Schema.Array(PlanProposal),
+  deviations: Schema.Array(PlanDeviation),
+});
+export type PlanGetResult = typeof PlanGetResult.Type;
 
 export const PlanThreadInput = Schema.Struct({ threadId: ThreadId });
 export type PlanThreadInput = typeof PlanThreadInput.Type;
@@ -297,7 +374,6 @@ export const PlanErrorReason = Schema.Literals([
   "conflict",
   "invalid",
   "state",
-  "budget",
   "duplicate",
   "internal",
 ]);
@@ -310,11 +386,5 @@ export class PlanError extends Schema.TaggedError<PlanError>()("PlanError", {
   cause: Schema.optional(Schema.Defect()),
 }) {}
 
-/**
- * Tokens (estimated as characters over four) the always-present part of an
- * approved plan may take in the agent's context. A plan over this is split
- * into phases at approval time instead of being truncated silently.
- */
-export const PLAN_STABLE_BLOCK_TOKEN_BUDGET = 1_500;
-/** The same for the block describing the current step. Longer text is cut. */
+/** Tokens (estimated as characters over four) for the block describing the current step. Longer text is cut with a pointer to dak_plan_get. */
 export const PLAN_STEP_BLOCK_TOKEN_BUDGET = 400;

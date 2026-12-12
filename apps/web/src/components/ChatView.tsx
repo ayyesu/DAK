@@ -439,7 +439,7 @@ import {
 import { environmentShell } from "../state/shell";
 import { ChatComposer, type ChatComposerHandle } from "./chat/ChatComposer";
 import { GoalModePanel } from "./chat/GoalModePanel";
-import { PlanPanel } from "./chat/PlanPanel";
+import { PlanPanelEntryButton, PlanPanelSurface } from "./chat/PlanPanel";
 import {
   getGoalSlashObjective,
   goalDrivesThread,
@@ -2024,6 +2024,7 @@ export default function ChatView(props: ChatViewProps) {
   const [goalComposerOpen, setGoalComposerOpen] = useState(false);
   // Plan first on a thread that does not exist yet: the first message starts the plan.
   const [planFirstDraft, setPlanFirstDraft] = useState(false);
+  const [planPendingCount, setPlanPendingCount] = useState(0);
   const [goalCriteriaText, setGoalCriteriaText] = useState("");
   const [focusGoalId, setFocusGoalId] = useState<string | null>(null);
   const [isStartingGoal, setIsStartingGoal] = useState(false);
@@ -5551,6 +5552,12 @@ export default function ChatView(props: ChatViewProps) {
     if (!activeThreadRef || !activeProject) return;
     useRightPanelStore.getState().open(activeThreadRef, "files");
   }, [activeProject, activeThreadRef]);
+  const planSurfaceAvailable =
+    isServerThread && serverConfig?.environment.capabilities.threadPlans === true;
+  const addPlanSurface = useCallback(() => {
+    if (!activeThreadRef || !planSurfaceAvailable) return;
+    useRightPanelStore.getState().open(activeThreadRef, "plan");
+  }, [activeThreadRef, planSurfaceAvailable]);
   const supportsThreadPullRequests =
     serverConfig?.environment.capabilities.threadPullRequests === true;
   const visiblePullRequests = visibleThreadPullRequests(
@@ -8064,6 +8071,7 @@ export default function ChatView(props: ChatViewProps) {
     // Goal Mode belongs to one thread; a fresh thread starts without it.
     setGoalComposerOpen(false);
     setPlanFirstDraft(false);
+    setPlanPendingCount(0);
     setGoalCriteriaText("");
     setFocusGoalId(null);
   }, [activeThread?.id]);
@@ -11346,6 +11354,12 @@ export default function ChatView(props: ChatViewProps) {
           visible={rightPanelOpen}
         />
       </Suspense>
+    ) : renderedRightPanelSurface?.kind === "plan" ? (
+      <PlanPanelSurface
+        environmentId={activeThread.environmentId}
+        threadId={activeThread.id}
+        canOperate={canOperateThread}
+      />
     ) : (renderedRightPanelSurface?.kind === "files" ||
         renderedRightPanelSurface?.kind === "file") &&
       ((activeProject && activeWorkspaceRoot) ||
@@ -11831,20 +11845,6 @@ export default function ChatView(props: ChatViewProps) {
                       </div>
                     </div>
                   ) : null}
-                  <PlanPanel
-                    environmentId={environmentId}
-                    threadId={isServerThread ? (activeThreadId ?? null) : null}
-                    canOperate={canOperateThread}
-                    draft={
-                      !isServerThread && activeProject
-                        ? {
-                            projectId: activeProject.id,
-                            planFirst: planFirstDraft,
-                            onPlanFirstChange: setPlanFirstDraft,
-                          }
-                        : null
-                    }
-                  />
                   <GoalModePanel
                     environmentId={environmentId}
                     projectId={
@@ -11901,6 +11901,24 @@ export default function ChatView(props: ChatViewProps) {
                           {!composerMounted ? null : (
                             <ChatComposer
                               canOperateThread={canOperateThread}
+                              planEntryButton={
+                                <PlanPanelEntryButton
+                                  environmentId={environmentId}
+                                  threadId={isServerThread ? (activeThreadId ?? null) : null}
+                                  canOperate={canOperateThread}
+                                  onOpenPlan={addPlanSurface}
+                                  onAttentionCountChange={setPlanPendingCount}
+                                  draft={
+                                    !isServerThread && activeProject
+                                      ? {
+                                          projectId: activeProject.id,
+                                          planFirst: planFirstDraft,
+                                          onPlanFirstChange: setPlanFirstDraft,
+                                        }
+                                      : null
+                                  }
+                                />
+                              }
                               reportedModelSelection={reportedModelSelection}
                               multipleModelSelections={multipleModelSelections}
                               supportsMultipleModels={
@@ -12297,6 +12315,7 @@ export default function ChatView(props: ChatViewProps) {
           onAddPullRequests={addPullRequestsSurface}
           onAddDevice={addDeviceSurface}
           onAddDesign={addDesignSurface}
+          onAddPlan={addPlanSurface}
           browserAvailable={canOperatePreview && browserAvailable}
           terminalAvailable={activeProject !== null && canOperateTerminal}
           diffAvailable={isServerThread && isGitRepo}
@@ -12305,6 +12324,8 @@ export default function ChatView(props: ChatViewProps) {
           pullRequestsAvailable={pullRequestsSurfaceAvailable}
           deviceAvailable={activeThreadRef !== null}
           designAvailable={activeProject !== null}
+          planAvailable={planSurfaceAvailable}
+          planPendingCount={planPendingCount}
         >
           {rightPanelContent}
         </RightPanelTabs>
@@ -12357,6 +12378,7 @@ export default function ChatView(props: ChatViewProps) {
             onAddPullRequests={addPullRequestsSurface}
             onAddDevice={addDeviceSurface}
             onAddDesign={addDesignSurface}
+            onAddPlan={addPlanSurface}
             browserAvailable={canOperatePreview && browserAvailable}
             terminalAvailable={activeProject !== null && canOperateTerminal}
             diffAvailable={isServerThread && isGitRepo}
@@ -12365,6 +12387,8 @@ export default function ChatView(props: ChatViewProps) {
             pullRequestsAvailable={pullRequestsSurfaceAvailable}
             deviceAvailable={activeThreadRef !== null}
             designAvailable={activeProject !== null}
+            planAvailable={planSurfaceAvailable}
+            planPendingCount={planPendingCount}
           >
             {rightPanelContent}
           </RightPanelTabs>
