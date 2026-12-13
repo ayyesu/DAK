@@ -575,7 +575,7 @@ export function planMaxPhase(content: PlanContent): number {
 
 /** Phases unlocked for execution; plans approved before phases read as fully approved. */
 export function approvedPhaseOf(plan: {
-  readonly approvedPhase?: number;
+  readonly approvedPhase?: number | undefined;
   readonly content: PlanContent;
 }): number {
   return plan.approvedPhase ?? planMaxPhase(plan.content);

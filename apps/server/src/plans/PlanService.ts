@@ -113,6 +113,17 @@ const encodeStates = Schema.encodeSync(Schema.fromJsonString(Schema.Array(PlanSt
 const decodeChange = Schema.decodeUnknownEffect(Schema.fromJsonString(PlanProposalChange));
 const encodeChange = Schema.encodeSync(Schema.fromJsonString(PlanProposalChange));
 const decodeIds = Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Array(Schema.String)));
+const decodeStringArray = Schema.decodeUnknownSync(
+  Schema.fromJsonString(Schema.Array(Schema.String)),
+);
+const parseAllowedFiles = (json: string | null): ReadonlyArray<string> | undefined => {
+  if (json === null) return undefined;
+  try {
+    return decodeStringArray(json);
+  } catch {
+    return undefined;
+  }
+};
 const encodeIds = Schema.encodeSync(Schema.fromJsonString(Schema.Array(Schema.String)));
 
 const isPlanError = Schema.is(PlanError);
@@ -164,6 +175,7 @@ export class PlanService extends Context.Service<
     readonly approve: (input: {
       readonly threadId: ThreadId;
       readonly expectedRev: number;
+      readonly throughPhase?: number | undefined;
     }) => Effect.Effect<PlanSnapshot, PlanError>;
     readonly revise: (threadId: ThreadId) => Effect.Effect<PlanSnapshot, PlanError>;
     readonly complete: (threadId: ThreadId) => Effect.Effect<PlanSnapshot, PlanError>;
@@ -260,18 +272,6 @@ export const layer = Layer.effect(
         createdAt: row.created_at,
         resolvedAt: row.resolved_at,
       }));
-
-    const parseAllowedFiles = (json: string | null): ReadonlyArray<string> | undefined => {
-      if (json === null) return undefined;
-      try {
-        const parsed: unknown = JSON.parse(json);
-        return Array.isArray(parsed) && parsed.every((entry) => typeof entry === "string")
-          ? (parsed as ReadonlyArray<string>)
-          : undefined;
-      } catch {
-        return undefined;
-      }
-    };
 
     const decodeDeviation = (row: DeviationRow) =>
       Effect.map(decodeIds(row.affects_json), (affectsDecisionIds) => {
@@ -986,7 +986,7 @@ export const layer = Layer.effect(
               if (cwd !== null) {
                 const changed = yield* changedFilesSince(cwd, runningState.baseRef);
                 const violations = scopeViolations(step.scope, changed);
-                if (violations.length > 0) allowedFilesJson = JSON.stringify(violations);
+                if (violations.length > 0) allowedFilesJson = encodeIds(violations);
               }
             }
           }
