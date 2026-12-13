@@ -303,6 +303,7 @@ export function withStep(
     readonly description?: string;
     readonly scope?: ReadonlyArray<string>;
     readonly decisionRefs?: ReadonlyArray<string>;
+    readonly phase?: number;
   },
 ): PlanContent {
   const title = patch.title === undefined ? undefined : trimmed(patch.title);
@@ -315,11 +316,13 @@ export function withStep(
       description: description ?? step.description,
       scope: patch.scope === undefined ? step.scope : [...patch.scope],
       decisionRefs: patch.decisionRefs === undefined ? step.decisionRefs : [...patch.decisionRefs],
+      phase: patch.phase === undefined ? step.phase : patch.phase,
     };
     return next.title === step.title &&
       next.description === step.description &&
       next.scope.join("\0") === step.scope.join("\0") &&
-      next.decisionRefs.join("\0") === step.decisionRefs.join("\0")
+      next.decisionRefs.join("\0") === step.decisionRefs.join("\0") &&
+      (next.phase ?? 1) === (step.phase ?? 1)
       ? step
       : next;
   });

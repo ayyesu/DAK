@@ -409,5 +409,7 @@ describe("draft edits", () => {
     expect(scoped.steps[0]?.scope).toEqual(["src/**"]);
     expect(scoped.steps[0]?.decisionRefs).toEqual([]);
     expect(withStep(base, "S-1", { scope: [] })).toBe(base);
+    expect(withStep(base, "S-1", { phase: 2 }).steps[0]?.phase).toBe(2);
+    expect(withStep(base, "S-1", { phase: 1 })).toBe(base);
   });
 });

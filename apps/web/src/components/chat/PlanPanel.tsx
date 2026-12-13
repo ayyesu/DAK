@@ -1097,6 +1097,9 @@ function PlanBody(props: {
                         }),
                       ))
                   }
+                  onEditPhase={
+                    onChange && ((phase) => onChange(withStep(content, step.id, { phase })))
+                  }
                 />
               </Fragment>
             ))}
@@ -1151,6 +1154,7 @@ function StepRow(props: {
   readonly onAddCheck: (() => void) | undefined;
   readonly onEditScope: ((scope: ReadonlyArray<string>) => void) | undefined;
   readonly onToggleDecisionRef: ((decisionId: string) => void) | undefined;
+  readonly onEditPhase: ((phase: number) => void) | undefined;
 }) {
   const status = stepStatusOf(props.plan, props.step.id);
   const finished = status === "done" || status === "skipped";
@@ -1231,6 +1235,9 @@ function StepRow(props: {
                     }
                   />
                 )}
+                {check.type === "manual" ? (
+                  <span className="shrink-0 text-muted-foreground/70">(reported)</span>
+                ) : null}
               </li>
             ))}
             {props.onAddCheck === undefined ? null : (
@@ -1283,8 +1290,35 @@ function StepRow(props: {
         ) : null}
         {props.step.scope.length === 0 &&
         props.step.decisionRefs.length === 0 &&
-        props.onEditScope === undefined ? null : (
+        props.onEditScope === undefined &&
+        (props.step.phase ?? 1) <= 1 &&
+        props.onEditPhase === undefined ? null : (
           <div className="mt-1 flex flex-col gap-1 text-xs leading-relaxed text-muted-foreground">
+            {(props.step.phase ?? 1) <= 1 && props.onEditPhase === undefined ? null : (
+              <div className="flex items-center gap-1">
+                <span>Phase</span>
+                {props.onEditPhase === undefined ? (
+                  <span>{props.step.phase ?? 1}</span>
+                ) : (
+                  <select
+                    aria-label={`Phase for ${props.step.id}`}
+                    disabled={props.busy}
+                    className="rounded-md border border-border/60 bg-transparent px-1 py-0.5 text-xs"
+                    value={props.step.phase ?? 1}
+                    onChange={(event) => props.onEditPhase?.(Number(event.target.value))}
+                  >
+                    {[1, 2, 3, 4].map((phase) => (
+                      <option key={phase} value={phase}>
+                        {phase}
+                      </option>
+                    ))}
+                    {(props.step.phase ?? 1) > 4 ? (
+                      <option value={props.step.phase}>{props.step.phase}</option>
+                    ) : null}
+                  </select>
+                )}
+              </div>
+            )}
             {props.step.scope.length === 0 && props.onEditScope === undefined ? null : (
               <div className="flex items-start gap-1">
                 <span className="shrink-0">Changes only:</span>
