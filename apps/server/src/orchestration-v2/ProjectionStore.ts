@@ -1347,8 +1347,14 @@ function secretRequestAsPendingInput(
   };
 }
 
+export interface ThreadShellPlanFields {
+  readonly status: "drafting" | "approved" | "executing" | "completed" | null;
+  readonly pendingCount: number;
+}
+
 export function threadShellFromProjection(
   projection: OrchestrationV2ThreadProjection,
+  planFields?: ThreadShellPlanFields,
 ): OrchestrationV2ThreadShell {
   const providerSession =
     projection.providerSessions
@@ -1466,10 +1472,10 @@ export function threadShellFromProjection(
     hasActionableProposedPlan: projection.plans.some(
       (plan) => plan.kind === "proposed_plan" && plan.status === "active",
     ),
-    // Plan status is joined from the plan tables at the shell-row read; a
-    // projection-built shell has not read them, so it reports unknown.
-    planStatus: null,
-    planPendingCount: 0,
+    // Plan status is joined from the plan tables by callers that read them;
+    // internal candidate shells leave it unknown rather than guessing.
+    planStatus: planFields?.status ?? null,
+    planPendingCount: planFields?.pendingCount ?? 0,
     pendingBackgroundTasks: [...pendingBackgroundTasks],
     providerInstanceHistory: providerInstanceHistoryForShell({
       threadId: projection.thread.id,
