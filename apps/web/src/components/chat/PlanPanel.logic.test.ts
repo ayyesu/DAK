@@ -5,17 +5,24 @@ import { describe, expect, it } from "vite-plus/test";
 import {
   approvalBlockers,
   describePlanChange,
+  withAddedStepCheck,
   withDecision,
   withGoal,
   withStep,
+  withStepCheck,
   withTextAt,
   withoutDecision,
   withoutQuestion,
   withoutRejected,
   withoutStep,
+  withoutStepCheck,
   withoutTextAt,
+  approvedPhaseOf,
   planChipLabel,
+  planMaxPhase,
   planNeedsAttention,
+  planToMarkdown,
+  planWarnings,
   planPhase,
   stepProgress,
   stepStatusOf,
@@ -223,6 +230,97 @@ describe("approvalBlockers", () => {
   });
 });
 
+describe("planWarnings", () => {
+  it("flags contradictory and near-duplicate hard decisions and unreferenced ones", () => {
+    const warned = planWarnings(
+      content({
+        decisions: [
+          {
+            id: "D-1",
+            text: "Always retry stale writes automatically",
+            rationale: "Retries are safe.",
+            principles: ["idempotency"],
+            strength: "hard",
+            alternativesConsidered: [],
+            sourceMessageId: null,
+          },
+          {
+            id: "D-2",
+            text: "Never retry stale writes automatically",
+            rationale: "Retries hide conflicts.",
+            principles: ["reversibility"],
+            strength: "hard",
+            alternativesConsidered: [],
+            sourceMessageId: null,
+          },
+          {
+            id: "D-3",
+            text: "Always retry stale writes automatically when safe",
+            rationale: "Retries are safe.",
+            principles: ["idempotency"],
+            strength: "hard",
+            alternativesConsidered: [],
+            sourceMessageId: null,
+          },
+        ],
+        steps: [
+          {
+            id: "S-1",
+            title: "One",
+            description: "First.",
+            decisionRefs: ["D-1"],
+            scope: [],
+            checks: [{ type: "manual", spec: "check" }],
+            dependsOn: [],
+          },
+        ],
+      }),
+    );
+    expect(warned.join("\n")).toContain("D-1 and D-2 look contradictory");
+    expect(warned.join("\n")).toContain("D-3 is a hard decision no step references");
+    expect(planWarnings(content())).toEqual([]);
+  });
+});
+
+describe("planToMarkdown and phases", () => {
+  it("renders the plan with decisions, steps, checks, and evidence", () => {
+    const markdown = planToMarkdown(plan());
+    expect(markdown).toContain("# Add optimistic edits");
+    expect(markdown).toContain("**D-1 (hard)**: Use optimistic concurrency");
+    expect(markdown).toContain("### S-1: Add revision column");
+    expect(markdown).toContain("- [command] vp test run");
+  });
+
+  it("derives the max and approved phases, defaulting legacy plans to fully approved", () => {
+    const phased = content({
+      steps: [
+        {
+          id: "S-1",
+          title: "One",
+          description: "First.",
+          decisionRefs: [],
+          scope: [],
+          checks: [{ type: "manual", spec: "check" }],
+          dependsOn: [],
+        },
+        {
+          id: "S-2",
+          title: "Two",
+          description: "Second.",
+          decisionRefs: [],
+          scope: [],
+          checks: [{ type: "manual", spec: "check" }],
+          dependsOn: ["S-1"],
+          phase: 3,
+        },
+      ],
+    });
+    expect(planMaxPhase(phased)).toBe(3);
+    expect(approvedPhaseOf({ content: phased })).toBe(3);
+    expect(approvedPhaseOf({ approvedPhase: 1, content: phased })).toBe(1);
+  });
+});
+
 describe("draft edits", () => {
   it("setting the goal trims it, clears it when blank, and ignores a no-op", () => {
     const base = content();
@@ -274,5 +372,44 @@ describe("draft edits", () => {
     expect(withoutRejected(base, "R-1").rejected).toEqual([]);
     expect(withoutQuestion(base, "Q-1").openQuestions).toEqual([]);
     expect(withoutQuestion(base, "Q-7")).toBe(base);
+  });
+
+  it("edits a step's checks, scope, and decision refs, refusing no-ops", () => {
+    const base = content();
+    const edited = withStepCheck(base, "S-1", 0, "vp test run apps/server/src/plans");
+    expect(edited.steps[0]?.checks[0]?.spec).toBe("vp test run apps/server/src/plans");
+    expect(withStepCheck(base, "S-1", 0, " vp test run ")).toBe(base);
+    const removed = withoutStepCheck(
+      content({
+        steps: [
+          {
+            id: "S-1",
+            title: "One",
+            description: "First.",
+            decisionRefs: [],
+            scope: [],
+            checks: [
+              { type: "command", spec: "run a" },
+              { type: "manual", spec: "check b" },
+            ],
+            dependsOn: [],
+          },
+        ],
+      }),
+      "S-1",
+      0,
+    );
+    expect(removed.steps[0]?.checks).toEqual([{ type: "manual", spec: "check b" }]);
+    // The last check cannot be removed: approval requires at least one.
+    expect(withoutStepCheck(removed, "S-1", 0)).toBe(removed);
+    const added = withAddedStepCheck(base, "S-1");
+    expect(added.steps[0]?.checks.at(-1)).toEqual({ type: "manual", spec: "Describe the check" });
+
+    const scoped = withStep(base, "S-1", { scope: ["src/**"], decisionRefs: [] });
+    expect(scoped.steps[0]?.scope).toEqual(["src/**"]);
+    expect(scoped.steps[0]?.decisionRefs).toEqual([]);
+    expect(withStep(base, "S-1", { scope: [] })).toBe(base);
+    expect(withStep(base, "S-1", { phase: 2 }).steps[0]?.phase).toBe(2);
+    expect(withStep(base, "S-1", { phase: 1 })).toBe(base);
   });
 });

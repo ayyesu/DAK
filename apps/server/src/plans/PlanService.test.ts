@@ -1,3 +1,10 @@
+// @effect-diagnostics nodeBuiltinImport:off
+import * as NodeChildProcess from "node:child_process";
+import * as NodeFS from "node:fs";
+import * as NodeOS from "node:os";
+import * as NodePath from "node:path";
+
+import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, expect, it } from "@effect/vitest";
 import {
   ProjectId,
@@ -9,14 +16,18 @@ import {
 } from "@dak/contracts";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import * as Stream from "effect/Stream";
 
 import { liveThreadShell } from "../mcp/McpToolAccess.testkit.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
+import * as ProjectStore from "../orchestration-v2/ProjectStore.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as PlanService from "./PlanService.ts";
 
 const threadId = ThreadId.make("thread:plan-a");
+/** Workspace root the mocked project store reports; set by the check-running test. */
+let currentRepoRoot = "";
 const otherThreadId = ThreadId.make("thread:plan-b");
 
 const layer = Layer.provideMerge(
@@ -191,19 +202,196 @@ it.effect("refuses approval until the plan is complete, then freezes version 1",
   }).pipe(Effect.provide(layer)),
 );
 
-it.effect("approval refuses a plan too large for the agent's context", () =>
+it.effect("a large plan approves, and the agent retrieves only the slice it asks for", () =>
   Effect.gen(function* () {
     const plans = yield* buildDraft;
-    for (let index = 0; index < 40; index += 1) {
+    for (let index = 0; index < 3; index += 1) {
       const { proposal } = yield* plans.propose(threadId, {
         type: "addDecision",
         decision: decision(`Decision ${index}: ${"keep every boundary explicit ".repeat(8)}`),
       });
       yield* plans.resolveProposal({ threadId, proposalId: proposal.id, resolution: "accept" });
     }
+    const rejected = yield* plans.propose(threadId, {
+      type: "addRejected",
+      text: "Use a global lock",
+      reason: "Too slow.",
+    });
+    yield* plans.resolveProposal({
+      threadId,
+      proposalId: rejected.proposal.id,
+      resolution: "accept",
+    });
     const draft = planOf(yield* plans.get(threadId));
-    const refused = yield* Effect.flip(plans.approve({ threadId, expectedRev: draft.rev }));
-    expect(refused.reason).toBe("budget");
+    // No size gate: the plan is retrieved on demand, so length alone never refuses approval.
+    const frozen = planOf(yield* plans.approve({ threadId, expectedRev: draft.rev }));
+    expect(frozen).toMatchObject({ status: "approved", version: 1 });
+
+    const overview = yield* plans.getForAgent(threadId, {});
+    expect(overview).toMatchObject({
+      status: "approved",
+      version: 1,
+      goal: "Add optimistic edits",
+    });
+    expect(overview.decisions).toEqual([]);
+    expect(overview.steps).toEqual([]);
+    expect(overview.rejected).toEqual([]);
+
+    const slice = yield* plans.getForAgent(threadId, {
+      decisionIds: ["D-1"],
+      stepIds: ["S-1"],
+      includeRejected: true,
+    });
+    expect(slice.decisions.map((entry) => entry.id)).toEqual(["D-1"]);
+    expect(slice.steps.map((entry) => entry.id)).toEqual(["S-1"]);
+    expect(slice.stepStates.map((entry) => entry.stepId)).toEqual(["S-1"]);
+    expect(slice.rejected.map((entry) => entry.text)).toEqual(["Use a global lock"]);
+
+    const unknown = yield* Effect.flip(plans.getForAgent(threadId, { decisionIds: ["D-99"] }));
+    expect(unknown.reason).toBe("invalid");
+    expect(unknown.message).toContain("D-99");
+  }).pipe(Effect.provide(layer)),
+);
+
+it.effect("runs command and file checks and enforces step scope at step done", () =>
+  Effect.gen(function* () {
+    const plans = yield* PlanService.PlanService;
+    const root = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "dak-plan-checks-"));
+    currentRepoRoot = root;
+    const git = (...args: ReadonlyArray<string>) =>
+      NodeChildProcess.execFileSync("git", [...args], { cwd: root, stdio: "ignore" });
+    git("init", "-q");
+    git("config", "user.email", "test@dak.codes");
+    git("config", "user.name", "DAK Test");
+    git("commit", "--allow-empty", "-qm", "init");
+
+    const proposeAccept = (change: Parameters<typeof plans.propose>[1]) =>
+      Effect.gen(function* () {
+        const { proposal } = yield* plans.propose(threadId, change);
+        yield* plans.resolveProposal({ threadId, proposalId: proposal.id, resolution: "accept" });
+      });
+    yield* plans.start(threadId);
+    yield* proposeAccept({ type: "setGoal", goal: "Verify steps for real" });
+    yield* proposeAccept({
+      type: "addStep",
+      step: step("Scoped step", {
+        decisionRefs: [],
+        scope: ["src/**"],
+        checks: [
+          { type: "command", spec: "node --version" },
+          { type: "file", spec: "src/ok.txt" },
+          { type: "manual", spec: "Looks fine" },
+        ],
+      }),
+    });
+    yield* proposeAccept({
+      type: "addStep",
+      step: step("Failing check step", {
+        dependsOn: ["S-1"],
+        checks: [{ type: "command", spec: 'node -e "process.exit(3)"' }],
+      }),
+    });
+    const draft = planOf(yield* plans.get(threadId));
+    yield* plans.approve({ threadId, expectedRev: draft.rev });
+
+    yield* plans.startStep(threadId, { stepId: "S-1" });
+    NodeFS.mkdirSync(NodePath.join(root, "src"), { recursive: true });
+    NodeFS.writeFileSync(NodePath.join(root, "src", "ok.txt"), "ok");
+    NodeFS.writeFileSync(NodePath.join(root, "outside.txt"), "nope");
+
+    const refused = yield* Effect.flip(
+      plans.finishStep(threadId, { stepId: "S-1", evidence: "done" }),
+    );
+    expect(refused.reason).toBe("invalid");
+    expect(refused.message).toContain("outside.txt");
+
+    NodeFS.rmSync(NodePath.join(root, "outside.txt"));
+    const finished = planOf(yield* plans.finishStep(threadId, { stepId: "S-1", evidence: "done" }));
+    const state = finished.stepStates.find((entry) => entry.stepId === "S-1");
+    expect(state?.status).toBe("done");
+    expect(state?.checkResults?.map((result) => result.status)).toEqual([
+      "passed",
+      "passed",
+      "skipped",
+    ]);
+
+    yield* plans.startStep(threadId, { stepId: "S-2" });
+    const failing = yield* Effect.flip(
+      plans.finishStep(threadId, { stepId: "S-2", evidence: "done" }),
+    );
+    expect(failing.reason).toBe("invalid");
+    expect(failing.message).toContain("Checks failed");
+    const stillRunning = planOf(yield* plans.get(threadId));
+    expect(stillRunning.stepStates.find((entry) => entry.stepId === "S-2")?.status).toBe("running");
+
+    NodeFS.rmSync(root, { recursive: true, force: true });
+  }).pipe(
+    Effect.provide(
+      Layer.provideMerge(
+        PlanService.layer.pipe(
+          Layer.provide(
+            Layer.mergeAll(
+              Layer.mock(ProjectionStore.ProjectionStoreV2)({
+                getThreadShell: (id) => Effect.succeed(liveThreadShell(id)),
+              }),
+              Layer.mock(ProjectStore.ProjectStoreV2)({
+                getShell: () =>
+                  Effect.suspend(() =>
+                    Effect.succeed(Option.some({ workspaceRoot: currentRepoRoot } as never)),
+                  ),
+              }),
+              NodeServices.layer,
+            ),
+          ),
+        ),
+        SqlitePersistence.layerMemory,
+      ),
+    ),
+  ),
+);
+
+it.effect("steps in later phases cannot start until their phase is approved", () =>
+  Effect.gen(function* () {
+    const plans = yield* PlanService.PlanService;
+    yield* plans.start(threadId);
+    const accept = (change: Parameters<typeof plans.propose>[1]) =>
+      Effect.gen(function* () {
+        const { proposal } = yield* plans.propose(threadId, change);
+        yield* plans.resolveProposal({ threadId, proposalId: proposal.id, resolution: "accept" });
+      });
+    yield* accept({ type: "setGoal", goal: "Ship in two phases" });
+    yield* accept({
+      type: "addStep",
+      step: step("Phase one step", { checks: [{ type: "manual", spec: "Confirm phase one" }] }),
+    });
+    yield* accept({
+      type: "addStep",
+      step: step("Phase two step", {
+        phase: 2,
+        dependsOn: ["S-1"],
+        checks: [{ type: "manual", spec: "Confirm phase two" }],
+      }),
+    });
+    const draft = planOf(yield* plans.get(threadId));
+    const first = planOf(
+      yield* plans.approve({ threadId, expectedRev: draft.rev, throughPhase: 1 }),
+    );
+    expect(first.approvedPhase).toBe(1);
+
+    yield* plans.startStep(threadId, { stepId: "S-1" });
+    yield* plans.finishStep(threadId, { stepId: "S-1", evidence: "phase one done" });
+    const locked = yield* Effect.flip(plans.startStep(threadId, { stepId: "S-2" }));
+    expect(locked.reason).toBe("state");
+    expect(locked.message).toContain("phase 2");
+
+    const executing = planOf(yield* plans.get(threadId));
+    const second = planOf(
+      yield* plans.approve({ threadId, expectedRev: executing.rev, throughPhase: 2 }),
+    );
+    expect(second.approvedPhase).toBe(2);
+    expect(second.version).toBe(2);
+    const started = planOf(yield* plans.startStep(threadId, { stepId: "S-2" }));
+    expect(started.stepStates.find((entry) => entry.stepId === "S-2")?.status).toBe("running");
   }).pipe(Effect.provide(layer)),
 );
 
@@ -287,10 +475,11 @@ it.effect("a deviation waits for the user; approving with a revised plan mints v
     const next = planOf(resolved);
     expect(next.version).toBe(2);
     expect(resolved.deviations).toEqual([]);
-    // Finished work is not redone; the step whose text changed starts over.
+    // Finished work is not redone, and a wording-only revision keeps the
+    // running step running instead of restarting it.
     expect(next.stepStates.map((state) => [state.stepId, state.status])).toEqual([
       ["S-1", "done"],
-      ["S-2", "pending"],
+      ["S-2", "running"],
     ]);
     expect(yield* plans.contextFor(threadId)).not.toContain("plan-deviation-pending");
   }).pipe(Effect.provide(layer)),
@@ -356,29 +545,36 @@ it.effect("revising reopens the draft, and approving again keeps finished steps 
   }).pipe(Effect.provide(layer)),
 );
 
-it.effect("hands the agent the draft while planning, the plan while executing, nothing after", () =>
-  Effect.gen(function* () {
-    const plans = yield* PlanService.PlanService;
-    expect(yield* plans.contextFor(threadId)).toBe("");
+it.effect(
+  "hands the agent the draft while planning, the plan while executing, a reminder after",
+  () =>
+    Effect.gen(function* () {
+      const plans = yield* PlanService.PlanService;
+      expect(yield* plans.contextFor(threadId)).toBe("");
 
-    yield* plans.start(threadId);
-    const { proposal } = yield* plans.propose(threadId, { type: "addNonGoal", text: "No UI work" });
-    yield* plans.resolveProposal({ threadId, proposalId: proposal.id, resolution: "dismiss" });
-    const drafting = yield* plans.contextFor(threadId);
-    expect(drafting).toContain('status="drafting"');
-    expect(drafting).toContain("No UI work");
+      yield* plans.start(threadId);
+      const { proposal } = yield* plans.propose(threadId, {
+        type: "addNonGoal",
+        text: "No UI work",
+      });
+      yield* plans.resolveProposal({ threadId, proposalId: proposal.id, resolution: "dismiss" });
+      const drafting = yield* plans.contextFor(threadId);
+      expect(drafting).toContain('status="drafting"');
+      expect(drafting).toContain("No UI work");
 
-    yield* plans.discard(threadId);
-    yield* buildDraft;
-    const draft = planOf(yield* plans.get(threadId));
-    const frozen = planOf(yield* plans.approve({ threadId, expectedRev: draft.rev }));
-    const executing = yield* plans.contextFor(threadId);
-    expect(executing).toContain(`<thread-plan version="1" hash="${frozen.versionHash}">`);
-    expect(executing).toContain('<current-step id="S-1"');
+      yield* plans.discard(threadId);
+      yield* buildDraft;
+      const draft = planOf(yield* plans.get(threadId));
+      const frozen = planOf(yield* plans.approve({ threadId, expectedRev: draft.rev }));
+      const executing = yield* plans.contextFor(threadId);
+      expect(executing).toContain(`<thread-plan version="1" hash="${frozen.versionHash}">`);
+      expect(executing).toContain('<current-step id="S-1"');
 
-    yield* plans.complete(threadId);
-    expect(yield* plans.contextFor(threadId)).toBe("");
-  }).pipe(Effect.provide(layer)),
+      yield* plans.complete(threadId);
+      const completed = yield* plans.contextFor(threadId);
+      expect(completed).toContain('<thread-plan-complete version="1">');
+      expect(completed).toContain("D-1 (hard)");
+    }).pipe(Effect.provide(layer)),
 );
 
 it.effect("a plan belongs to one thread", () =>
