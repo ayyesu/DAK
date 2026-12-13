@@ -18,6 +18,7 @@ import { useAtomValue } from "@effect/atom-react";
 import {
   CheckIcon,
   ClipboardListIcon,
+  CopyIcon,
   PencilIcon,
   PlusIcon,
   RotateCcwIcon,
@@ -25,7 +26,7 @@ import {
   TriangleAlertIcon,
   XIcon,
 } from "lucide-react";
-import { useEffect, useEffectEvent, useState, type KeyboardEvent } from "react";
+import { Fragment, useEffect, useEffectEvent, useState, type KeyboardEvent } from "react";
 
 import { cn } from "../../lib/utils";
 import { onTogglePlanEntry } from "../../planModeBus";
@@ -50,9 +51,13 @@ import { toastManager } from "../ui/toast";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import {
   approvalBlockers,
+  approvedPhaseOf,
   describePlanChange,
   planChipLabel,
+  planMaxPhase,
   planNeedsAttention,
+  planToMarkdown,
+  planWarnings,
   PLAN_STATUS_LABEL,
   stepStatusOf,
   STEP_STATUS_LABEL,
@@ -356,6 +361,9 @@ function EnabledPlanPanel(props: {
   const attention = planNeedsAttention(snapshot);
   const drafting = plan.status === "drafting";
   const blockers = approvalBlockers(plan.content, snapshot?.proposals.length ?? 0);
+  const warnings = drafting ? planWarnings(plan.content) : [];
+  const maxPhase = planMaxPhase(plan.content);
+  const approvedNow = approvedPhaseOf(plan);
 
   return (
     <>
@@ -373,6 +381,32 @@ function EnabledPlanPanel(props: {
           <Badge size="sm" variant={attention ? "warning" : drafting ? "info" : "secondary"}>
             {PLAN_STATUS_LABEL[plan.status]}
           </Badge>
+          <Tooltip>
+            <TooltipTrigger
+              render={
+                <Button
+                  type="button"
+                  size="icon-xs"
+                  variant="ghost"
+                  aria-label="Copy plan as Markdown"
+                  onClick={() => {
+                    void navigator.clipboard.writeText(planToMarkdown(plan)).then(
+                      () =>
+                        toastManager.add({
+                          type: "success",
+                          title: "Plan copied",
+                          description: "The plan is on your clipboard as Markdown.",
+                        }),
+                      () => toastManager.add({ type: "error", title: "Could not copy the plan" }),
+                    );
+                  }}
+                />
+              }
+            >
+              <CopyIcon aria-hidden className="size-3.5" />
+            </TooltipTrigger>
+            <TooltipPopup>Copy plan as Markdown</TooltipPopup>
+          </Tooltip>
         </div>
         <div className="min-h-0 flex-1 overflow-y-auto px-4 py-4">
           <div className="flex flex-col gap-4">
@@ -442,6 +476,19 @@ function EnabledPlanPanel(props: {
 
         {canOperate ? (
           <div className="flex flex-wrap items-center gap-2 border-t border-border/60 px-4 py-3">
+            {warnings.length === 0 ? null : (
+              <ul className="flex w-full min-w-0 flex-col gap-1">
+                {warnings.map((warning) => (
+                  <li
+                    key={warning}
+                    className="flex items-start gap-1.5 text-xs leading-relaxed text-warning-foreground/80"
+                  >
+                    <TriangleAlertIcon aria-hidden className="mt-0.5 size-3.5 shrink-0" />
+                    <span>{warning}</span>
+                  </li>
+                ))}
+              </ul>
+            )}
             {drafting && blockers.length > 0 ? (
               <ul className="mr-auto flex min-w-0 flex-col gap-1">
                 {blockers.map((blocker) => (
@@ -460,6 +507,23 @@ function EnabledPlanPanel(props: {
             ) : null}
             {drafting ? (
               <>
+                {maxPhase > 1 ? (
+                  <Button
+                    size="xs"
+                    variant="outline"
+                    disabled={busy || blockers.length > 0}
+                    onClick={() =>
+                      void run("Could not approve the plan", () =>
+                        approvePlan({
+                          environmentId,
+                          input: { threadId, expectedRev: plan.rev, throughPhase: 1 },
+                        }),
+                      )
+                    }
+                  >
+                    Approve phase 1 only
+                  </Button>
+                ) : null}
                 <Button
                   size="xs"
                   disabled={busy || blockers.length > 0}
@@ -478,6 +542,27 @@ function EnabledPlanPanel(props: {
               </>
             ) : (
               <>
+                {approvedNow < maxPhase ? (
+                  <Button
+                    size="xs"
+                    disabled={busy}
+                    onClick={() =>
+                      void run("Could not approve the phase", () =>
+                        approvePlan({
+                          environmentId,
+                          input: {
+                            threadId,
+                            expectedRev: plan.rev,
+                            throughPhase: approvedNow + 1,
+                          },
+                        }),
+                      )
+                    }
+                  >
+                    <CheckIcon aria-hidden className="size-3.5" />
+                    Approve through phase {approvedNow + 1}
+                  </Button>
+                ) : null}
                 <Button
                   size="xs"
                   variant="outline"
@@ -767,6 +852,9 @@ function PlanBody(props: {
   const { content } = props.plan;
   const { onChange } = props;
   const executing = props.plan.status === "executing" || props.plan.status === "approved";
+  const stepPhases = Array.from(new Set(content.steps.map((step) => step.phase ?? 1))).toSorted(
+    (left, right) => left - right,
+  );
   const empty =
     content.goal === null &&
     content.decisions.length === 0 &&
@@ -964,42 +1052,53 @@ function PlanBody(props: {
           <SectionLabel>Steps</SectionLabel>
           <ol className="flex flex-col gap-3">
             {content.steps.map((step) => (
-              <StepRow
-                key={step.id}
-                step={step}
-                plan={props.plan}
-                controls={executing && props.canOperate}
-                busy={props.busy}
-                onControl={(action) => props.onStepControl(step.id, action)}
-                onRename={onChange && ((title) => onChange(withStep(content, step.id, { title })))}
-                onRemove={onChange && (() => onChange(withoutStep(content, step.id)))}
-                onEditDescription={
-                  onChange &&
-                  ((description) => onChange(withStep(content, step.id, { description })))
-                }
-                onEditCheck={
-                  onChange &&
-                  ((index, spec) => onChange(withStepCheck(content, step.id, index, spec)))
-                }
-                onRemoveCheck={
-                  onChange && ((index) => onChange(withoutStepCheck(content, step.id, index)))
-                }
-                onAddCheck={onChange && (() => onChange(withAddedStepCheck(content, step.id)))}
-                onEditScope={
-                  onChange && ((scope) => onChange(withStep(content, step.id, { scope })))
-                }
-                onToggleDecisionRef={
-                  onChange &&
-                  ((decisionId) =>
-                    onChange(
-                      withStep(content, step.id, {
-                        decisionRefs: step.decisionRefs.includes(decisionId)
-                          ? step.decisionRefs.filter((ref) => ref !== decisionId)
-                          : [...step.decisionRefs, decisionId],
-                      }),
-                    ))
-                }
-              />
+              <Fragment key={step.id}>
+                {stepPhases.length > 1 &&
+                content.steps.find((candidate) => (candidate.phase ?? 1) === (step.phase ?? 1)) ===
+                  step ? (
+                  <li>
+                    <SectionLabel>{`Phase ${step.phase ?? 1}`}</SectionLabel>
+                  </li>
+                ) : null}
+                <StepRow
+                  key={step.id}
+                  step={step}
+                  plan={props.plan}
+                  controls={executing && props.canOperate}
+                  busy={props.busy}
+                  onControl={(action) => props.onStepControl(step.id, action)}
+                  onRename={
+                    onChange && ((title) => onChange(withStep(content, step.id, { title })))
+                  }
+                  onRemove={onChange && (() => onChange(withoutStep(content, step.id)))}
+                  onEditDescription={
+                    onChange &&
+                    ((description) => onChange(withStep(content, step.id, { description })))
+                  }
+                  onEditCheck={
+                    onChange &&
+                    ((index, spec) => onChange(withStepCheck(content, step.id, index, spec)))
+                  }
+                  onRemoveCheck={
+                    onChange && ((index) => onChange(withoutStepCheck(content, step.id, index)))
+                  }
+                  onAddCheck={onChange && (() => onChange(withAddedStepCheck(content, step.id)))}
+                  onEditScope={
+                    onChange && ((scope) => onChange(withStep(content, step.id, { scope })))
+                  }
+                  onToggleDecisionRef={
+                    onChange &&
+                    ((decisionId) =>
+                      onChange(
+                        withStep(content, step.id, {
+                          decisionRefs: step.decisionRefs.includes(decisionId)
+                            ? step.decisionRefs.filter((ref) => ref !== decisionId)
+                            : [...step.decisionRefs, decisionId],
+                        }),
+                      ))
+                  }
+                />
+              </Fragment>
             ))}
           </ol>
         </section>

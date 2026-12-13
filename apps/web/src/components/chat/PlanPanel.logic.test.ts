@@ -17,8 +17,12 @@ import {
   withoutStep,
   withoutStepCheck,
   withoutTextAt,
+  approvedPhaseOf,
   planChipLabel,
+  planMaxPhase,
   planNeedsAttention,
+  planToMarkdown,
+  planWarnings,
   planPhase,
   stepProgress,
   stepStatusOf,
@@ -223,6 +227,97 @@ describe("approvalBlockers", () => {
       "Answer 1 open question.",
       "Review 2 proposals first.",
     ]);
+  });
+});
+
+describe("planWarnings", () => {
+  it("flags contradictory and near-duplicate hard decisions and unreferenced ones", () => {
+    const warned = planWarnings(
+      content({
+        decisions: [
+          {
+            id: "D-1",
+            text: "Always retry stale writes automatically",
+            rationale: "Retries are safe.",
+            principles: ["idempotency"],
+            strength: "hard",
+            alternativesConsidered: [],
+            sourceMessageId: null,
+          },
+          {
+            id: "D-2",
+            text: "Never retry stale writes automatically",
+            rationale: "Retries hide conflicts.",
+            principles: ["reversibility"],
+            strength: "hard",
+            alternativesConsidered: [],
+            sourceMessageId: null,
+          },
+          {
+            id: "D-3",
+            text: "Always retry stale writes automatically when safe",
+            rationale: "Retries are safe.",
+            principles: ["idempotency"],
+            strength: "hard",
+            alternativesConsidered: [],
+            sourceMessageId: null,
+          },
+        ],
+        steps: [
+          {
+            id: "S-1",
+            title: "One",
+            description: "First.",
+            decisionRefs: ["D-1"],
+            scope: [],
+            checks: [{ type: "manual", spec: "check" }],
+            dependsOn: [],
+          },
+        ],
+      }),
+    );
+    expect(warned.join("\n")).toContain("D-1 and D-2 look contradictory");
+    expect(warned.join("\n")).toContain("D-3 is a hard decision no step references");
+    expect(planWarnings(content())).toEqual([]);
+  });
+});
+
+describe("planToMarkdown and phases", () => {
+  it("renders the plan with decisions, steps, checks, and evidence", () => {
+    const markdown = planToMarkdown(plan());
+    expect(markdown).toContain("# Add optimistic edits");
+    expect(markdown).toContain("**D-1 (hard)**: Use optimistic concurrency");
+    expect(markdown).toContain("### S-1: Add revision column");
+    expect(markdown).toContain("- [command] vp test run");
+  });
+
+  it("derives the max and approved phases, defaulting legacy plans to fully approved", () => {
+    const phased = content({
+      steps: [
+        {
+          id: "S-1",
+          title: "One",
+          description: "First.",
+          decisionRefs: [],
+          scope: [],
+          checks: [{ type: "manual", spec: "check" }],
+          dependsOn: [],
+        },
+        {
+          id: "S-2",
+          title: "Two",
+          description: "Second.",
+          decisionRefs: [],
+          scope: [],
+          checks: [{ type: "manual", spec: "check" }],
+          dependsOn: ["S-1"],
+          phase: 3,
+        },
+      ],
+    });
+    expect(planMaxPhase(phased)).toBe(3);
+    expect(approvedPhaseOf({ content: phased })).toBe(3);
+    expect(approvedPhaseOf({ approvedPhase: 1, content: phased })).toBe(1);
   });
 });
 

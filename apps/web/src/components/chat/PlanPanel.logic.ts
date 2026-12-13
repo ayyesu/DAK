@@ -119,6 +119,12 @@ export function describePlanChange(change: PlanProposalChange): PlanChangeDescri
       return { kind: "Remove decision", title: change.decisionId, details: [] };
     case "removeRejected":
       return { kind: "Remove rejected", title: change.rejectedId, details: [] };
+    case "editRejected":
+      return {
+        kind: "Edit rejected",
+        title: change.text ?? change.rejectedId,
+        details: change.reason === undefined ? [] : [`Why not: ${change.reason}`],
+      };
     case "editStep":
       return {
         kind: "Edit step",
@@ -354,6 +360,151 @@ export function withAddedStepCheck(content: PlanContent, stepId: string): PlanCo
           checks: [...step.checks, { type: "manual" as const, spec: "Describe the check" }],
         },
   );
+}
+
+/** The highest phase any step belongs to (1 when the plan has no phases). */
+export function planMaxPhase(content: PlanContent): number {
+  return content.steps.reduce((max, step) => Math.max(max, step.phase ?? 1), 1);
+}
+
+/** Phases unlocked for execution; plans approved before phases read as fully approved. */
+export function approvedPhaseOf(plan: Pick<Plan, "approvedPhase" | "content">): number {
+  return plan.approvedPhase ?? planMaxPhase(plan.content);
+}
+
+const WARNING_STOPWORDS = new Set([
+  "the",
+  "a",
+  "an",
+  "to",
+  "of",
+  "in",
+  "on",
+  "for",
+  "and",
+  "or",
+  "is",
+  "are",
+  "be",
+  "with",
+  "by",
+  "at",
+  "from",
+  "that",
+  "this",
+  "it",
+  "its",
+  "as",
+  "into",
+  "must",
+  "should",
+  "when",
+  "then",
+  "than",
+  "all",
+  "any",
+]);
+const NEGATION_WORDS = new Set(["never", "not", "no", "avoid", "without", "cannot"]);
+
+/**
+ * Advisory (non-blocking) plan smells the server does not police: hard
+ * decisions that read as near-duplicates or contradictions of each other, and
+ * hard decisions no step references (they only ride in the index, where an
+ * agent that never fetches them will never see their text).
+ */
+export function planWarnings(content: PlanContent): ReadonlyArray<string> {
+  const warnings: Array<string> = [];
+  const tokenize = (text: string) =>
+    text
+      .toLowerCase()
+      .split(/[^a-z0-9]+/)
+      .filter((word) => word.length > 2 && !WARNING_STOPWORDS.has(word));
+  const negated = (text: string) =>
+    text
+      .toLowerCase()
+      .split(/[^a-z]+/)
+      .some((word) => NEGATION_WORDS.has(word));
+  const hard = content.decisions.filter((decision) => decision.strength === "hard");
+  for (let left = 0; left < hard.length; left += 1) {
+    for (let right = left + 1; right < hard.length; right += 1) {
+      const a = hard[left]!;
+      const b = hard[right]!;
+      const aTokens = new Set(tokenize(a.text));
+      const bTokens = new Set(tokenize(b.text));
+      const union = new Set([...aTokens, ...bTokens]);
+      if (union.size === 0) continue;
+      const overlap = [...aTokens].filter((token) => bTokens.has(token)).length / union.size;
+      const opposite = negated(a.text) !== negated(b.text);
+      if (overlap >= 0.45 && opposite) {
+        warnings.push(`${a.id} and ${b.id} look contradictory — check them before approving.`);
+      } else if (overlap >= 0.8) {
+        warnings.push(`${a.id} and ${b.id} look like near-duplicates.`);
+      }
+    }
+  }
+  const referenced = new Set(content.steps.flatMap((step) => step.decisionRefs));
+  for (const decision of hard) {
+    if (!referenced.has(decision.id)) {
+      warnings.push(
+        `${decision.id} is a hard decision no step references — attach it to a step where it applies.`,
+      );
+    }
+  }
+  return warnings.slice(0, 5);
+}
+
+/** The whole plan as Markdown, for sharing outside DAK. */
+export function planToMarkdown(plan: Plan): string {
+  const { content } = plan;
+  const lines: Array<string> = [
+    `# ${content.goal ?? "Untitled plan"}`,
+    "",
+    `Status: ${plan.status} · Version ${plan.version}`,
+  ];
+  if (content.constraints.length > 0) {
+    lines.push("", "## Constraints", ...content.constraints.map((text) => `- ${text}`));
+  }
+  if (content.nonGoals.length > 0) {
+    lines.push("", "## Not doing", ...content.nonGoals.map((text) => `- ${text}`));
+  }
+  if (content.decisions.length > 0) {
+    lines.push("", "## Decisions");
+    for (const decision of content.decisions) {
+      lines.push(
+        `- **${decision.id} (${decision.strength})**: ${decision.text} — Why: ${decision.rationale} Principles: ${decision.principles.join(", ")}.${decision.alternativesConsidered.length > 0 ? ` Instead of: ${decision.alternativesConsidered.join("; ")}.` : ""}`,
+      );
+    }
+  }
+  if (content.rejected.length > 0) {
+    lines.push(
+      "",
+      "## Rejected",
+      ...content.rejected.map((entry) => `- **${entry.id}**: ${entry.text} — ${entry.reason}`),
+    );
+  }
+  if (content.steps.length > 0) {
+    lines.push("", "## Steps");
+    for (const step of content.steps) {
+      const state = plan.stepStates.find((entry) => entry.stepId === step.id);
+      lines.push(
+        "",
+        `### ${step.id}: ${step.title}${(step.phase ?? 1) > 1 ? ` (phase ${step.phase})` : ""} — ${state?.status ?? "pending"}`,
+        step.description,
+      );
+      if (step.scope.length > 0) lines.push(`Scope: ${step.scope.join(", ")}`);
+      if (step.decisionRefs.length > 0) lines.push(`Uses: ${step.decisionRefs.join(", ")}`);
+      lines.push("Checks:", ...step.checks.map((check) => `- [${check.type}] ${check.spec}`));
+      const results = state?.checkResults ?? [];
+      if (results.length > 0) {
+        lines.push(
+          "Verified:",
+          ...results.map((result) => `- [${result.status}] ${result.spec} — ${result.detail}`),
+        );
+      }
+      if (state?.evidence) lines.push(`Evidence: ${state.evidence}`);
+    }
+  }
+  return lines.join("\n");
 }
 
 /** A removed step also leaves the steps that waited for it. */
