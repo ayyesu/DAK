@@ -208,6 +208,25 @@ it("picks the running step first, then the first step whose dependencies finishe
   ).toBe(true);
 });
 
+it("never presents a locked-phase step as current", () => {
+  let content = approvable();
+  content = apply(content, {
+    type: "addStep",
+    step: stepDraft("Later phase step", { phase: 2, dependsOn: ["S-2"] }),
+  });
+  const states: ReadonlyArray<PlanStepState> = [
+    { ...pendingStepState("S-1"), status: "done" },
+    { ...pendingStepState("S-2"), status: "done" },
+    pendingStepState("S-3"),
+  ];
+  expect(currentStep(content, states, 1)).toBeNull();
+  expect(currentStep(content, states, 2)?.id).toBe("S-3");
+  expect(currentStep(content, states)?.id).toBe("S-3");
+  const block = renderStepBlock({ content, states, approvedPhase: 1 });
+  expect(block).toContain("No approved step can start yet");
+  expect(block).not.toContain("Later phase step");
+});
+
 it("a new version keeps progress across wording changes and restarts steps whose execution shape changed", () => {
   const previous = approvable();
   const states: ReadonlyArray<PlanStepState> = [

@@ -297,6 +297,7 @@ export function applyPlanChange(
         ...(change.scope === undefined ? {} : { scope: change.scope }),
         ...(change.decisionRefs === undefined ? {} : { decisionRefs: change.decisionRefs }),
         ...(change.dependsOn === undefined ? {} : { dependsOn: change.dependsOn }),
+        ...(change.phase === undefined ? {} : { phase: change.phase }),
       };
       if (JSON.stringify(nextStep) === JSON.stringify(step)) {
         return fail("invalid", `That edit changes nothing about ${step.id}.`);
@@ -501,16 +502,23 @@ export function stepStateOf(
   return states.find((state) => state.stepId === stepId);
 }
 
-/** The step the agent should be on: one already running, else the first whose dependencies finished. */
+/**
+ * The step the agent should be on: one already running, else the first whose
+ * dependencies finished and whose phase is approved. Locked-phase steps are
+ * never presented as current, so the agent is never aimed at locked work.
+ */
 export function currentStep(
   content: PlanContent,
   states: ReadonlyArray<PlanStepState>,
+  approvedPhase?: number,
 ): PlanStep | null {
   const running = content.steps.find((step) => stepStateOf(states, step.id)?.status === "running");
   if (running !== undefined) return running;
+  const phaseLimit = approvedPhase ?? planMaxPhase(content);
   return (
     content.steps.find(
       (step) =>
+        (step.phase ?? 1) <= phaseLimit &&
         (stepStateOf(states, step.id)?.status ?? "pending") === "pending" &&
         step.dependsOn.every((id) => FINISHED.has(stepStateOf(states, id)?.status ?? "pending")),
     ) ?? null
@@ -669,16 +677,17 @@ export function renderCompletedReminder(input: {
 export function renderStepBlock(input: {
   readonly content: PlanContent;
   readonly states: ReadonlyArray<PlanStepState>;
+  readonly approvedPhase?: number | undefined;
 }): string {
   const { content, states } = input;
-  const step = currentStep(content, states);
+  const step = currentStep(content, states, input.approvedPhase);
   const finished = content.steps.filter((entry) =>
     FINISHED.has(stepStateOf(states, entry.id)?.status ?? "pending"),
   ).length;
   if (step === null) {
     return allStepsFinished(content, states)
       ? `<plan-progress>${finished} of ${content.steps.length} steps finished. Report the result to the user.</plan-progress>`
-      : `<plan-progress>${finished} of ${content.steps.length} steps finished. No step can start yet; check dependencies with dak_plan_get.</plan-progress>`;
+      : `<plan-progress>${finished} of ${content.steps.length} steps finished. No approved step can start yet; check dependencies and phase approval with dak_plan_get or in the panel.</plan-progress>`;
   }
   const hard = content.decisions.filter(
     (decision) => decision.strength === "hard" && step.decisionRefs.includes(decision.id),

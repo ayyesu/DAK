@@ -1,7 +1,7 @@
 import { OrchestratorMcpFailure, type PlanError, type PlanSnapshot } from "@dak/contracts";
 import * as Effect from "effect/Effect";
 
-import { currentStep } from "../../../plans/PlanLogic.ts";
+import { approvedPhaseOf, currentStep } from "../../../plans/PlanLogic.ts";
 import * as PlanService from "../../../plans/PlanService.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";
@@ -25,7 +25,8 @@ const make = Effect.gen(function* () {
   const sliceForStep = (snapshot: PlanSnapshot, stepId: string) =>
     Effect.gen(function* () {
       const plan = snapshot.plan;
-      const next = plan === null ? null : currentStep(plan.content, plan.stepStates);
+      const next =
+        plan === null ? null : currentStep(plan.content, plan.stepStates, approvedPhaseOf(plan));
       const stepIds = Array.from(
         new Set([stepId, ...(next !== null && next.id !== stepId ? [next.id] : [])]),
       );

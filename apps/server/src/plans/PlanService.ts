@@ -1,5 +1,6 @@
 // @effect-diagnostics nodeBuiltinImport:off
 import * as NodeFS from "node:fs";
+import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 
 import { HostProcessPlatform } from "@dak/shared/hostProcess";
@@ -452,10 +453,7 @@ export const layer = Layer.effect(
           : { exitCode: null, stdout: "", stderr: "", timedOut: true };
       });
 
-    const shellInvocation = (spec: string) =>
-      hostPlatform === "win32"
-        ? { command: "cmd.exe", args: ["/d", "/s", "/c", spec] }
-        : { command: "sh", args: ["-c", spec] };
+    const isWindows = hostPlatform === "win32";
 
     const CHECK_TIMEOUT_MS = 180_000;
     const GIT_TIMEOUT_MS = 30_000;
@@ -520,12 +518,34 @@ export const layer = Layer.effect(
                 detail: "Not run: no process runner available.",
               };
             }
-            const invocation = shellInvocation(check.spec);
+            // Run the spec from a script file so quoting behaves identically
+            // however the platform shell would mangle an inline command string.
+            const scriptSuffix = yield* randomUuidV4;
+            const scriptPath = NodePath.join(
+              NodeOS.tmpdir(),
+              `dak-plan-check-${scriptSuffix}${isWindows ? ".cmd" : ".sh"}`,
+            );
+            yield* Effect.sync(() =>
+              NodeFS.writeFileSync(
+                scriptPath,
+                isWindows ? `@echo off\r\n${check.spec}\r\n` : `#!/bin/sh\n${check.spec}\n`,
+              ),
+            );
             const outcome = yield* runProcess(
-              invocation.command,
-              invocation.args,
+              isWindows ? "cmd.exe" : "sh",
+              isWindows ? ["/d", "/s", "/c", scriptPath] : [scriptPath],
               cwd,
               CHECK_TIMEOUT_MS,
+            ).pipe(
+              Effect.ensuring(
+                Effect.sync(() => {
+                  try {
+                    NodeFS.rmSync(scriptPath, { force: true });
+                  } catch {
+                    // Best-effort cleanup of a temp script.
+                  }
+                }),
+              ),
             );
             const tail = `${outcome.stdout}\n${outcome.stderr}`.trim().slice(-500);
             if (outcome.timedOut) {
@@ -1272,7 +1292,11 @@ export const layer = Layer.effect(
           hash: plan.versionHash ?? "",
           content: plan.content,
         });
-        const step = renderStepBlock({ content: plan.content, states: plan.stepStates });
+        const step = renderStepBlock({
+          content: plan.content,
+          states: plan.stepStates,
+          approvedPhase: approvedPhaseOf(plan),
+        });
         const deviations = yield* readPendingDeviations(threadId);
         return deviations.length === 0
           ? `${stable}\n${step}`

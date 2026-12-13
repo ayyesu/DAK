@@ -201,6 +201,7 @@ export const PlanProposalChange = Schema.Union([
     scope: Schema.optional(Schema.Array(PlanShortText).check(Schema.isMaxLength(40))),
     decisionRefs: Schema.optional(Schema.Array(TrimmedNonEmptyString)),
     dependsOn: Schema.optional(Schema.Array(TrimmedNonEmptyString)),
+    phase: Schema.optional(Schema.Int.check(Schema.isGreaterThanOrEqualTo(1))),
   }),
   Schema.Struct({ type: Schema.Literal("removeStep"), stepId: TrimmedNonEmptyString }),
   Schema.Struct({

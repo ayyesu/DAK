@@ -288,7 +288,7 @@ it.effect("runs command and file checks and enforces step scope at step done", (
       type: "addStep",
       step: step("Failing check step", {
         dependsOn: ["S-1"],
-        checks: [{ type: "command", spec: "node fail.js" }],
+        checks: [{ type: "command", spec: 'node -e "process.exit(3)"' }],
       }),
     });
     const draft = planOf(yield* plans.get(threadId));
@@ -315,7 +315,6 @@ it.effect("runs command and file checks and enforces step scope at step done", (
       "skipped",
     ]);
 
-    NodeFS.writeFileSync(NodePath.join(root, "fail.js"), "process.exit(3);\n");
     yield* plans.startStep(threadId, { stepId: "S-2" });
     const failing = yield* Effect.flip(
       plans.finishStep(threadId, { stepId: "S-2", evidence: "done" }),
