@@ -56,9 +56,8 @@ export const ProposedPlanCard = memo(function ProposedPlanCard({
   onRequestChanges?: (() => void) | undefined;
 }) {
   // Every section starts folded; readers open the parts they want to review.
-  const [expandedSections, setExpandedSections] = useState<ReadonlySet<number>>(
-    EMPTY_EXPANDED_SECTIONS,
-  );
+  const [expandedSections, setExpandedSections] =
+    useState<ReadonlySet<number>>(EMPTY_EXPANDED_SECTIONS);
   const [isApproving, setIsApproving] = useState(false);
   const canWriteFiles = useEnvironmentScope(environmentId, AuthFilesystemWriteScope);
   const [isSaveDialogOpen, setIsSaveDialogOpen] = useState(false);
@@ -228,9 +227,7 @@ export const ProposedPlanCard = memo(function ProposedPlanCard({
                 size="xs"
                 variant="ghost"
                 data-scroll-anchor-ignore
-                onClick={() =>
-                  setExpandedSections(new Set(sections.map((_, index) => index)))
-                }
+                onClick={() => setExpandedSections(new Set(sections.map((_, index) => index)))}
               >
                 Expand all
               </Button>

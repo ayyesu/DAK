@@ -7369,9 +7369,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                     buildContextClipboardFragment={buildContextClipboardFragment}
                     importContextFragment={importContextFragment}
                     skills={selectedProviderSkills}
-                    containerClassName={cn(
-                      isComposerResting && "min-w-0 flex-1 overflow-hidden",
-                    )}
+                    containerClassName={cn(isComposerResting && "min-w-0 flex-1 overflow-hidden")}
                     className={cn(
                       showMobilePendingAnswerActions && "max-sm:pb-12",
                       isComposerResting &&

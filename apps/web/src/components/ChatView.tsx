@@ -6101,9 +6101,7 @@ export default function ChatView(props: ChatViewProps) {
     const observation = proactivePanelObservationRef.current;
     if (observation === null || observation.threadKey !== activeThreadKey) return;
     const planTurnStarted =
-      previous.turnId === null &&
-      activeRunningTurnId !== null &&
-      interactionMode === "plan";
+      previous.turnId === null && activeRunningTurnId !== null && interactionMode === "plan";
     const planLanded =
       actionableProposedPlanId !== null && previous.planId !== actionableProposedPlanId;
     if (!planTurnStarted && !planLanded) return;
