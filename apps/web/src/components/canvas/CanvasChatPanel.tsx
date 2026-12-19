@@ -25,6 +25,7 @@ import { useWorkspacePathsStore } from "~/workspacePathsStore";
 import { ComposerPickerMenuPopup } from "../chat/ComposerPickerMenuPopup";
 import { SidechatDockPane } from "../chat/SidechatDockPane";
 import { useCanvasSidechatStore } from "./canvasSidechatStore";
+import { resolveCanvasChatThread } from "./canvasChatThread";
 import { useAgentActivity } from "./canvasStores";
 import { CanvasAgentIndicator } from "./editor/CanvasAgentActivity";
 import { Button } from "../ui/button";
@@ -71,7 +72,16 @@ export function CanvasChatPanel({
   const creating = useRef(false);
   const initialized = useRef(false);
   const rememberedThread = useCanvasSidechatStore((state) => state.threadByHost[hostId]);
-  const activeThread = rememberedThread ?? preferredThreadId ?? null;
+  // The thread this design was opened from wins over the remembered one, from
+  // the first render: otherwise the bind effect below links the design to the
+  // remembered (other) thread before init gets to correct it.
+  const activeThread = resolveCanvasChatThread({
+    preferredThreadId,
+    rememberedThreadId: rememberedThread,
+    existingThreadIds: existing,
+    linkedThreadIds: linked.map((chat) => chat.threadId),
+    threadsHydrated: hydrated,
+  });
   const activeExists = activeThread !== null && existing.has(activeThread);
   useEffect(
     () => onActiveThreadChange(activeExists ? activeThread : null),
@@ -126,6 +136,9 @@ export function CanvasChatPanel({
   createRef.current = create;
   useEffect(() => {
     if (!hydrated || initialized.current || readOnly) return;
+    // Threads are hydrated, so a preferred thread missing from `existing` is
+    // gone or foreign: fall through to the remembered/linked chat. A present
+    // preferred thread is selected (and remembered) before anything else.
     initialized.current = true;
     if (preferredThreadId && existing.has(preferredThreadId)) return selectChat(preferredThreadId);
     if (activeExists) return;
@@ -177,12 +190,19 @@ export function CanvasChatPanel({
       : null;
   const title = (id: ThreadId) =>
     summaries.find((thread) => thread.id === id)?.title || t("workspace:canvasNewChat");
+  // Opened from a thread (dock expand, preview card): that thread is the
+  // design's chat, full stop. Offering the switcher or a new chat here would
+  // leave two threads able to drive the same canvas — the main thread behind
+  // the design and whichever other thread the panel was switched to — which
+  // is how duplicate designs and split context happen. The switcher remains
+  // for designs opened from the library, which have no originating thread.
+  const fixedToOpeningThread = preferredThreadId !== undefined;
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       {/* The 32px panel header: the chat switcher and a "+" for a new chat. */}
       <div className="flex h-8 shrink-0 items-center gap-1 border-b border-border ps-1.5 pe-2">
-        <Menu>
-          <MenuTrigger render={<Button variant="ghost" size="xs" className="min-w-0" />}>
+        {fixedToOpeningThread ? (
+          <span className="flex min-w-0 items-center gap-1.5 ps-1">
             <span className="truncate">
               {activeThread ? title(activeThread) : t("workspace:canvasChats")}
             </span>
@@ -190,38 +210,54 @@ export function CanvasChatPanel({
               active={activeThread !== null && workingThreads.includes(activeThread)}
               scope="work"
             />
-            <ChevronDownIcon className="size-3" />
-          </MenuTrigger>
-          <ComposerPickerMenuPopup align="start">
-            {linked.length === 0 && <MenuItem disabled>{t("workspace:canvasNoChats")}</MenuItem>}
-            {linked.map((chat) => {
-              const isActive = chat.threadId === activeThread;
-              return (
-                <MenuItem key={chat.threadId} onClick={() => selectChat(chat.threadId)}>
-                  <span className="flex min-w-0 items-center gap-2">
-                    <span className="truncate">{title(chat.threadId)}</span>
-                    <CanvasAgentIndicator
-                      active={workingThreads.includes(chat.threadId)}
-                      scope="work"
-                    />
-                    {isActive ? (
-                      <Tick02Icon className="size-3.5 shrink-0 text-muted-foreground" />
-                    ) : null}
-                  </span>
-                </MenuItem>
-              );
-            })}
-          </ComposerPickerMenuPopup>
-        </Menu>
-        <IconButton
-          className="ms-auto -me-1"
-          disabled={busy}
-          label={t("workspace:canvasNewChat")}
-          tooltip={t("workspace:canvasNewChat")}
-          onClick={() => void create()}
-        >
-          <PlusSignIcon />
-        </IconButton>
+          </span>
+        ) : (
+          <>
+            <Menu>
+              <MenuTrigger render={<Button variant="ghost" size="xs" className="min-w-0" />}>
+                <span className="truncate">
+                  {activeThread ? title(activeThread) : t("workspace:canvasChats")}
+                </span>
+                <CanvasAgentIndicator
+                  active={activeThread !== null && workingThreads.includes(activeThread)}
+                  scope="work"
+                />
+                <ChevronDownIcon className="size-3" />
+              </MenuTrigger>
+              <ComposerPickerMenuPopup align="start">
+                {linked.length === 0 && (
+                  <MenuItem disabled>{t("workspace:canvasNoChats")}</MenuItem>
+                )}
+                {linked.map((chat) => {
+                  const isActive = chat.threadId === activeThread;
+                  return (
+                    <MenuItem key={chat.threadId} onClick={() => selectChat(chat.threadId)}>
+                      <span className="flex min-w-0 items-center gap-2">
+                        <span className="truncate">{title(chat.threadId)}</span>
+                        <CanvasAgentIndicator
+                          active={workingThreads.includes(chat.threadId)}
+                          scope="work"
+                        />
+                        {isActive ? (
+                          <Tick02Icon className="size-3.5 shrink-0 text-muted-foreground" />
+                        ) : null}
+                      </span>
+                    </MenuItem>
+                  );
+                })}
+              </ComposerPickerMenuPopup>
+            </Menu>
+            <IconButton
+              className="ms-auto -me-1"
+              disabled={busy}
+              label={t("workspace:canvasNewChat")}
+              tooltip={t("workspace:canvasNewChat")}
+              onClick={() => void create()}
+            >
+              <PlusSignIcon />
+            </IconButton>
+          </>
+        )}
       </div>
       {pane && ready === pane.threadId ? (
         <>

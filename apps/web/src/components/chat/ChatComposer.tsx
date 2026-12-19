@@ -6619,7 +6619,12 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
               </ComposerBanner.Root>
             </ComposerBanner.Attachment>
           ) : null}
-          {showComposerTopDrawer && (!isTasksDrawerOpen || hasBlockingComposerTopDrawer) ? (
+          {/* Resting collapses the surface to one line under the overlaid
+              footer actions; a top drawer painting over it during the
+              collapse/expand transition mixes the banner text into the input. */}
+          {showComposerTopDrawer &&
+          !isComposerResting &&
+          (!isTasksDrawerOpen || hasBlockingComposerTopDrawer) ? (
             <ComposerBanner.Attachment>
               <ComposerBanner.Root
                 data-chat-composer-top-drawer="true"
@@ -6826,11 +6831,13 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                       : activePendingProgress.customAnswer ||
                         "Type your own answer, or leave this blank to use the selected option"
                     : prompt.trim() ||
-                      (showProviderUnavailable
-                        ? "Enable a provider in Settings"
-                        : slashGoalActive || props.goalModeOpen
-                          ? "Describe your goal…"
-                          : "Ask anything...")}
+                      (showPlanFollowUpPrompt && activeProposedPlan
+                        ? "Add feedback to refine the plan, or leave this blank to implement it"
+                        : showProviderUnavailable
+                          ? "Enable a provider in Settings"
+                          : slashGoalActive || props.goalModeOpen
+                            ? "Describe your goal…"
+                            : "Ask anything...")}
                 </button>
                 {collapsedComposerImagePreviews}
                 <button
@@ -7287,7 +7294,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
               <div
                 className={cn(
                   "relative",
-                  isComposerResting && "flex min-w-0 items-center gap-1",
+                  isComposerResting && "flex min-w-0 items-center gap-1 overflow-hidden",
                   isComposerResting &&
                     ((settings.contextWindowMeterEnabled && activeContextWindow) ||
                     reserveContextWindowMeter
@@ -7360,7 +7367,9 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                     buildContextClipboardFragment={buildContextClipboardFragment}
                     importContextFragment={importContextFragment}
                     skills={selectedProviderSkills}
-                    containerClassName={cn(isComposerResting && "min-w-0 flex-1")}
+                    containerClassName={cn(
+                      isComposerResting && "min-w-0 flex-1 overflow-hidden",
+                    )}
                     className={cn(
                       showMobilePendingAnswerActions && "max-sm:pb-12",
                       isComposerResting &&

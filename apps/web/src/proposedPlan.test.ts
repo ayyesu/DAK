@@ -1,12 +1,12 @@
 import { describe, expect, it } from "vite-plus/test";
 
 import {
-  buildCollapsedProposedPlanPreviewMarkdown,
   buildPlanImplementationThreadTitle,
   buildPlanImplementationPrompt,
   buildProposedPlanMarkdownFilename,
   proposedPlanTitle,
   resolvePlanFollowUpSubmission,
+  splitPlanMarkdownIntoSections,
   stripDisplayedPlanMarkdown,
 } from "./proposedPlan";
 
@@ -28,24 +28,38 @@ describe("buildPlanImplementationPrompt", () => {
   });
 });
 
-describe("buildCollapsedProposedPlanPreviewMarkdown", () => {
-  it("drops the redundant title heading and preserves the following markdown lines", () => {
+describe("splitPlanMarkdownIntoSections", () => {
+  it("splits at the shallowest heading level and keeps deeper headings in the body", () => {
     expect(
-      buildCollapsedProposedPlanPreviewMarkdown(
-        "# Integrate RPC\n\n## Summary\n\n- step 1\n- step 2",
-        {
-          maxLines: 4,
-        },
-      ),
-    ).toBe("- step 1\n- step 2");
+      splitPlanMarkdownIntoSections("## Scope\n\n- a\n\n### Detail\n\n- b\n\n## Testing\n\n- c"),
+    ).toEqual({
+      preamble: "",
+      sections: [
+        { heading: "Scope", level: 2, body: "- a\n\n### Detail\n\n- b" },
+        { heading: "Testing", level: 2, body: "- c" },
+      ],
+    });
   });
 
-  it("appends an overflow marker when the preview truncates remaining content", () => {
-    expect(
-      buildCollapsedProposedPlanPreviewMarkdown("# Integrate RPC\n\n- step 1\n- step 2\n- step 3", {
-        maxLines: 2,
-      }),
-    ).toBe("- step 1\n- step 2\n\n...");
+  it("returns content before the first section heading as the preamble", () => {
+    expect(splitPlanMarkdownIntoSections("Intro line.\n\n## Scope\n\n- a")).toEqual({
+      preamble: "Intro line.",
+      sections: [{ heading: "Scope", level: 2, body: "- a" }],
+    });
+  });
+
+  it("ignores headings inside fenced code blocks", () => {
+    expect(splitPlanMarkdownIntoSections("## Scope\n\n```\n## Not a section\n```\n\n- a")).toEqual({
+      preamble: "",
+      sections: [{ heading: "Scope", level: 2, body: "```\n## Not a section\n```\n\n- a" }],
+    });
+  });
+
+  it("returns the whole markdown as preamble when there are no headings", () => {
+    expect(splitPlanMarkdownIntoSections("- step 1\n- step 2")).toEqual({
+      preamble: "- step 1\n- step 2",
+      sections: [],
+    });
   });
 });
 

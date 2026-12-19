@@ -19,46 +19,74 @@ export function stripDisplayedPlanMarkdown(planMarkdown: string): string {
   return sourceLines.join("\n");
 }
 
-export function buildCollapsedProposedPlanPreviewMarkdown(
-  planMarkdown: string,
-  options?: {
-    maxLines?: number;
-  },
-): string {
-  const maxLines = options?.maxLines ?? 8;
-  const lines = stripDisplayedPlanMarkdown(planMarkdown)
-    .trimEnd()
-    .split(/\r?\n/)
-    .map((line) => line.trimEnd());
-  const previewLines: string[] = [];
-  let visibleLineCount = 0;
-  let hasMoreContent = false;
+export interface ProposedPlanSection {
+  readonly heading: string;
+  readonly level: number;
+  readonly body: string;
+}
 
-  for (const line of lines) {
-    const isVisibleLine = line.trim().length > 0;
-    if (isVisibleLine && visibleLineCount >= maxLines) {
-      hasMoreContent = true;
-      break;
+const PLAN_HEADING_PATTERN = /^(\s{0,3})(#{1,6})\s+(.+)$/;
+const FENCED_CODE_BLOCK_PATTERN = /^\s{0,3}(```|~~~)/;
+
+function trimBlankEdgeLines(lines: string[]): string {
+  let start = 0;
+  let end = lines.length;
+  while (start < end && (lines[start] ?? "").trim().length === 0) {
+    start += 1;
+  }
+  while (end > start && (lines[end - 1] ?? "").trim().length === 0) {
+    end -= 1;
+  }
+  return lines.slice(start, end).join("\n");
+}
+
+/**
+ * Splits displayed plan markdown into collapsible sections at the shallowest
+ * heading level present, so a card can start with every section folded and
+ * let the reader open one at a time. Deeper headings stay in the section
+ * body. Headings inside fenced code blocks do not start sections. Content
+ * before the first section heading is returned as the preamble.
+ */
+export function splitPlanMarkdownIntoSections(markdown: string): {
+  preamble: string;
+  sections: ProposedPlanSection[];
+} {
+  const lines = markdown.split(/\r?\n/);
+  const headings: { lineIndex: number; level: number; heading: string }[] = [];
+  let inFence = false;
+  for (let index = 0; index < lines.length; index += 1) {
+    const line = lines[index] ?? "";
+    if (FENCED_CODE_BLOCK_PATTERN.test(line)) {
+      inFence = !inFence;
+      continue;
     }
-    previewLines.push(line);
-    if (isVisibleLine) {
-      visibleLineCount += 1;
+    if (inFence) {
+      continue;
+    }
+    const match = line.match(PLAN_HEADING_PATTERN);
+    const marker = match?.[2];
+    const headingText = match?.[3];
+    if (marker !== undefined && headingText !== undefined) {
+      headings.push({ lineIndex: index, level: marker.length, heading: headingText.trim() });
     }
   }
-
-  while (previewLines.length > 0 && previewLines.at(-1)?.trim().length === 0) {
-    previewLines.pop();
+  if (headings.length === 0) {
+    return { preamble: trimBlankEdgeLines(lines), sections: [] };
   }
-
-  if (previewLines.length === 0) {
-    return proposedPlanTitle(planMarkdown) ?? "Plan preview unavailable.";
-  }
-
-  if (hasMoreContent) {
-    previewLines.push("", "...");
-  }
-
-  return previewLines.join("\n");
+  const sectionLevel = Math.min(...headings.map((heading) => heading.level));
+  const sectionHeadings = headings.filter((heading) => heading.level === sectionLevel);
+  const firstSectionIndex = sectionHeadings[0]?.lineIndex ?? 0;
+  const preamble = trimBlankEdgeLines(lines.slice(0, firstSectionIndex));
+  const sections = sectionHeadings.map((heading, sectionIndex) => {
+    const nextSection = sectionHeadings[sectionIndex + 1];
+    const bodyEnd = nextSection?.lineIndex ?? lines.length;
+    return {
+      heading: heading.heading,
+      level: heading.level,
+      body: trimBlankEdgeLines(lines.slice(heading.lineIndex + 1, bodyEnd)),
+    };
+  });
+  return { preamble, sections };
 }
 
 function sanitizePlanFileSegment(input: string): string {

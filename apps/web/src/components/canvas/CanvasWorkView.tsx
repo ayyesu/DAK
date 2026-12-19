@@ -323,7 +323,9 @@ export default function CanvasWorkView({
                 await navigate({
                   to: "/design/$workId",
                   params: { workId: copy.id },
-                  search: { page: undefined, chat: undefined },
+                  // The copy opens beside the chat the original was shown with,
+                  // not a freshly minted or remembered other thread.
+                  search: { page: undefined, chat: activeChat ?? undefined },
                 });
               })
             }
