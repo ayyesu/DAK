@@ -77,8 +77,10 @@ describe("parseReleaseEntries + mergeReleaseNotes", () => {
       { version: "0.13.0", highlights: [{ kind: "fix", title: "Remote override" }] },
     ]);
     const merged = mergeReleaseNotes(remote);
-    expect(merged.map((entry) => entry.version)).toEqual(["0.14.0", "0.13.0", "0.12.0"]);
-    expect(merged[1]?.highlights[0]?.title).toBe("Remote override");
+    expect(merged.map((entry) => entry.version)).toEqual(["0.18.0", "0.14.0", "0.13.0", "0.12.0"]);
+    expect(merged.find((entry) => entry.version === "0.13.0")?.highlights[0]?.title).toBe(
+      "Remote override",
+    );
     expect(releaseNotesBetween("0.13.0", "0.14.0", merged).map((e) => e.version)).toEqual([
       "0.14.0",
     ]);

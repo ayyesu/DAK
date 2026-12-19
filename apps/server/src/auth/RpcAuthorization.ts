@@ -120,6 +120,10 @@ export const RPC_REQUIRED_SCOPES = {
   [WS_METHODS.goalsList]: AuthOrchestrationReadScope,
   [WS_METHODS.goalsSubscribe]: AuthOrchestrationReadScope,
   [WS_METHODS.goalsWatch]: AuthOrchestrationReadScope,
+  // A plan is thread work: reading it needs the thread scope, and every
+  // control that changes it is client-guarded with the operate scope.
+  [WS_METHODS.plansGet]: AuthOrchestrationReadScope,
+  [WS_METHODS.plansWatch]: AuthOrchestrationReadScope,
   [WS_METHODS.secretsAnswerRequest]: AuthOrchestrationOperateScope,
   // Delivery logs hold request bodies, so they need the same scope as the URL.
   [WS_METHODS.scheduledTasksListWebhookDeliveries]: AuthOrchestrationOperateScope,

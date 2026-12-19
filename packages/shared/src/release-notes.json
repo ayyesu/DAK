@@ -1,5 +1,40 @@
 [
   {
+    "version": "0.18.0",
+    "highlights": [
+      {
+        "kind": "feature",
+        "title": "Plan first, retrieved on demand",
+        "description": "Start a thread by planning with the agent: it proposes decisions, steps, and checks, you approve, and each turn then follows the frozen plan from a compact index, fetching detail by id only when needed."
+      },
+      {
+        "kind": "feature",
+        "title": "Verified step completion",
+        "description": "Command and file checks now run on the server when a step finishes, step scope is enforced against the git diff, and evidence is recorded on the step instead of taking the agent at its word."
+      },
+      {
+        "kind": "feature",
+        "title": "Phased approval",
+        "description": "Approve a plan through an early phase first. Later phases stay locked until you approve them, and the panel groups steps by phase with approve through phase actions."
+      },
+      {
+        "kind": "improvement",
+        "title": "A quieter composer",
+        "description": "Plan First moved into the composer toolbar and a command palette entry. The old banner above the composer is gone, so the chat keeps its space."
+      },
+      {
+        "kind": "improvement",
+        "title": "Plan status in the thread list",
+        "description": "Threads show their plan state in the sidebar, with a Plan review pill while proposals or deviation requests wait on you, and a badge on the Plan tab."
+      },
+      {
+        "kind": "fix",
+        "title": "HTML previews in Code Mode threads",
+        "description": "Pages published with html_render inside script executors now appear inline in the thread like they always should have."
+      }
+    ]
+  },
+  {
     "version": "0.14.0",
     "highlights": [
       {

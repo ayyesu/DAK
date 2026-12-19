@@ -47,6 +47,8 @@ describe("V2 preview upgrade", () => {
         [64, "GoalRecovery"],
         [65, "GoalProviderWait"],
         [66, "ProjectionProjectAddedFolders"],
+        [67, "ThreadPlans"],
+        [68, "PlanPhases"],
       ]);
       assert.deepStrictEqual(yield* runMigrations(), []);
       assert.deepStrictEqual(yield* sql`SELECT * FROM orchestration_v2_legacy_imports`, imports);
@@ -136,6 +138,8 @@ describe("V2 preview upgrade", () => {
         [64, "GoalRecovery"],
         [65, "GoalProviderWait"],
         [66, "ProjectionProjectAddedFolders"],
+        [67, "ThreadPlans"],
+        [68, "PlanPhases"],
       ]);
     }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: ":memory:" }))),
   );

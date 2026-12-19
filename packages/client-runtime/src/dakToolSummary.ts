@@ -434,6 +434,21 @@ export function summarizeDakToolCalls(
     case "goal-retry-task":
       label = phrase("Retried", "retry", quantity(selected.length, "goal task"));
       break;
+    case "plan-read":
+      label = phrase("Read", "read", "the plan");
+      break;
+    case "plan-propose":
+      label = phrase("Proposed", "propose", quantity(selected.length, "plan change"));
+      break;
+    case "plan-deviation":
+      label = phrase("Requested", "request", quantity(selected.length, "plan deviation"));
+      break;
+    case "plan-step-start":
+      label = phrase("Started", "start", quantity(selected.length, "plan step"));
+      break;
+    case "plan-step-done":
+      label = phrase("Finished", "finish", quantity(selected.length, "plan step"));
+      break;
     case "canvas-create":
       label = phrase("Created", "create", quantity(selected.length, "design"));
       break;

@@ -53,4 +53,13 @@ describe("canvasPreviewFromToolItem", () => {
       }),
     ).toBeUndefined();
   });
+
+  it("reads a reference nested in a Code Mode execute result, and no other tool's", () => {
+    const nested = { shown: { canvasPreview: reference } };
+    expect(canvasPreviewFromToolItem({ toolName: "execute", output: nested })).toEqual(reference);
+    expect(
+      canvasPreviewFromToolItem({ toolName: "execute", output: JSON.stringify(nested) }),
+    ).toEqual(reference);
+    expect(canvasPreviewFromToolItem({ toolName: "bash", output: nested })).toBeUndefined();
+  });
 });

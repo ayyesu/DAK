@@ -1892,6 +1892,14 @@ export const OrchestrationV2ThreadShell = Schema.Struct({
    */
   latestUserAuthoredMessageAt: Schema.optional(Schema.NullOr(Schema.DateTimeUtc)),
   hasActionableProposedPlan: Schema.Boolean,
+  /**
+   * The thread's Plan First plan status and how many of its proposals and
+   * deviation requests await the user. Omitted by servers without plans.
+   */
+  planStatus: Schema.optional(
+    Schema.NullOr(Schema.Literals(["drafting", "approved", "executing", "completed"])),
+  ),
+  planPendingCount: Schema.optional(NonNegativeInt),
   // Normalized post-settlement background work for sidebar Waiting pills.
   // Empty when the latest root run is still active or no pending work remains.
   pendingBackgroundTasks: Schema.optional(Schema.Array(OrchestrationV2PendingBackgroundTask)).pipe(

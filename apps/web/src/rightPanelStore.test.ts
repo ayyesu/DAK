@@ -585,7 +585,7 @@ describe("rightPanelStore", () => {
     });
   });
 
-  it("keeps a persisted plan surface (reintroduced in v16)", () => {
+  it("keeps a persisted plan surface as the active tab", () => {
     expect(
       migratePersistedRightPanelState({
         byThreadKey: {

@@ -391,6 +391,21 @@ import {
   GoalUpdateInput,
   GoalWatchInput,
 } from "./goals.ts";
+import {
+  PlanApproveInput,
+  PlanCompleteInput,
+  PlanDiscardInput,
+  PlanEditInput,
+  PlanError,
+  PlanMutationResult,
+  PlanResolveDeviationInput,
+  PlanResolveProposalInput,
+  PlanReviseInput,
+  PlanSnapshot,
+  PlanStartInput,
+  PlanStepControlInput,
+  PlanThreadInput,
+} from "./plans.ts";
 import { IslandCopyInput, IslandCopyResult } from "./island.ts";
 import { SecretRequestAnswerInput, SecretRequestError } from "./secretRequest.ts";
 import {
@@ -617,6 +632,19 @@ export const WS_METHODS = {
   goalsCancel: "goals.cancel",
   goalsAnswer: "goals.answer",
   goalsRetryTask: "goals.retryTask",
+
+  // Thread plans
+  plansGet: "plans.get",
+  plansWatch: "plans.watch",
+  plansStart: "plans.start",
+  plansResolveProposal: "plans.resolveProposal",
+  plansEdit: "plans.edit",
+  plansApprove: "plans.approve",
+  plansRevise: "plans.revise",
+  plansComplete: "plans.complete",
+  plansDiscard: "plans.discard",
+  plansStepControl: "plans.stepControl",
+  plansResolveDeviation: "plans.resolveDeviation",
 
   // Cloud environment methods
   cloudGetRelayClientStatus: "cloud.getRelayClientStatus",
@@ -1958,6 +1986,76 @@ const WsGoalsRetryTaskRpc = Rpc.make(WS_METHODS.goalsRetryTask, {
   error: Schema.Union([GoalError, EnvironmentAuthorizationError]),
 });
 
+const PlanRpcError = Schema.Union([PlanError, EnvironmentAuthorizationError]);
+
+const WsPlansGetRpc = Rpc.make(WS_METHODS.plansGet, {
+  payload: PlanThreadInput,
+  success: PlanSnapshot,
+  error: PlanRpcError,
+});
+
+/** One thread's plan: a snapshot on subscribe, then a fresh one after every change. */
+const WsPlansWatchRpc = Rpc.make(WS_METHODS.plansWatch, {
+  payload: PlanThreadInput,
+  success: PlanSnapshot,
+  error: PlanRpcError,
+  stream: true,
+});
+
+const WsPlansStartRpc = Rpc.make(WS_METHODS.plansStart, {
+  payload: PlanStartInput,
+  success: PlanMutationResult,
+  error: PlanRpcError,
+});
+
+const WsPlansResolveProposalRpc = Rpc.make(WS_METHODS.plansResolveProposal, {
+  payload: PlanResolveProposalInput,
+  success: PlanMutationResult,
+  error: PlanRpcError,
+});
+
+const WsPlansEditRpc = Rpc.make(WS_METHODS.plansEdit, {
+  payload: PlanEditInput,
+  success: PlanMutationResult,
+  error: PlanRpcError,
+});
+
+const WsPlansApproveRpc = Rpc.make(WS_METHODS.plansApprove, {
+  payload: PlanApproveInput,
+  success: PlanMutationResult,
+  error: PlanRpcError,
+});
+
+const WsPlansReviseRpc = Rpc.make(WS_METHODS.plansRevise, {
+  payload: PlanReviseInput,
+  success: PlanMutationResult,
+  error: PlanRpcError,
+});
+
+const WsPlansCompleteRpc = Rpc.make(WS_METHODS.plansComplete, {
+  payload: PlanCompleteInput,
+  success: PlanMutationResult,
+  error: PlanRpcError,
+});
+
+const WsPlansDiscardRpc = Rpc.make(WS_METHODS.plansDiscard, {
+  payload: PlanDiscardInput,
+  success: PlanMutationResult,
+  error: PlanRpcError,
+});
+
+const WsPlansStepControlRpc = Rpc.make(WS_METHODS.plansStepControl, {
+  payload: PlanStepControlInput,
+  success: PlanMutationResult,
+  error: PlanRpcError,
+});
+
+const WsPlansResolveDeviationRpc = Rpc.make(WS_METHODS.plansResolveDeviation, {
+  payload: PlanResolveDeviationInput,
+  success: PlanMutationResult,
+  error: PlanRpcError,
+});
+
 const WsSecretsAnswerRequestRpc = Rpc.make(WS_METHODS.secretsAnswerRequest, {
   payload: SecretRequestAnswerInput,
   error: Schema.Union([SecretRequestError, EnvironmentAuthorizationError]),
@@ -2219,6 +2317,17 @@ export const WsRpcGroup = RpcGroup.make(
   WsGoalsCancelRpc,
   WsGoalsAnswerRpc,
   WsGoalsRetryTaskRpc,
+  WsPlansGetRpc,
+  WsPlansWatchRpc,
+  WsPlansStartRpc,
+  WsPlansResolveProposalRpc,
+  WsPlansEditRpc,
+  WsPlansApproveRpc,
+  WsPlansReviseRpc,
+  WsPlansCompleteRpc,
+  WsPlansDiscardRpc,
+  WsPlansStepControlRpc,
+  WsPlansResolveDeviationRpc,
   WsScheduledTasksListRpc,
   WsScheduledTasksSubscribeRpc,
   WsScheduledTasksUpsertRpc,
