@@ -1,5 +1,35 @@
 [
   {
+    "version": "0.19.0",
+    "highlights": [
+      {
+        "kind": "feature",
+        "title": "Decide on a plan where it appears",
+        "description": "The plan card offers Approve and execute and Request changes, and these actions now appear for provider-native plan modes too, not only DAK's own plan toggle."
+      },
+      {
+        "kind": "improvement",
+        "title": "Plan sections fold one at a time",
+        "description": "Each section of a proposed plan starts collapsed and opens independently, with expand all and collapse all for the whole document."
+      },
+      {
+        "kind": "improvement",
+        "title": "Plan and design work opens beside the chat",
+        "description": "When the agent starts planning or designing, its side panel opens automatically, and a finished plan scrolls into view so nothing is missed."
+      },
+      {
+        "kind": "fix",
+        "title": "A design stays with the chat that opened it",
+        "description": "Opening a design from a thread no longer binds it to a previously remembered chat, so exactly one chat drives each design."
+      },
+      {
+        "kind": "fix",
+        "title": "The collapsed composer no longer garbles",
+        "description": "With the composer resting, the plan banner and long drafts no longer paint over the input row, and the one-line prompt says when a plan is ready."
+      }
+    ]
+  },
+  {
     "version": "0.18.0",
     "highlights": [
       {
