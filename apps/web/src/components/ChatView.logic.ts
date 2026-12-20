@@ -961,6 +961,40 @@ export function shouldShowPlanFollowUpPrompt(input: {
   );
 }
 
+export interface PlanSurfaceObservation {
+  readonly threadKey: string | null;
+  readonly turnId: string | null;
+  readonly planId: string | null;
+  readonly attentionCount: number;
+}
+
+/**
+ * Whether the plan panel should open on the agent's behalf: a plan-mode turn
+ * started, a new actionable plan landed, or the plan's attention count rose
+ * (proposals, deviations, conflicts waiting on the user). Only changes while
+ * the same thread is open count; a plan that was already there when the
+ * thread opened does not move the reader.
+ */
+export function shouldOpenPlanSurface(input: {
+  previous: PlanSurfaceObservation | null;
+  threadKey: string | null;
+  runningTurnId: string | null;
+  interactionMode: ProviderInteractionMode;
+  actionablePlanId: string | null;
+  attentionCount: number;
+}): boolean {
+  const { previous } = input;
+  if (previous === null || previous.threadKey !== input.threadKey) return false;
+  const planTurnStarted =
+    previous.turnId === null &&
+    input.runningTurnId !== null &&
+    input.interactionMode === "plan";
+  const planLanded = input.actionablePlanId !== null && previous.planId !== input.actionablePlanId;
+  const planAttentionRose =
+    input.attentionCount > 0 && input.attentionCount > previous.attentionCount;
+  return planTurnStarted || planLanded || planAttentionRose;
+}
+
 // Session-scoped (module-level so it survives ChatView remounts, e.g. route
 // changes). Durable cross-device dismissal is planned as a server-side ack.
 const sessionDismissedBranchMismatchKeys = new Set<string>();

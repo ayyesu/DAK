@@ -77,6 +77,7 @@ import {
   resolveSendEnvMode,
   startNewThreadForProject,
   shouldShowBranchMismatchBanner,
+  shouldOpenPlanSurface,
   shouldShowPlanFollowUpPrompt,
   shouldWriteThreadErrorToCurrentServerThread,
   waitForRevertedMessage,
@@ -463,6 +464,57 @@ describe("shouldShowBranchMismatchBanner", () => {
     ).toBe(false);
     expect(
       shouldShowBranchMismatchBanner({ ...base, composerHasContent: true, hasMismatch: false }),
+    ).toBe(false);
+  });
+});
+
+describe("shouldOpenPlanSurface", () => {
+  const previous = {
+    threadKey: "env-1:thread-A",
+    turnId: null as string | null,
+    planId: null as string | null,
+    attentionCount: 0,
+  };
+  const base = {
+    previous,
+    threadKey: "env-1:thread-A",
+    runningTurnId: null as string | null,
+    interactionMode: "default" as const,
+    actionablePlanId: null as string | null,
+    attentionCount: 0,
+  };
+
+  it("opens when a plan-mode turn starts", () => {
+    expect(
+      shouldOpenPlanSurface({ ...base, runningTurnId: "run-1", interactionMode: "plan" }),
+    ).toBe(true);
+    expect(shouldOpenPlanSurface({ ...base, runningTurnId: "run-1" })).toBe(false);
+  });
+
+  it("opens when a new actionable plan lands", () => {
+    expect(shouldOpenPlanSurface({ ...base, actionablePlanId: "plan-1" })).toBe(true);
+    expect(
+      shouldOpenPlanSurface({ ...base, previous: { ...previous, planId: "plan-1" }, actionablePlanId: "plan-1" }),
+    ).toBe(false);
+  });
+
+  it("opens when plan attention rises, such as a new conflict or proposal", () => {
+    expect(shouldOpenPlanSurface({ ...base, attentionCount: 2 })).toBe(true);
+    expect(
+      shouldOpenPlanSurface({ ...base, previous: { ...previous, attentionCount: 2 }, attentionCount: 2 }),
+    ).toBe(false);
+    // Falling attention is a resolution, not something to pull the panel open for.
+    expect(
+      shouldOpenPlanSurface({ ...base, previous: { ...previous, attentionCount: 2 }, attentionCount: 1 }),
+    ).toBe(false);
+  });
+
+  it("does not open on the first observation or after switching threads", () => {
+    expect(
+      shouldOpenPlanSurface({ ...base, previous: null, attentionCount: 3, actionablePlanId: "plan-1" }),
+    ).toBe(false);
+    expect(
+      shouldOpenPlanSurface({ ...base, threadKey: "env-1:thread-B", attentionCount: 3 }),
     ).toBe(false);
   });
 });
