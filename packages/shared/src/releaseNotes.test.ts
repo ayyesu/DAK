@@ -78,6 +78,7 @@ describe("parseReleaseEntries + mergeReleaseNotes", () => {
     ]);
     const merged = mergeReleaseNotes(remote);
     expect(merged.map((entry) => entry.version)).toEqual([
+      "0.19.2",
       "0.19.1",
       "0.19.0",
       "0.18.0",

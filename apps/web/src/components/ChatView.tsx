@@ -543,6 +543,8 @@ import {
   isBranchMismatchDismissedForSession,
   shouldShowBranchMismatchBanner,
   shouldShowPlanFollowUpPrompt,
+  shouldOpenPlanSurface,
+  type PlanSurfaceObservation,
   shouldOpenProactivePullRequest,
   shouldRetargetThreadPullRequestPanel,
   shouldOpenProactiveTurnDiff,
@@ -6068,43 +6070,48 @@ export default function ChatView(props: ChatViewProps) {
   ]);
 
   /**
-   * Opens the plan panel when the agent starts plan work, on the agent's behalf.
+   * Opens the plan panel when the agent starts plan work or the plan needs the
+   * user, on the agent's behalf.
    *
-   * Two triggers, both behind the turn-start user-choice revision so a panel
+   * Every trigger sits behind the turn-start user-choice revision, so a panel
    * the user closed or replaced during the turn stays closed: a plan-mode
-   * turn starting, and a new actionable plan landing (the native-plan-mode
-   * case, where the composer's own mode never left build). A plan that was
-   * already actionable when the thread opened does not move the reader.
+   * turn starting, a new actionable plan landing (the native-plan-mode case,
+   * where the composer's own mode never left build), and a rise in plan
+   * attention (proposals, deviations, conflicts) that would otherwise only
+   * show as a badge. A plan that was already actionable when the thread
+   * opened does not move the reader.
    */
-  const previousPlanSurfaceRef = useRef<{
-    threadKey: string | null;
-    turnId: RunId | null;
-    planId: PlanId | null;
-  } | null>(null);
+  const previousPlanSurfaceRef = useRef<PlanSurfaceObservation | null>(null);
   useEffect(() => {
     const previous = previousPlanSurfaceRef.current;
     previousPlanSurfaceRef.current = {
       threadKey: activeThreadKey,
       turnId: activeRunningTurnId,
       planId: actionableProposedPlanId,
+      attentionCount: planPendingCount,
     };
     if (
       !isServerThread ||
       !planSurfaceAvailable ||
       activeThreadRef === null ||
-      shouldUsePlanSidebarSheet ||
-      previous === null ||
-      previous.threadKey !== activeThreadKey
+      shouldUsePlanSidebarSheet
     ) {
       return;
     }
     const observation = proactivePanelObservationRef.current;
     if (observation === null || observation.threadKey !== activeThreadKey) return;
-    const planTurnStarted =
-      previous.turnId === null && activeRunningTurnId !== null && interactionMode === "plan";
-    const planLanded =
-      actionableProposedPlanId !== null && previous.planId !== actionableProposedPlanId;
-    if (!planTurnStarted && !planLanded) return;
+    if (
+      !shouldOpenPlanSurface({
+        previous,
+        threadKey: activeThreadKey,
+        runningTurnId: activeRunningTurnId,
+        interactionMode,
+        actionablePlanId: actionableProposedPlanId,
+        attentionCount: planPendingCount,
+      })
+    ) {
+      return;
+    }
     useRightPanelStore
       .getState()
       .openProactive(activeThreadRef, { id: "plan", kind: "plan" }, observation.userActionRevision);
@@ -6115,6 +6122,7 @@ export default function ChatView(props: ChatViewProps) {
     activeThreadRef,
     interactionMode,
     isServerThread,
+    planPendingCount,
     planSurfaceAvailable,
     shouldUsePlanSidebarSheet,
   ]);

@@ -1,5 +1,15 @@
 [
   {
+    "version": "0.19.2",
+    "highlights": [
+      {
+        "kind": "improvement",
+        "title": "The plan opens the moment it needs you",
+        "description": "When a plan gains a proposal, deviation or conflict awaiting your decision, the plan panel now opens beside the chat instead of waiting behind a small badge."
+      }
+    ]
+  },
+  {
     "version": "0.19.1",
     "highlights": [
       {
