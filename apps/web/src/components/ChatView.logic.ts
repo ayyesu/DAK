@@ -986,9 +986,7 @@ export function shouldOpenPlanSurface(input: {
   const { previous } = input;
   if (previous === null || previous.threadKey !== input.threadKey) return false;
   const planTurnStarted =
-    previous.turnId === null &&
-    input.runningTurnId !== null &&
-    input.interactionMode === "plan";
+    previous.turnId === null && input.runningTurnId !== null && input.interactionMode === "plan";
   const planLanded = input.actionablePlanId !== null && previous.planId !== input.actionablePlanId;
   const planAttentionRose =
     input.attentionCount > 0 && input.attentionCount > previous.attentionCount;
