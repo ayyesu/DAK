@@ -940,16 +940,21 @@ export function shouldShowBranchMismatchBanner(input: {
   return input.composerHasContent || input.wasShownForCurrentMismatch;
 }
 
+/**
+ * A settled actionable plan always needs a decision, whichever way the agent
+ * entered plan mode: DAK's own plan toggle or a provider-native plan mode
+ * (Claude's EnterPlanMode, Grok's exit_plan_mode) while the composer stayed
+ * in build mode. Prose sent here refines the plan in plan mode and an empty
+ * send implements it; see resolvePlanFollowUpSubmission.
+ */
 export function shouldShowPlanFollowUpPrompt(input: {
   pendingUserInputCount: number;
-  interactionMode: ProviderInteractionMode;
   latestTurnSettled: boolean;
   hasActionableProposedPlan: boolean;
   hasComposerAttachments: boolean;
 }): boolean {
   return (
     input.pendingUserInputCount === 0 &&
-    input.interactionMode === "plan" &&
     input.latestTurnSettled &&
     input.hasActionableProposedPlan &&
     !input.hasComposerAttachments

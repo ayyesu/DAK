@@ -97,6 +97,11 @@ export type RightPanelSurface =
   /** The thread's linked pull requests, one singleton tab beside any number of `pull-request` tabs. */
   | { id: "pull-requests"; kind: "pull-requests" }
   /**
+   * The thread's current proposed plan, auto-opened beside the chat while the
+   * agent works on it (the plan also renders inline in the transcript).
+   */
+  | { id: "plan"; kind: "plan" }
+  /**
    * A Canvas design opened in the full editor. The document is authoritative on the server;
    * the client renders and edits it through the canvas RPCs.
    *
@@ -114,7 +119,6 @@ export type RightPanelSurface =
     };
 
 const RIGHT_PANEL_STORAGE_KEY = "dak:right-panel-state:v2";
-// v9 removed the "plan" surface kind (plans render inline in the transcript).
 // v10 keys pull-request surfaces by reference instead of a singleton tab.
 // v11 stops persisting the pull-request list's shared panel, so a restart opens the page fresh.
 // v12 adds the device surface.
@@ -165,7 +169,7 @@ interface RightPanelStoreState {
     ref: ScopedThreadRef,
     surface: Extract<
       RightPanelSurface,
-      { kind: "diff" | "pull-request" | "pull-requests" } | CanvasSurface
+      { kind: "diff" | "pull-request" | "pull-requests" | "plan" } | CanvasSurface
     >,
     expectedUserActionRevision: number,
   ) => boolean;
@@ -573,6 +577,7 @@ export function migratePersistedRightPanelState(persistedState: unknown): {
                     // Removed surfaces: agents in thread lineage.
                     const kind = (surface as { kind?: string }).kind;
                     if (kind === "agents") return [];
+                    if (kind === "plan") return [{ id: "plan", kind: "plan" } as const];
                     if (surface.kind === "file") {
                       const revealLine =
                         typeof surface.revealLine === "number" &&
