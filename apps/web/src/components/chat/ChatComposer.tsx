@@ -2430,6 +2430,12 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   const [isComposerFooterCompact, setIsComposerFooterCompact] = useState(false);
   const [isComposerPrimaryActionsCompact, setIsComposerPrimaryActionsCompact] = useState(false);
   const [isComposerModelPickerOpen, setIsComposerModelPickerOpen] = useState(false);
+  // The resting footer overlays the input row, so the row must reserve exactly
+  // the width those actions take. A fixed reserve goes stale the moment an
+  // action is added (the plan toggle, a badge, a wider meter) and the prompt
+  // text paints underneath the buttons; measuring the real row cannot.
+  const restingActionsRef = useRef<HTMLDivElement | null>(null);
+  const [restingActionsWidth, setRestingActionsWidth] = useState(0);
   const isMobileViewport = useMediaQuery("max-sm");
   const {
     isComposerFocused,
@@ -5226,6 +5232,18 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   useLayoutEffect(() => {
     onRestingChange(isComposerResting);
   }, [isComposerResting, onRestingChange]);
+  // Measure the overlaid actions while resting so the prompt row can reserve
+  // their exact width. The observer also catches late layout: the plan chip
+  // appears once its plan snapshot arrives, and badges change the width.
+  useEffect(() => {
+    const element = restingActionsRef.current;
+    if (!isComposerResting || !element || typeof ResizeObserver === "undefined") return;
+    const measure = () => setRestingActionsWidth(element.getBoundingClientRect().width);
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [isComposerResting]);
   const restingImagePreviewCounts = getRestingComposerImagePreviewCounts(
     standaloneComposerImages.length,
   );
@@ -7297,14 +7315,16 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                 className={cn(
                   "relative",
                   isComposerResting && "flex min-w-0 items-center gap-1 overflow-hidden",
-                  isComposerResting &&
-                    ((settings.contextWindowMeterEnabled && activeContextWindow) ||
-                    reserveContextWindowMeter
-                      ? "pr-28"
-                      : showComposerAttachAction
-                        ? "pr-20"
-                        : "pr-12"),
                 )}
+                // Reserve the measured actions width (plus the footer's own
+                // edge offset and a little air) so the prompt never runs under
+                // the plan toggle, attach, or send buttons. Until the first
+                // measurement lands, a conservative default keeps them clear.
+                style={
+                  isComposerResting
+                    ? { paddingRight: restingActionsWidth > 0 ? restingActionsWidth + 12 : 120 }
+                    : undefined
+                }
               >
                 {previewFile ? (
                   <Dialog
@@ -7542,6 +7562,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
 
                 {/* Right side: send / stop button */}
                 <div
+                  ref={restingActionsRef}
                   data-chat-composer-actions="right"
                   data-chat-composer-transition-actions="true"
                   data-chat-composer-primary-actions-compact={
