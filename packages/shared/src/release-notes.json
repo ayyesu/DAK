@@ -1,5 +1,15 @@
 [
   {
+    "version": "0.19.3",
+    "highlights": [
+      {
+        "kind": "fix",
+        "title": "Activity pills never sit on the thread title",
+        "description": "The live-activity pill now reserves the title bar's known content and its own widest form, so it slides into free space or stays out of sight instead of drawing over the thread title."
+      }
+    ]
+  },
+  {
     "version": "0.19.2",
     "highlights": [
       {

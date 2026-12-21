@@ -10,6 +10,13 @@ import {
 } from "./islandPlacement";
 
 describe("chooseIslandSlot", () => {
+  it("reserves the widest span the island can draw, split presentation included", () => {
+    // The split (attached pill plus detached bubble) spans up to
+    // `metrics.split.maxSpan`; reserving only the compact pill's width let a
+    // second activity draw past the gap it was placed in, over the title.
+    expect(ISLAND_SLOT_WIDTH).toBeGreaterThanOrEqual(290);
+  });
+
   it("stays centred when the middle of the bar is free", () => {
     // The workspace in the bug report: a 1905 px window, the thread title ending at 762 and the
     // panel and window controls starting at 1665. The old fixed top put the pill on the chat.
