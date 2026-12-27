@@ -125,18 +125,39 @@ export function shouldPollConnectors(data: McpConnectorsListResult | null): bool
   return data?.checking === true;
 }
 
+const GOOGLE_PRESET_ICON_KEY: Readonly<Record<string, string>> = {
+  "google-gmail": "gmail",
+  "google-calendar": "googlecalendar",
+  "google-drive": "googledrive",
+  "google-docs": "googledocs",
+  "google-sheets": "googlesheets",
+  "google-slides": "googleslides",
+  "google-chat": "googlechat",
+  "google-tasks": "googletasks",
+  "google-contacts": "google",
+  "google-classroom": "googleclassroom",
+  "google-workspace": "google",
+};
+
 /**
  * Brand key for a connector's logo, from its catalog preset id first and its
  * hostname second, so custom servers on a known vendor's domain still get
  * the vendor mark. Unknown servers return null and render a letter tile.
  */
 export function connectorLogoKey(presetId: string | null, url: string): string | null {
-  if (presetId !== null && KNOWN_LOGO_KEYS.has(presetId)) return presetId;
+  if (presetId !== null) {
+    const google = GOOGLE_PRESET_ICON_KEY[presetId];
+    if (google) return google;
+    if (KNOWN_LOGO_KEYS.has(presetId)) return presetId;
+  }
   let hostname = "";
   try {
     hostname = new URL(url).hostname.toLowerCase();
   } catch {
     return null;
+  }
+  for (const [preset, key] of Object.entries(GOOGLE_PRESET_ICON_KEY)) {
+    if (hostname.includes(preset.replace("google-", "").replace("contacts", "people"))) return key;
   }
   for (const key of KNOWN_LOGO_KEYS) {
     const matches =
@@ -145,6 +166,7 @@ export function connectorLogoKey(presetId: string | null, url: string): string |
         : hostname.includes(key);
     if (matches) return key;
   }
+  if (hostname.endsWith("googleapis.com")) return "google";
   return null;
 }
 

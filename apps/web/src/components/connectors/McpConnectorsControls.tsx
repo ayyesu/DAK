@@ -57,6 +57,7 @@ export function McpConnectorsControls({ environmentId }: { environmentId: Enviro
   const [notice, setNotice] = useState<{ target: string; message: string } | null>(null);
   const [customUrl, setCustomUrl] = useState("");
   const [customToken, setCustomToken] = useState("");
+  const [presetQuery, setPresetQuery] = useState("");
   const [openConnectorUrl, setOpenConnectorUrl] = useState(OPENCONNECTOR_DEFAULT_URL);
   const [openConnectorToken, setOpenConnectorToken] = useState("");
   const [showSelfHostedGateway, setShowSelfHostedGateway] = useState(false);
@@ -78,6 +79,14 @@ export function McpConnectorsControls({ environmentId }: { environmentId: Enviro
   const disabled = !canConfigure || busy;
   const connectors = data?.connectors ?? [];
   const groups = groupPresets(data?.presets ?? [], connectors);
+  const presetQueryNormalized = presetQuery.trim().toLowerCase();
+  const visiblePresets =
+    presetQueryNormalized.length === 0
+      ? groups.available
+      : groups.available.filter((preset) => {
+          const haystack = `${preset.name} ${preset.presetId} ${preset.url}`.toLowerCase();
+          return haystack.includes(presetQueryNormalized);
+        });
   const atLimit = data !== null && data.remaining === 0;
   const urlCheck = checkCustomUrl(customUrl);
   const hostedGatewayUrl = resolveHostedGatewayUrl();
@@ -560,9 +569,28 @@ export function McpConnectorsControls({ environmentId }: { environmentId: Enviro
       <SettingsRow
         title="Add a connector"
         description="Connect a supported service, or add any remote MCP server by URL."
-      />
+      >
+        <div className="mt-3">
+          <Input
+            aria-label="Search connectors"
+            placeholder="Search connectors..."
+            value={presetQuery}
+            disabled={disabled}
+            onChange={(event) => setPresetQuery(event.target.value)}
+            autoComplete="off"
+            spellCheck={false}
+          />
+        </div>
+      </SettingsRow>
 
-      {groups.available.map((preset) => (
+      {visiblePresets.length === 0 && presetQueryNormalized.length > 0 ? (
+        <SettingsRow
+          title="No matching connectors"
+          description="Try a different name, or add the server URL below."
+        />
+      ) : null}
+
+      {visiblePresets.map((preset) => (
         <SettingsRow
           key={preset.presetId}
           title={
