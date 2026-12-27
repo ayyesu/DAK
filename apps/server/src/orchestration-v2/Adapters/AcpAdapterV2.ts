@@ -1723,6 +1723,9 @@ export function makeAcpAdapterV2(
         const activeSessionSetup =
           yield* Ref.make<AcpSessionRuntime.AcpSessionRuntimeStartResult | null>(null);
         const activeSelection = yield* Ref.make<ModelSelection | null>(null);
+        const activeConnectorSnapshotVersion = yield* Ref.make<number>(
+          McpConnectorInjection.connectorSnapshotVersion(),
+        );
         const activeInteractionMode = yield* Ref.make<ProviderInteractionMode | null>(null);
         const promptInstructionStates = yield* Ref.make(new Map<string, DakAcpInstructionState>());
         const runtimeRestartRequired = yield* Ref.make(false);
@@ -6898,8 +6901,13 @@ export function makeAcpAdapterV2(
             const restartAfterInterrupt = yield* restartRuntimeAfterTeardownIfRequired(
               turnInput.threadId,
             );
+            const connectorSnapshotChanged =
+              (yield* Ref.get(activeConnectorSnapshotVersion)) !==
+              McpConnectorInjection.connectorSnapshotVersion();
             const needsSessionActivation =
-              (yield* Ref.get(activeSessionId)) !== requestedSessionId || restartAfterInterrupt;
+              (yield* Ref.get(activeSessionId)) !== requestedSessionId ||
+              restartAfterInterrupt ||
+              connectorSnapshotChanged;
             if (needsSessionActivation) {
               const activated = yield* activateSession(requestedSessionId, turnInput.threadId);
               yield* Ref.set(activeSessionId, activated.sessionId);
@@ -6907,6 +6915,10 @@ export function makeAcpAdapterV2(
               yield* configureSession(activated, turnInput.modelSelection, turnInput.runtimePolicy);
               yield* Ref.set(activeSelection, turnInput.modelSelection);
               yield* Ref.set(activeInteractionMode, turnInput.runtimePolicy.interactionMode);
+              yield* Ref.set(
+                activeConnectorSnapshotVersion,
+                McpConnectorInjection.connectorSnapshotVersion(),
+              );
             } else {
               const configuredSelection = yield* Ref.get(activeSelection);
               const configuredInteractionMode = yield* Ref.get(activeInteractionMode);
