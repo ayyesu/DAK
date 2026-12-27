@@ -12,14 +12,34 @@ export interface ConnectedConnector {
 }
 
 let connected: readonly ConnectedConnector[] = [];
+let snapshotKey = "";
+let snapshotVersion = 0;
 
 /**
  * Replaces the process-wide snapshot of connectors that are safe to inject.
  * The connectors service calls this after every load and every mutation;
  * adapters read it synchronously when they assemble a session's MCP config.
+ *
+ * `connectorSnapshotVersion` bumps only when the set actually changes, so an
+ * adapter can compare the version it opened its session with against the
+ * current one at a turn boundary and reopen when a connector was added or
+ * removed mid-thread.
  */
 export function setConnectedConnectors(connectors: readonly ConnectedConnector[]): void {
   connected = connectors;
+  const key = connectors
+    .map((connector) => connector.connectorId)
+    .sort()
+    .join(",");
+  if (key !== snapshotKey) {
+    snapshotKey = key;
+    snapshotVersion += 1;
+  }
+}
+
+/** Monotonic version of the connected set; changes only when the set changes. */
+export function connectorSnapshotVersion(): number {
+  return snapshotVersion;
 }
 
 export interface ConnectorMcpServer {
