@@ -212,7 +212,16 @@ const toolsListBody = JSON.stringify({
   params: {},
 });
 
-const parseToolNames = (status: number, contentType: string, body: Uint8Array): ReadonlyArray<string> | undefined => {
+const initializedNotificationBody = JSON.stringify({
+  jsonrpc: "2.0",
+  method: "notifications/initialized",
+});
+
+const parseToolNames = (
+  status: number,
+  contentType: string,
+  body: Uint8Array,
+): ReadonlyArray<string> | undefined => {
   if (status < 200 || status >= 300) return undefined;
   const messages = contentType.includes("text/event-stream")
     ? parseSseData(body)
@@ -324,9 +333,7 @@ export const probe: (
             ? {}
             : { authorization: `Bearer ${authorizationToken}` }),
         },
-        body: new TextEncoder().encode(
-          JSON.stringify({ jsonrpc: "2.0", method: "notifications/initialized" }),
-        ),
+        body: new TextEncoder().encode(initializedNotificationBody),
         timeoutMs: MCP_CONNECTOR_CONNECT_TIMEOUT_MS,
         maxResponseBytes: MCP_CONNECTOR_MAX_RESPONSE_BYTES,
       }).pipe(Effect.ignore);

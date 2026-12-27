@@ -6103,9 +6103,7 @@ export default function ChatView(props: ChatViewProps) {
     const observation = proactivePanelObservationRef.current;
     if (observation === null || observation.threadKey !== activeThreadKey) return;
     const planTurnStarted =
-      previous.turnId === null &&
-      activeRunningTurnId !== null &&
-      interactionMode === "plan";
+      previous.turnId === null && activeRunningTurnId !== null && interactionMode === "plan";
     const planLanded =
       actionableProposedPlanId !== null && previous.planId !== actionableProposedPlanId;
     if (!planTurnStarted && !planLanded) return;
@@ -12009,8 +12007,7 @@ export default function ChatView(props: ChatViewProps) {
                                 isGitRepo && mountComposerContextStrip
                                   ? {
                                       label: activeThreadBranch ?? "main",
-                                      dirty:
-                                        gitStatusQuery.data?.hasWorkingTreeChanges ?? false,
+                                      dirty: gitStatusQuery.data?.hasWorkingTreeChanges ?? false,
                                       onOpen: () => branchToolbarRef.current?.openBranchPicker(),
                                     }
                                   : null
