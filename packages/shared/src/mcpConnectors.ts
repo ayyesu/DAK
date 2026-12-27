@@ -57,6 +57,8 @@ export const MCP_CONNECTOR_PRESETS: ReadonlyArray<McpConnectorPreset> = [
     auth: "oauth",
   },
   { presetId: "neon", name: "Neon", url: "https://mcp.neon.tech/mcp", auth: "oauth" },
+  { presetId: "notion", name: "Notion", url: "https://mcp.notion.com/mcp", auth: "oauth" },
+  { presetId: "render", name: "Render", url: "https://mcp.render.com/mcp", auth: "oauth" },
   // Google Workspace (official MCP endpoints)
   {
     presetId: "google-gmail",

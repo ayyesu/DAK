@@ -180,6 +180,7 @@ const KNOWN_LOGO_KEYS: ReadonlySet<string> = new Set([
   "linear",
   "neon",
   "notion",
+  "render",
   "sentry",
   "slack",
   "stripe",
