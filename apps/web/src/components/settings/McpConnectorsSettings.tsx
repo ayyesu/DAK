@@ -12,7 +12,7 @@ export function McpConnectorsSettings() {
       {environmentId === null ? (
         <SettingsRow
           title="No environment connected"
-          description="Connect to an environment to manage the MCP servers its agents can use."
+          description="Connect to an environment to manage MCP servers."
         />
       ) : (
         <McpConnectorsControls key={environmentId} environmentId={environmentId} />

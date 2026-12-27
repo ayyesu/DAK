@@ -19,6 +19,7 @@ export type SettingsPath =
   | "/settings/snap-shot"
   | "/settings/providers"
   | "/settings/integrations"
+  | "/settings/connectors"
   | "/settings/scheduled-tasks"
   | "/settings/source-control"
   | "/settings/storage"
@@ -100,6 +101,7 @@ export const SETTINGS_SECTION_LABELS: Readonly<Record<SettingsPath, string>> = {
   "/settings/snap-shot": "Snapshots",
   "/settings/providers": "Providers & models",
   "/settings/integrations": "Integrations",
+  "/settings/connectors": "Connectors",
   "/settings/scheduled-tasks": "Scheduled tasks",
   "/settings/source-control": "Source control",
   "/settings/storage": "Storage & background",
@@ -129,7 +131,12 @@ export const SETTINGS_NAV_GROUPS: ReadonlyArray<{
   },
   {
     title: "Code & machines",
-    paths: ["/settings/source-control", "/settings/integrations", "/settings/connections"],
+    paths: [
+      "/settings/source-control",
+      "/settings/integrations",
+      "/settings/connectors",
+      "/settings/connections",
+    ],
   },
   {
     title: "Data & support",
@@ -700,11 +707,11 @@ export const SETTINGS_SEARCH_ITEMS = [
   },
   {
     id: "mcp-connectors",
-    title: "Connectors",
-    to: "/settings/integrations",
+    title: "MCP connectors",
+    to: "/settings/connectors",
     targetId: "connectors",
     searchTerms: [
-      "mcp model context protocol server tools add remove connect url context7 supabase github linear stripe agents",
+      "mcp model context protocol server tools add remove connect url context7 supabase github linear stripe agents claude",
     ],
   },
   {
@@ -1002,6 +1009,7 @@ const SETTINGS_CATEGORY_SCOPES: Readonly<Record<SettingsPath, SettingsSearchScop
   "/settings/keybindings": null,
   "/settings/providers": null,
   "/settings/integrations": null,
+  "/settings/connectors": null,
   "/settings/source-control": "environment-defaults",
   "/settings/storage": "project-defaults",
   "/settings/connections": "connections",

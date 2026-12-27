@@ -298,162 +298,171 @@ export function McpConnectorsControls({ environmentId }: { environmentId: Enviro
   return (
     <>
       <SettingsRow
-        title="MCP servers for agents"
-        description={`${describeConnectorProviders()} sessions get the tools of every server below. Changes apply to new sessions. Requests go through this environment, so a server never sees your agent session's credentials.`}
+        title="Connected servers"
+        description="Agents in this environment can use tools from connected MCP servers. New connections apply on the next message."
         control={
           data.checking ? (
             <span className="text-xs text-muted-foreground" role="status">
-              Checking status…
+              Checking…
             </span>
           ) : null
         }
       />
 
-      <SettingsRow
-        title={
-          <span className="inline-flex items-center gap-2.5">
-            <McpConnectorLogo presetId={null} url={openConnectorUrl} name="Services gateway" />
-            <span>Your services gateway</span>
-          </span>
-        }
-        description={
-          hostedGatewayUrl !== null
-            ? "Connect your apps once — GitHub, Slack, Gmail, Notion and 1,700+ more — and agents here can use them in new sessions. One click signs you in to the hosted gateway; set up each service in its console. Tokens stay on this computer; your account syncs only the endpoint choice."
-            : "Connect your apps once — GitHub, Slack, Gmail, Notion and 1,700+ more — and agents here can use them in new sessions. Point this at your gateway runtime (run it locally with Docker, or use a hosted one), paste its token if it asks for one, then set up each service in its console. Tokens stay on this computer; your account syncs only the endpoint URL."
-        }
-      >
-        {hostedGatewayUrl !== null && !showSelfHostedGateway ? (
-          <div className="mt-3 flex flex-wrap items-center gap-2">
-            <Button size="sm" disabled={disabled || atLimit} onClick={handleHostedGatewayConnect}>
-              {pending === OPENCONNECTOR_TARGET ? "Connecting…" : "Connect hosted gateway"}
-            </Button>
-            <Button size="sm" variant="ghost" onClick={() => setShowSelfHostedGateway(true)}>
-              Use your own gateway
-            </Button>
-          </div>
-        ) : (
-          <>
-            <form
-              className="mt-3 flex flex-col gap-2 sm:flex-row"
-              onSubmit={handleOpenConnectorSubmit}
-            >
-              <Input
-                aria-label="Gateway URL"
-                aria-invalid={openConnectorCheck.kind === "invalid"}
-                placeholder={OPENCONNECTOR_DEFAULT_URL}
-                value={openConnectorUrl}
-                disabled={disabled || atLimit}
-                onChange={(event) => setOpenConnectorUrl(event.target.value)}
-                font="mono"
-                autoComplete="off"
-                spellCheck={false}
-              />
-              <Input
-                aria-label="Gateway token (optional)"
-                type="password"
-                placeholder="Gateway token (optional)"
-                className="sm:w-56"
-                value={openConnectorToken}
-                disabled={disabled || atLimit}
-                onChange={(event) => setOpenConnectorToken(event.target.value)}
-                autoComplete="off"
-              />
-              <Button
-                type="submit"
-                size="sm"
-                disabled={disabled || atLimit || openConnectorCheck.kind !== "valid"}
-              >
-                {pending === OPENCONNECTOR_TARGET ? "Connecting…" : "Connect"}
-              </Button>
-            </form>
-            {openConnectorCheck.kind === "invalid" ? (
-              <p className="mt-1.5 text-xs text-muted-foreground">{openConnectorCheck.message}</p>
-            ) : null}
-            {hostedGatewayUrl !== null ? (
-              <p className="mt-2">
-                <button
-                  type="button"
-                  className="text-xs text-muted-foreground underline underline-offset-2 hover:text-foreground"
-                  onClick={() => setShowSelfHostedGateway(false)}
-                >
-                  Use the hosted gateway instead
-                </button>
-              </p>
-            ) : null}
-          </>
-        )}
-        <div className="mt-4 grid grid-cols-2 gap-2 sm:grid-cols-3">
-          {POPULAR_MCP_SERVICES.map((service) => (
-            <div
-              key={service.serviceId}
-              className="flex items-center justify-between gap-2 rounded-lg border border-border bg-background px-3 py-2.5"
-            >
-              <span className="inline-flex min-w-0 items-center gap-2.5">
-                <McpConnectorLogo presetId={service.serviceId} url="" name={service.name} />
-                <span className="truncate text-sm">{service.name}</span>
-              </span>
-              {gatewayStatusByKey.get(service.serviceId.toLowerCase())?.connected ? (
-                <span className="inline-flex shrink-0 items-center gap-1.5 text-xs text-success-foreground">
-                  <span className="size-1.5 rounded-full bg-success" aria-hidden="true" />
-                  Connected
-                </span>
-              ) : gatewayConsole === null ? (
-                <span className="shrink-0 text-xs text-muted-foreground">Set up</span>
-              ) : (
-                <a
-                  href={gatewayConsole}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="shrink-0 text-xs text-muted-foreground underline underline-offset-2 hover:text-foreground"
-                >
-                  Set up ↗
-                </a>
-              )}
-            </div>
-          ))}
-        </div>
-        <p className="mt-2 text-xs text-muted-foreground">
-          Self-host with <code className="font-mono">docker compose up</code>{" "}
-          (ghcr.io/oomol-lab/open-connector) or use a hosted gateway.{" "}
-          <a
-            href="https://github.com/oomol-lab/open-connector"
-            target="_blank"
-            rel="noreferrer"
-            className="underline underline-offset-2 hover:text-foreground"
-          >
-            How gateways work
-          </a>
+      <details className="border-t pt-3">
+        <summary className="cursor-pointer text-sm font-medium text-foreground">
+          Advanced: services gateway
+        </summary>
+        <p className="mt-1 text-xs text-muted-foreground">
+          Optional gateway for connecting many apps (GitHub, Slack, Notion, etc.) through one
+          endpoint.
         </p>
-        <div className="mt-3 flex flex-wrap items-center gap-2">
-          <Button
-            size="xs"
-            variant="outline"
-            disabled={disabled || gatewayBusy !== null}
-            onClick={() => void handleEnsureLocalGateway("local")}
-          >
-            {gatewayBusy === "local" ? "Starting…" : "Start local gateway"}
-          </Button>
-          <Button
-            size="xs"
-            variant="outline"
-            disabled={disabled || gatewayBusy !== null}
-            onClick={() => void handleEnsureLocalGateway("tunnel")}
-          >
-            {gatewayBusy === "tunnel" ? "Starting…" : "Start public tunnel"}
-          </Button>
-          <span className="text-xs text-muted-foreground">
-            Runs the gateway on this computer via Docker; the tunnel makes it reachable from your
-            other devices.
-          </span>
-        </div>
-        {gatewayNotice === null ? null : (
-          <p role="status" className="mt-2 text-xs text-muted-foreground">
-            {gatewayNotice}
+        <SettingsRow
+          title={
+            <span className="inline-flex items-center gap-2.5">
+              <McpConnectorLogo presetId={null} url={openConnectorUrl} name="Services gateway" />
+              <span>Your services gateway</span>
+            </span>
+          }
+          description={
+            hostedGatewayUrl !== null
+              ? "Connect your apps once — GitHub, Slack, Gmail, Notion and 1,700+ more — and agents here can use them in new sessions. One click signs you in to the hosted gateway; set up each service in its console. Tokens stay on this computer; your account syncs only the endpoint choice."
+              : "Connect your apps once — GitHub, Slack, Gmail, Notion and 1,700+ more — and agents here can use them in new sessions. Point this at your gateway runtime (run it locally with Docker, or use a hosted one), paste its token if it asks for one, then set up each service in its console. Tokens stay on this computer; your account syncs only the endpoint URL."
+          }
+        >
+          {hostedGatewayUrl !== null && !showSelfHostedGateway ? (
+            <div className="mt-3 flex flex-wrap items-center gap-2">
+              <Button size="sm" disabled={disabled || atLimit} onClick={handleHostedGatewayConnect}>
+                {pending === OPENCONNECTOR_TARGET ? "Connecting…" : "Connect hosted gateway"}
+              </Button>
+              <Button size="sm" variant="ghost" onClick={() => setShowSelfHostedGateway(true)}>
+                Use your own gateway
+              </Button>
+            </div>
+          ) : (
+            <>
+              <form
+                className="mt-3 flex flex-col gap-2 sm:flex-row"
+                onSubmit={handleOpenConnectorSubmit}
+              >
+                <Input
+                  aria-label="Gateway URL"
+                  aria-invalid={openConnectorCheck.kind === "invalid"}
+                  placeholder={OPENCONNECTOR_DEFAULT_URL}
+                  value={openConnectorUrl}
+                  disabled={disabled || atLimit}
+                  onChange={(event) => setOpenConnectorUrl(event.target.value)}
+                  font="mono"
+                  autoComplete="off"
+                  spellCheck={false}
+                />
+                <Input
+                  aria-label="Gateway token (optional)"
+                  type="password"
+                  placeholder="Gateway token (optional)"
+                  className="sm:w-56"
+                  value={openConnectorToken}
+                  disabled={disabled || atLimit}
+                  onChange={(event) => setOpenConnectorToken(event.target.value)}
+                  autoComplete="off"
+                />
+                <Button
+                  type="submit"
+                  size="sm"
+                  disabled={disabled || atLimit || openConnectorCheck.kind !== "valid"}
+                >
+                  {pending === OPENCONNECTOR_TARGET ? "Connecting…" : "Connect"}
+                </Button>
+              </form>
+              {openConnectorCheck.kind === "invalid" ? (
+                <p className="mt-1.5 text-xs text-muted-foreground">{openConnectorCheck.message}</p>
+              ) : null}
+              {hostedGatewayUrl !== null ? (
+                <p className="mt-2">
+                  <button
+                    type="button"
+                    className="text-xs text-muted-foreground underline underline-offset-2 hover:text-foreground"
+                    onClick={() => setShowSelfHostedGateway(false)}
+                  >
+                    Use the hosted gateway instead
+                  </button>
+                </p>
+              ) : null}
+            </>
+          )}
+          <div className="mt-4 grid grid-cols-2 gap-2 sm:grid-cols-3">
+            {POPULAR_MCP_SERVICES.map((service) => (
+              <div
+                key={service.serviceId}
+                className="flex items-center justify-between gap-2 rounded-lg border border-border bg-background px-3 py-2.5"
+              >
+                <span className="inline-flex min-w-0 items-center gap-2.5">
+                  <McpConnectorLogo presetId={service.serviceId} url="" name={service.name} />
+                  <span className="truncate text-sm">{service.name}</span>
+                </span>
+                {gatewayStatusByKey.get(service.serviceId.toLowerCase())?.connected ? (
+                  <span className="inline-flex shrink-0 items-center gap-1.5 text-xs text-success-foreground">
+                    <span className="size-1.5 rounded-full bg-success" aria-hidden="true" />
+                    Connected
+                  </span>
+                ) : gatewayConsole === null ? (
+                  <span className="shrink-0 text-xs text-muted-foreground">Set up</span>
+                ) : (
+                  <a
+                    href={gatewayConsole}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="shrink-0 text-xs text-muted-foreground underline underline-offset-2 hover:text-foreground"
+                  >
+                    Set up ↗
+                  </a>
+                )}
+              </div>
+            ))}
+          </div>
+          <p className="mt-2 text-xs text-muted-foreground">
+            Self-host with <code className="font-mono">docker compose up</code>{" "}
+            (ghcr.io/oomol-lab/open-connector) or use a hosted gateway.{" "}
+            <a
+              href="https://github.com/oomol-lab/open-connector"
+              target="_blank"
+              rel="noreferrer"
+              className="underline underline-offset-2 hover:text-foreground"
+            >
+              How gateways work
+            </a>
           </p>
-        )}
-        {noticeFor(OPENCONNECTOR_TARGET)}
-        {authLinkFor(OPENCONNECTOR_TARGET)}
-      </SettingsRow>
+          <div className="mt-3 flex flex-wrap items-center gap-2">
+            <Button
+              size="xs"
+              variant="outline"
+              disabled={disabled || gatewayBusy !== null}
+              onClick={() => void handleEnsureLocalGateway("local")}
+            >
+              {gatewayBusy === "local" ? "Starting…" : "Start local gateway"}
+            </Button>
+            <Button
+              size="xs"
+              variant="outline"
+              disabled={disabled || gatewayBusy !== null}
+              onClick={() => void handleEnsureLocalGateway("tunnel")}
+            >
+              {gatewayBusy === "tunnel" ? "Starting…" : "Start public tunnel"}
+            </Button>
+            <span className="text-xs text-muted-foreground">
+              Runs the gateway on this computer via Docker; the tunnel makes it reachable from your
+              other devices.
+            </span>
+          </div>
+          {gatewayNotice === null ? null : (
+            <p role="status" className="mt-2 text-xs text-muted-foreground">
+              {gatewayNotice}
+            </p>
+          )}
+          {noticeFor(OPENCONNECTOR_TARGET)}
+          {authLinkFor(OPENCONNECTOR_TARGET)}
+        </SettingsRow>
+      </details>
 
       {accountApiUrl !== null ? (
         <AccountMcpControls
@@ -549,8 +558,8 @@ export function McpConnectorsControls({ environmentId }: { environmentId: Enviro
       )}
 
       <SettingsRow
-        title="Direct connections"
-        description="Vendor MCP servers connected one by one, without a gateway. Anything available through the gateway above does not need a row here."
+        title="Add a connector"
+        description="Connect a supported service, or add any remote MCP server by URL."
       />
 
       {groups.available.map((preset) => (
