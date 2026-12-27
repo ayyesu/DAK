@@ -1085,6 +1085,7 @@ import {
   GitBranchIcon,
   PaperclipIcon,
   PlayIcon,
+  PlugIcon,
   ShieldIcon,
   TargetIcon,
   XIcon,
@@ -7639,6 +7640,23 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                               <PaperclipIcon />
                             </TooltipTrigger>
                             <TooltipPopup>Attach files</TooltipPopup>
+                          </Tooltip>
+                          <Tooltip>
+                            <TooltipTrigger
+                              render={
+                                <Button
+                                  type="button"
+                                  variant="ghost"
+                                  size="icon-sm"
+                                  onPointerDown={(event) => event.preventDefault()}
+                                  onClick={() => setIsMcpPanelOpen(true)}
+                                  aria-label="MCP connectors"
+                                />
+                              }
+                            >
+                              <PlugIcon />
+                            </TooltipTrigger>
+                            <TooltipPopup>MCP connectors</TooltipPopup>
                           </Tooltip>
                         </>
                       ) : null}
