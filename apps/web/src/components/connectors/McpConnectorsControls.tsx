@@ -31,7 +31,6 @@ import {
   connectFailureMessage,
   connectorDisplayUrl,
   connectorStatusPresentation,
-  describeConnectorProviders,
   gatewayConsoleUrl,
   groupPresets,
   POPULAR_MCP_SERVICES,

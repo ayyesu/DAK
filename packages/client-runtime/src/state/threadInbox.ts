@@ -9,7 +9,6 @@ type WorkingThreadInput = Pick<
   | "hasActionableProposedPlan"
   | "hasPendingApprovals"
   | "hasPendingUserInput"
-  | "interactionMode"
   | "latestRun"
   | "runtime"
 >;
@@ -30,7 +29,10 @@ export function isThreadWorking(thread: WorkingThreadInput): boolean {
     run.status !== "running" &&
     run.status !== "waiting" &&
     thread.runtime?.activeRunId !== run.runId;
-  return !(thread.interactionMode === "plan" && thread.hasActionableProposedPlan && runSettled);
+  const runtimeIdle = !threadRuntimeIsActive(thread.runtime);
+  // Any actionable plan awaits a decision, whether the agent reached it via
+  // DAK's plan mode or a provider-native plan mode with the composer in build.
+  return !(thread.hasActionableProposedPlan && (runSettled || runtimeIdle));
 }
 
 type InboxThreadInput = Pick<
