@@ -697,18 +697,16 @@ function acpMcpContext(threadId: ThreadId | null, self: SelfInvocation): AcpMcpC
   // Connectors ride the same bridge, one stdio server per connector addressed
   // at its proxy route; the bridge is endpoint-generic, so nothing downstream
   // distinguishes them from `dak` itself.
-  const connectorServers = McpConnectorInjection.connectorMcpServers(threadId).map(
-    (connector) => ({
-      name: connector.serverName,
-      command: self.command,
-      args: [...selfInvocationArgs(self, ["acp-mcp-bridge"])],
-      env: [
-        { name: "ELECTRON_RUN_AS_NODE", value: "1" },
-        { name: "DAK_ACP_MCP_ENDPOINT", value: connector.url },
-        { name: "DAK_ACP_MCP_AUTHORIZATION", value: connector.authorization },
-      ],
-    }),
-  );
+  const connectorServers = McpConnectorInjection.connectorMcpServers(threadId).map((connector) => ({
+    name: connector.serverName,
+    command: self.command,
+    args: [...selfInvocationArgs(self, ["acp-mcp-bridge"])],
+    env: [
+      { name: "ELECTRON_RUN_AS_NODE", value: "1" },
+      { name: "DAK_ACP_MCP_ENDPOINT", value: connector.url },
+      { name: "DAK_ACP_MCP_AUTHORIZATION", value: connector.authorization },
+    ],
+  }));
   return {
     servers: [
       {

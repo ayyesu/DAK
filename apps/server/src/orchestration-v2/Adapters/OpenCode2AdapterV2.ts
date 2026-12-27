@@ -404,7 +404,12 @@ interface ThreadState {
   /** Connector MCP servers as registered for this thread, by server name. */
   readonly connectorMcps: Map<
     string,
-    { readonly name: string; readonly directory: string; readonly credential: string; readonly url: string }
+    {
+      readonly name: string;
+      readonly directory: string;
+      readonly credential: string;
+      readonly url: string;
+    }
   >;
   instructions: string | undefined;
 }
@@ -3304,7 +3309,9 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
         mcpSession === undefined || connection.external
           ? []
           : McpConnectorInjection.connectorMcpServers(turnInput.threadId);
-      const wantedByName = new Map(wantedConnectors.map((connector) => [connector.serverName, connector]));
+      const wantedByName = new Map(
+        wantedConnectors.map((connector) => [connector.serverName, connector]),
+      );
       const stale = [...state.connectorMcps.values()].filter((registered) => {
         const connector = wantedByName.get(registered.name);
         return (

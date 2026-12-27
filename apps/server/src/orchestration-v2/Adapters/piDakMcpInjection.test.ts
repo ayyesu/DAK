@@ -91,7 +91,10 @@ describe("pi DAK MCP injection", () => {
 
   it("passes connector endpoints to the extension only with a session", () => {
     const connectors = [
-      { name: "context7_connector", url: "http://127.0.0.1:43123/mcp/connectors/context7-0123456789ab" },
+      {
+        name: "context7_connector",
+        url: "http://127.0.0.1:43123/mcp/connectors/context7-0123456789ab",
+      },
     ];
     const launch = buildPiRpcLaunch({
       launchArgs: [],
