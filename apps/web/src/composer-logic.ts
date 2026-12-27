@@ -12,7 +12,7 @@ import {
 import { formatShortcutLabel, resolveShortcutCommand, type ShortcutEventLike } from "./keybindings";
 
 export type ComposerTriggerKind = "path" | "pull-request" | "slash-command" | "skill";
-export type ComposerSlashCommand = "model" | "plan" | "default";
+export type ComposerSlashCommand = "model" | "plan" | "default" | "mcp";
 export type ComposerSubmissionIntent = "foreground" | "background" | "alternate";
 
 export interface ComposerTrigger {
@@ -103,8 +103,12 @@ export function resolveComposerShortcutHints(input: {
             `${formatShortcutLabel({ ...ENTER_SHORTCUT, shiftKey: true }, input.platform)} for a new line`,
           ];
   if (input.commandPaletteShortcut !== null) {
-    hints.push(`${input.commandPaletteShortcut} for commands`);
+    hints.push(`${input.commandPaletteShortcut} command palette`);
   }
+  // The inline triggers are not keybindings, but they are the fastest way into
+  // commands, files and skills, so the legend teaches them while it is shown.
+  // The placeholder stays short instead of listing them on every keystroke.
+  hints.push("/ for commands", "@ for files", "$ for skills");
   return hints;
 }
 
@@ -341,7 +345,7 @@ export function composerStateAtPromptEnd(text: string): {
 
 export function parseStandaloneComposerSlashCommand(
   text: string,
-): Exclude<ComposerSlashCommand, "model"> | null {
+): Exclude<ComposerSlashCommand, "model" | "mcp"> | null {
   const match = /^\/(plan|default)\s*$/i.exec(text.trim());
   if (!match) {
     return null;

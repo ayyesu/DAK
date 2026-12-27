@@ -470,7 +470,6 @@ describe("shouldShowBranchMismatchBanner", () => {
 describe("shouldShowPlanFollowUpPrompt", () => {
   const base = {
     pendingUserInputCount: 0,
-    interactionMode: "plan" as const,
     latestTurnSettled: true,
     hasActionableProposedPlan: true,
     hasComposerAttachments: false,
@@ -486,7 +485,6 @@ describe("shouldShowPlanFollowUpPrompt", () => {
 
   it("preserves the existing plan follow-up gates", () => {
     expect(shouldShowPlanFollowUpPrompt({ ...base, pendingUserInputCount: 1 })).toBe(false);
-    expect(shouldShowPlanFollowUpPrompt({ ...base, interactionMode: "default" })).toBe(false);
     expect(shouldShowPlanFollowUpPrompt({ ...base, latestTurnSettled: false })).toBe(false);
     expect(shouldShowPlanFollowUpPrompt({ ...base, hasActionableProposedPlan: false })).toBe(false);
   });

@@ -14,6 +14,10 @@ function Shell({
       data-with-context={contextStrip || undefined}
       className={cn(
         "@container/composer-surface group/composer-surface relative isolate mx-auto w-full max-w-(--chat-content-max-width)",
+        // The composer is the one place the interface softens: the plate reads
+        // as a floating object, not a panel, so it owns a larger corner radius
+        // than the app's near-square default scale.
+        "[--control-radius:0.375rem]",
         // macOS vibrancy: a frosted material that lets the canvas bleed through,
         // blurred and saturated like NSVisualEffectView, rather than an opaque
         // card. Scoped here so the user's global glass-opacity setting still wins.
@@ -26,7 +30,7 @@ function Shell({
         "[html[data-theme-id]_&]:[--chat-composer-glass-surface:var(--app-theme-surface-raised)] [html[data-theme-id]_&]:[--chat-composer-outline:var(--app-theme-toolbar-border)]",
         "dark:[html[data-theme-id]:not([data-theme-id=dak-chat])_&]:[--chat-composer-highlight:color-mix(in_srgb,var(--app-theme-input)_12%,transparent)] dark:[html[data-theme-id]:not([data-theme-id=dak-chat])_&]:[--chat-composer-outline:color-mix(in_srgb,var(--app-theme-input)_30%,var(--background))]",
         "dark:[html[data-theme-id=dak-chat]_&]:[--chat-composer-highlight:color-mix(in_srgb,#432d48_12%,transparent)] dark:[html[data-theme-id=dak-chat]_&]:[--chat-composer-outline:#241e28]",
-        "before:pointer-events-none before:absolute before:inset-0 before:z-0 before:rounded-3xl before:bg-(--chat-composer-glass-surface)/(--glass-opacity) before:backdrop-blur-(--glass-blur) before:backdrop-saturate-(--glass-saturation)",
+        "before:pointer-events-none before:absolute before:inset-0 before:z-0 before:rounded-[1.125rem] before:bg-(--chat-composer-glass-surface)/(--glass-opacity) before:backdrop-blur-(--glass-blur) before:backdrop-saturate-(--glass-saturation)",
         // The material catches a faint light along its top edge, the way a
         // frosted macOS panel does. Subtle in dark so it never glows.
         "[--chat-composer-top-edge-light:0_1px_0_rgb(255_255_255/0.5)] dark:[--chat-composer-top-edge-light:0_1px_0_rgb(255_255_255/0.07)]",
@@ -62,7 +66,7 @@ function Host({ className, ...props }: ComponentProps<"div">) {
         // A floating plate lifts with a soft layered shadow and settles into its
         // focus glow on the macOS ease, rather than snapping a ring on/off.
         "[--chat-composer-plate-shadow:0_1px_2px_-1px_rgb(0_0_0/10%),0_12px_28px_-12px_rgb(0_0_0/22%)] [--chat-composer-plate-focus-shadow:0_0_0_3px_color-mix(in_srgb,var(--primary)_18%,transparent),0_1px_2px_-1px_rgb(0_0_0/10%),0_12px_28px_-12px_rgb(0_0_0/22%)]",
-        "relative z-10 w-full rounded-3xl after:z-1 transition-[box-shadow] duration-(--duration-macos) ease-(--ease-macos)",
+        "relative z-10 w-full rounded-[1.125rem] after:z-1 transition-[box-shadow] duration-(--duration-macos) ease-(--ease-macos)",
         "shadow-(--chat-composer-plate-shadow)",
         "group-focus-within/composer-surface:shadow-(--chat-composer-plate-focus-shadow)",
         outlineClasses,
@@ -80,7 +84,7 @@ function Main({ className, ...props }: ComponentProps<"div">) {
     <div
       data-chat-composer-main-surface="true"
       className={cn(
-        "group relative z-10 rounded-3xl p-px",
+        "group relative z-10 rounded-[1.125rem] p-px",
         // The host also wraps shoulder tabs, so its backdrop would extend above the input.
         "group-data-model-strip-transition/composer-surface:bg-(--chat-composer-glass-surface)/(--glass-opacity) group-data-model-strip-transition/composer-surface:backdrop-blur-(--glass-blur) group-data-model-strip-transition/composer-surface:backdrop-saturate-(--glass-saturation)",
         outlineClasses,

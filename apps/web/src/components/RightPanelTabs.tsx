@@ -23,6 +23,7 @@ import {
   Files,
   Frame,
   Globe2,
+  ListTodo,
   Plus,
   TerminalSquare,
 } from "lucide-react";
@@ -622,6 +623,8 @@ function surfaceTitle(
       // The tab takes the design's real name from its first render, so this is only what a tab
       // shows before that lands or if the design turns out to be gone.
       return surface.title ?? "Design";
+    case "plan":
+      return "Plan";
     case "device":
       return surface.title ?? surface.target?.name ?? "Device";
     case "preview": {
@@ -707,6 +710,8 @@ function SurfaceIcon({
       return <PullRequestGlyph.link className="size-3 shrink-0" />;
     case "canvas":
       return <Frame className="size-3 shrink-0" />;
+    case "plan":
+      return <ListTodo className="size-3 shrink-0" />;
     case "device":
       return surface.target?.platform === "ios" ? (
         <AppleIcon className="size-3 shrink-0" />

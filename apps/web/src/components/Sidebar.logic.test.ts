@@ -2189,7 +2189,6 @@ describe("Working shelf (beta)", () => {
     expect(
       isSidebarThreadWorking({
         ...waiting,
-        interactionMode: "plan",
         hasActionableProposedPlan: true,
       }),
     ).toBe(false);

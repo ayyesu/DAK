@@ -781,6 +781,14 @@ export function BranchToolbarBranchSelector({
             <ComposerContextLabel displayMode={displayMode}>
               <MiddleTruncate value={triggerLabel} className="w-full" />
             </ComposerContextLabel>
+            {displayMode !== "panel" && branchStatusQuery.data?.hasWorkingTreeChanges ? (
+              <span
+                role="img"
+                aria-label="Uncommitted changes"
+                title="Uncommitted changes"
+                className="size-1.5 shrink-0 rounded-full bg-warning"
+              />
+            ) : null}
             {displayMode !== "panel" ? (
               <ChevronDownIcon className="size-3 shrink-0 opacity-50" />
             ) : null}

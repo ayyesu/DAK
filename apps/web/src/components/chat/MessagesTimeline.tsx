@@ -23,6 +23,7 @@ import {
   type EnvironmentId,
   type MessageId,
   type OrchestrationV2TurnItem,
+  type PlanId,
   type RunAttemptId,
   type ScopedThreadRef,
   type ServerProvider,
@@ -356,6 +357,10 @@ interface TimelineRowSharedState {
   onWorktreeSetupWorkLocally: (() => void) | null;
   onOpenWorktreeSetupTerminal: ((terminalId: string) => void) | null;
   workGroupViewState: WorkGroupViewState;
+  /** The plan awaiting a decision, if any; only its card shows actions. */
+  actionableProposedPlanId: PlanId | null;
+  onApproveProposedPlan: ((planId: PlanId) => Promise<void> | void) | undefined;
+  onRequestProposedPlanChanges: ((planId: PlanId) => void) | undefined;
 }
 
 interface TimelineRowActivityState {
@@ -526,6 +531,10 @@ interface MessagesTimelineProps {
   cancelPositionRestoreRef?: React.RefObject<(() => void) | null>;
   hideEmptyPlaceholder?: boolean;
   topFadeEnabled?: boolean;
+  /** The plan awaiting a decision, if any; only its card shows actions. */
+  actionableProposedPlanId?: PlanId | null | undefined;
+  onApproveProposedPlan?: ((planId: PlanId) => Promise<void> | void) | undefined;
+  onRequestProposedPlanChanges?: ((planId: PlanId) => void) | undefined;
   historyControls?: MessagesTimelineHistoryControls;
   /** Non-null when older turns exist beyond the loaded window. */
   loadEarlier?: CitationHistoryPage | null;
@@ -594,6 +603,9 @@ export const MessagesTimeline = memo(function MessagesTimeline({
   cancelPositionRestoreRef,
   hideEmptyPlaceholder = false,
   topFadeEnabled = false,
+  actionableProposedPlanId = null,
+  onApproveProposedPlan,
+  onRequestProposedPlanChanges,
   historyControls,
   loadEarlier = null,
 }: MessagesTimelineProps) {
@@ -1245,6 +1257,9 @@ export const MessagesTimeline = memo(function MessagesTimeline({
       onWorktreeSetupWorkLocally: onWorktreeSetupWorkLocally ?? null,
       onOpenWorktreeSetupTerminal: onOpenWorktreeSetupTerminal ?? null,
       workGroupViewState,
+      actionableProposedPlanId,
+      onApproveProposedPlan,
+      onRequestProposedPlanChanges,
     }),
     [
       readyCitationRequest,
@@ -1282,6 +1297,9 @@ export const MessagesTimeline = memo(function MessagesTimeline({
       onWorktreeSetupWorkLocally,
       onOpenWorktreeSetupTerminal,
       workGroupViewState,
+      actionableProposedPlanId,
+      onApproveProposedPlan,
+      onRequestProposedPlanChanges,
     ],
   );
   const compactionAwaitingRow =
@@ -2804,6 +2822,10 @@ function ProposedPlanTimelineRow({
 }) {
   const ctx = use(TimelineRowCtx);
 
+  const isActionable = row.proposedPlan.id === ctx.actionableProposedPlanId;
+  const { onApproveProposedPlan, onRequestProposedPlanChanges } = ctx;
+  const planId = row.proposedPlan.id;
+
   return (
     <div className="min-w-0 px-1 py-0.5">
       <ProposedPlanCard
@@ -2812,6 +2834,12 @@ function ProposedPlanTimelineRow({
         threadRef={ctx.threadRef ?? undefined}
         cwd={ctx.markdownCwd}
         workspaceRoot={ctx.workspaceRoot}
+        {...(isActionable && onApproveProposedPlan
+          ? { onApproveAndExecute: () => onApproveProposedPlan(planId) }
+          : {})}
+        {...(isActionable && onRequestProposedPlanChanges
+          ? { onRequestChanges: () => onRequestProposedPlanChanges(planId) }
+          : {})}
       />
     </div>
   );

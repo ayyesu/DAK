@@ -37,6 +37,7 @@ const RIGHT_PANEL_KINDS = [
   "pull-request",
   "pull-requests",
   "canvas",
+  "plan",
 ] as const;
 export type RightPanelKind = (typeof RIGHT_PANEL_KINDS)[number];
 
@@ -94,6 +95,11 @@ export type RightPanelSurface =
   /** The thread's linked pull requests, one singleton tab beside any number of `pull-request` tabs. */
   | { id: "pull-requests"; kind: "pull-requests" }
   /**
+   * The thread's current proposed plan, auto-opened beside the chat while the
+   * agent works on it (the plan also renders inline in the transcript).
+   */
+  | { id: "plan"; kind: "plan" }
+  /**
    * A Canvas design opened in the full editor. The document is authoritative on the server;
    * the client renders and edits it through the canvas RPCs.
    *
@@ -111,7 +117,8 @@ export type RightPanelSurface =
     };
 
 const RIGHT_PANEL_STORAGE_KEY = "dak:right-panel-state:v2";
-// v9 removed the "plan" surface kind (plans render inline in the transcript).
+// v9 removed the "plan" surface kind (plans render inline in the transcript); v16
+// reintroduces it as an auto-opened companion to the inline card.
 // v10 keys pull-request surfaces by reference instead of a singleton tab.
 // v11 stops persisting the pull-request list's shared panel, so a restart opens the page fresh.
 // v12 adds the device surface.
@@ -119,7 +126,7 @@ const RIGHT_PANEL_STORAGE_KEY = "dak:right-panel-state:v2";
 // v15 adds the canvas surface. A persisted design tab is kept rather than dropped: whether its
 // project or document still exists is not knowable from storage, so the surface survives and the
 // view resolves it to a quiet empty state if it is gone.
-const RIGHT_PANEL_STORAGE_VERSION = 15;
+const RIGHT_PANEL_STORAGE_VERSION = 16;
 
 /** A fixed workspace-level ref: each PR surface carries its own real environment. */
 export const PULL_REQUESTS_PANEL_REF = scopeThreadRef(
@@ -160,7 +167,7 @@ interface RightPanelStoreState {
     ref: ScopedThreadRef,
     surface: Extract<
       RightPanelSurface,
-      { kind: "diff" | "pull-request" | "pull-requests" } | CanvasSurface
+      { kind: "diff" | "pull-request" | "pull-requests" | "plan" } | CanvasSurface
     >,
     expectedUserActionRevision: number,
   ) => boolean;
@@ -263,6 +270,8 @@ const singletonSurface = (
       return { id: "pull-requests", kind };
     case "device":
       return { id: "device", kind };
+    case "plan":
+      return { id: "plan", kind };
   }
 };
 
@@ -563,9 +572,10 @@ export function migratePersistedRightPanelState(persistedState: unknown): {
                 threadState && typeof threadState === "object" ? threadState : null;
               const surfaces = Array.isArray(validThreadState?.surfaces)
                 ? validThreadState.surfaces.flatMap<RightPanelSurface>((surface) => {
-                    // Removed surfaces: plans render inline, agents in thread lineage.
+                    // Removed surfaces: agents moved to thread lineage.
                     const kind = (surface as { kind?: string }).kind;
-                    if (kind === "plan" || kind === "agents") return [];
+                    if (kind === "agents") return [];
+                    if (kind === "plan") return [{ id: "plan", kind: "plan" } as const];
                     if (surface.kind === "file") {
                       const revealLine =
                         typeof surface.revealLine === "number" &&
