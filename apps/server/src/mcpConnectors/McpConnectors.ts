@@ -1159,14 +1159,20 @@ export const make: Effect.Effect<
     if (!claimed) return;
     const applyResults = Effect.gen(function* () {
       const snapshot = (yield* SynchronizedRef.get(stateRef)).connectors;
-      const statuses = new Map(
+      const results = new Map(
         yield* Effect.forEach(
           snapshot,
           (connector) =>
             Effect.gen(function* () {
               const token = Option.getOrUndefined(yield* effectiveAccessToken(connector));
               const outcome = yield* probe(connector.url, token);
-              return [connector.connectorId, probeStatus(outcome)] as const;
+              return [
+                connector.connectorId,
+                {
+                  status: probeStatus(outcome),
+                  tools: outcome.kind === "open" ? outcome.tools : undefined,
+                },
+              ] as const;
             }),
           { concurrency: 4 },
         ),
@@ -1175,10 +1181,16 @@ export const make: Effect.Effect<
       yield* SynchronizedRef.modifyEffect(stateRef, (state) =>
         Effect.gen(function* () {
           const connectors = state.connectors.map((connector) => {
-            const status = statuses.get(connector.connectorId);
-            return status !== undefined && status !== connector.status
-              ? { ...connector, status, updatedAt: DateTime.formatIso(probed) }
-              : connector;
+            const result = results.get(connector.connectorId);
+            if (result === undefined) return connector;
+            const tools = result.tools ?? connector.tools;
+            if (result.status === connector.status && tools === connector.tools) return connector;
+            return {
+              ...connector,
+              status: result.status,
+              ...(tools === undefined ? {} : { tools }),
+              updatedAt: DateTime.formatIso(probed),
+            };
           });
           const changed = connectors.some(
             (connector, index) => connector !== state.connectors[index],
@@ -1372,6 +1384,7 @@ export const make: Effect.Effect<
           origin: normalized.origin,
           auth: preset?.auth ?? "none",
           status: "connected",
+          ...(outcome.tools === undefined ? {} : { tools: outcome.tools }),
           createdAt: DateTime.formatIso(now),
           updatedAt: DateTime.formatIso(now),
         };

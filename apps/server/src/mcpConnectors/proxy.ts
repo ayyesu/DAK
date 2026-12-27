@@ -153,7 +153,7 @@ export const providerForwardHeaders = (
 };
 
 export type ProbeOutcome =
-  | { readonly kind: "open" }
+  | { readonly kind: "open"; readonly tools?: ReadonlyArray<string> }
   | { readonly kind: "needs-sign-in" }
   | { readonly kind: "unreachable"; readonly detail: string }
   | { readonly kind: "invalid"; readonly detail: string };
@@ -204,6 +204,36 @@ const initializeBody = JSON.stringify({
     clientInfo: { name: "dak", version: "1.0.0" },
   },
 });
+
+const toolsListBody = JSON.stringify({
+  jsonrpc: "2.0",
+  id: 2,
+  method: "tools/list",
+  params: {},
+});
+
+const parseToolNames = (status: number, contentType: string, body: Uint8Array): ReadonlyArray<string> | undefined => {
+  if (status < 200 || status >= 300) return undefined;
+  const messages = contentType.includes("text/event-stream")
+    ? parseSseData(body)
+    : (() => {
+        try {
+          return [JSON.parse(utf8(body)) as unknown];
+        } catch {
+          return [] as unknown[];
+        }
+      })();
+  for (const message of messages) {
+    if (!isRecord(message) || message.id !== 2 || !isRecord(message.result)) continue;
+    const tools = message.result.tools;
+    if (!Array.isArray(tools)) return undefined;
+    const names = tools.flatMap((tool) =>
+      isRecord(tool) && typeof tool.name === "string" && tool.name.length > 0 ? [tool.name] : [],
+    );
+    return names;
+  }
+  return undefined;
+};
 
 const initializeSucceeded = (status: number, contentType: string, body: Uint8Array): boolean => {
   if (status < 200 || status >= 300) return false;
@@ -276,9 +306,56 @@ export const probe: (
         detail: `unexpected content type (${contentType || "none"})`,
       } as const;
     }
+    // Best-effort tools/list gives the UI something real to show; failure must
+    // not turn a working connector into an error.
+    const sessionId = response.headers["mcp-session-id"];
+    let tools: ReadonlyArray<string> | undefined;
+    if (sessionId !== undefined) {
+      // Some servers expect the initialized notification before tools/list.
+      yield* outboundFetch({
+        url,
+        method: "POST",
+        headers: {
+          accept: MCP_ACCEPT,
+          "content-type": "application/json",
+          "mcp-session-id": sessionId,
+          "mcp-protocol-version": PROBE_PROTOCOL_VERSION,
+          ...(authorizationToken === undefined
+            ? {}
+            : { authorization: `Bearer ${authorizationToken}` }),
+        },
+        body: new TextEncoder().encode(
+          JSON.stringify({ jsonrpc: "2.0", method: "notifications/initialized" }),
+        ),
+        timeoutMs: MCP_CONNECTOR_CONNECT_TIMEOUT_MS,
+        maxResponseBytes: MCP_CONNECTOR_MAX_RESPONSE_BYTES,
+      }).pipe(Effect.ignore);
+      const listed = yield* outboundFetch({
+        url,
+        method: "POST",
+        headers: {
+          accept: MCP_ACCEPT,
+          "content-type": "application/json",
+          "mcp-session-id": sessionId,
+          "mcp-protocol-version": PROBE_PROTOCOL_VERSION,
+          ...(authorizationToken === undefined
+            ? {}
+            : { authorization: `Bearer ${authorizationToken}` }),
+        },
+        body: new TextEncoder().encode(toolsListBody),
+        timeoutMs: MCP_CONNECTOR_CONNECT_TIMEOUT_MS,
+        maxResponseBytes: MCP_CONNECTOR_MAX_RESPONSE_BYTES,
+      }).pipe(Effect.option);
+      if (listed._tag === "Some") {
+        tools = parseToolNames(
+          listed.value.status,
+          listed.value.headers["content-type"] ?? "",
+          listed.value.body,
+        );
+      }
+    }
     // Ending the probe session keeps a well-behaved server from holding one open
     // per health check; a server that never assigned a session ignores this.
-    const sessionId = response.headers["mcp-session-id"];
     if (sessionId !== undefined) {
       yield* outboundFetch({
         url,
@@ -293,7 +370,7 @@ export const probe: (
         maxResponseBytes: MCP_CONNECTOR_MAX_RESPONSE_BYTES,
       }).pipe(Effect.ignore);
     }
-    return { kind: "open" } as const;
+    return { kind: "open", ...(tools === undefined ? {} : { tools }) } as const;
   },
 );
 

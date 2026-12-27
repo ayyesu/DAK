@@ -497,6 +497,12 @@ export function McpConnectorsControls({ environmentId }: { environmentId: Enviro
                   {presentation.hint === null ? null : (
                     <span className="block">{presentation.hint}</span>
                   )}
+                  {connector.tools && connector.tools.length > 0 ? (
+                    <span className="block">
+                      Tools: {connector.tools.slice(0, 6).join(", ")}
+                      {connector.tools.length > 6 ? `, +${connector.tools.length - 6} more` : ""}
+                    </span>
+                  ) : null}
                 </>
               }
               control={
