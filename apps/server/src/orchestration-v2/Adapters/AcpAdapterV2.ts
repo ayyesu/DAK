@@ -64,6 +64,7 @@ import {
   type AcpMcpOverAcpBridge,
 } from "../../mcp/AcpMcpOverAcpBridge.ts";
 import { mcpToolPresentation } from "../../provider/McpToolPresentation.ts";
+import * as McpConnectorInjection from "../../mcpConnectors/injection.ts";
 import * as McpProviderSession from "../../mcp/McpProviderSession.ts";
 import {
   applyAcpAgentTerminalUpdate,
@@ -693,6 +694,21 @@ function acpMcpContext(threadId: ThreadId | null, self: SelfInvocation): AcpMcpC
   // every ACP session gets the `dak acp-mcp-bridge` stdio server, which
   // forwards JSON-RPC to DAK's authenticated MCP endpoint. The credential
   // travels via environment variables, never the command line.
+  // Connectors ride the same bridge, one stdio server per connector addressed
+  // at its proxy route; the bridge is endpoint-generic, so nothing downstream
+  // distinguishes them from `dak` itself.
+  const connectorServers = McpConnectorInjection.connectorMcpServers(threadId).map(
+    (connector) => ({
+      name: connector.serverName,
+      command: self.command,
+      args: [...selfInvocationArgs(self, ["acp-mcp-bridge"])],
+      env: [
+        { name: "ELECTRON_RUN_AS_NODE", value: "1" },
+        { name: "DAK_ACP_MCP_ENDPOINT", value: connector.url },
+        { name: "DAK_ACP_MCP_AUTHORIZATION", value: connector.authorization },
+      ],
+    }),
+  );
   return {
     servers: [
       {
@@ -705,6 +721,7 @@ function acpMcpContext(threadId: ThreadId | null, self: SelfInvocation): AcpMcpC
           { name: "DAK_ACP_MCP_AUTHORIZATION", value: session.authorizationHeader },
         ],
       },
+      ...connectorServers,
     ],
     acpServers: [{ type: "acp", name: "dak", serverId: "dak" }],
     endpoint: session.endpoint,
@@ -718,7 +735,8 @@ function acpMcpContext(threadId: ThreadId | null, self: SelfInvocation): AcpMcpC
   };
 }
 
-function acpMcpServers(
+/** Exported for connector-injection tests; adapters within this file use it for session setup. */
+export function acpMcpServers(
   threadId: ThreadId | null,
   self: SelfInvocation,
 ): ReadonlyArray<EffectAcpSchema.McpServer> {

@@ -34,6 +34,9 @@ describe("MCP connector presets", () => {
       "cursor",
       "opencode",
       "muse",
+      "pi",
+      "grok",
+      "antigravity",
     ]);
   });
 });

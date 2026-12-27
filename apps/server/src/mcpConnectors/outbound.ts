@@ -217,6 +217,11 @@ export const outboundFetch = Effect.fn("mcpConnectors.outboundFetch")(function* 
   const url = new URL(normalized.url);
   yield* assertReachable(url);
 
+  // `bodyUint8Array` defaults the body content type to application/octet-stream,
+  // which strict MCP servers reject with 415 despite the caller's header.
+  const contentType = Object.entries(request.headers ?? {}).find(
+    ([name]) => name.toLowerCase() === "content-type",
+  )?.[1];
   const execute = (yield* HttpClient.HttpClient)
     .execute(
       request.body === undefined
@@ -225,7 +230,7 @@ export const outboundFetch = Effect.fn("mcpConnectors.outboundFetch")(function* 
           )
         : HttpClientRequest.make(request.method)(normalized.url).pipe(
             HttpClientRequest.setHeaders(request.headers ?? {}),
-            HttpClientRequest.bodyUint8Array(request.body),
+            HttpClientRequest.bodyUint8Array(request.body, contentType),
           ),
     )
     .pipe(

@@ -14,6 +14,8 @@ export const PI_DAK_MCP_EXTENSION_FILENAME = "pi-dak-mcp-extension.ts";
 
 export const DAK_MCP_URL_ENV = "DAK_MCP_URL";
 export const DAK_MCP_BEARER_ENV = "DAK_MCP_BEARER_TOKEN";
+/** JSON array of `{name, url}` connector endpoints sharing the session bearer. */
+export const DAK_MCP_CONNECTORS_ENV = "DAK_MCP_CONNECTORS";
 export const DAK_PI_RUNTIME_MODE_ENV = "DAK_PI_RUNTIME_MODE";
 
 /**
@@ -28,6 +30,7 @@ import { Type } from "typebox";
 
 const URL_ENV = ${JSON.stringify(DAK_MCP_URL_ENV)};
 const TOKEN_ENV = ${JSON.stringify(DAK_MCP_BEARER_ENV)};
+const CONNECTORS_ENV = ${JSON.stringify(DAK_MCP_CONNECTORS_ENV)};
 const RUNTIME_MODE_ENV = ${JSON.stringify(DAK_PI_RUNTIME_MODE_ENV)};
 const ORCHESTRATION_INSTRUCTIONS = ${JSON.stringify(DAK_ORCHESTRATION_INSTRUCTIONS.trim())};
 const PROTOCOL = "2025-06-18";
@@ -263,41 +266,91 @@ export default async function dakMcpExtension(pi: ExtensionAPI) {
 
   const client = createMcpClient(endpoint, token);
   let started: Promise<void> | undefined;
+  const connectorFailures: string[] = [];
+
+  const connectorEndpoints = (): ReadonlyArray<{ readonly name: string; readonly url: string }> => {
+    const raw = env(CONNECTORS_ENV);
+    if (raw === undefined) return [];
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(raw);
+    } catch {
+      return [];
+    }
+    if (!Array.isArray(parsed)) return [];
+    return parsed.filter(
+      (entry): entry is { name: string; url: string } =>
+        typeof entry === "object" &&
+        entry !== null &&
+        typeof (entry as { name?: unknown }).name === "string" &&
+        (entry as { name: string }).name.length > 0 &&
+        typeof (entry as { url?: unknown }).url === "string" &&
+        (entry as { url: string }).url.length > 0,
+    );
+  };
+
+  const registerClientTools = async (
+    serverClient: ReturnType<typeof createMcpClient>,
+    serverName: string,
+    signal: AbortSignal,
+  ) => {
+    await serverClient.connect(signal);
+    const tools = await serverClient.listTools(signal);
+    for (const tool of tools) {
+      const name = tool.name;
+      const registeredName = \`mcp__\${serverName}__\${name}\`;
+      const description = tool.description ?? name;
+      pi.registerTool({
+        name: registeredName,
+        label: name,
+        description,
+        promptSnippet: description.split("\\n")[0] ?? name,
+        promptGuidelines: [
+          serverName === "dak"
+            ? \`Use \${registeredName} from the dak MCP server when the user asks for DAK orchestration that this tool covers.\`
+            : \`Use \${registeredName} from the \${serverName} MCP server when the task needs it.\`,
+        ],
+        parameters: jsonSchemaToTypebox(tool.inputSchema),
+        async execute(_toolCallId, params, signal) {
+          const result = await serverClient.callTool(
+            name,
+            (params ?? {}) as Record<string, unknown>,
+            signal,
+          );
+          const text = formatMcpContent(result);
+          return {
+            content: [{ type: "text", text }],
+            details: { server: serverName, tool: name },
+            ...(isMcpToolError(result) ? { isError: true } : {}),
+          };
+        },
+      });
+    }
+  };
 
   const ensureStarted = () => {
     if (started !== undefined) return started;
     const attempt = (async () => {
+      connectorFailures.length = 0;
       const signal = AbortSignal.timeout(10_000);
-      await client.connect(signal);
-      const tools = await client.listTools(signal);
-      for (const tool of tools) {
-        const name = tool.name;
-        const registeredName = \`mcp__dak__\${name}\`;
-        const description = tool.description ?? name;
-        pi.registerTool({
-          name: registeredName,
-          label: name,
-          description,
-          promptSnippet: description.split("\\n")[0] ?? name,
-          promptGuidelines: [
-            \`Use \${registeredName} from the dak MCP server when the user asks for DAK orchestration that this tool covers.\`,
-          ],
-          parameters: jsonSchemaToTypebox(tool.inputSchema),
-          async execute(_toolCallId, params, signal) {
-            const result = await client.callTool(
-              name,
-              (params ?? {}) as Record<string, unknown>,
-              signal,
+      // DAK's own client gates the attempt (and its session_start retry);
+      // connectors are best-effort in parallel so one dead host neither
+      // blocks the session nor hides the others.
+      await registerClientTools(client, "dak", signal);
+      await Promise.allSettled(
+        connectorEndpoints().map(async (connector) => {
+          try {
+            await registerClientTools(
+              createMcpClient(connector.url, token),
+              connector.name,
+              AbortSignal.timeout(10_000),
             );
-            const text = formatMcpContent(result);
-            return {
-              content: [{ type: "text", text }],
-              details: { server: "dak", tool: name },
-              ...(isMcpToolError(result) ? { isError: true } : {}),
-            };
-          },
-        });
-      }
+          } catch (error) {
+            const message = error instanceof Error ? error.message : String(error);
+            connectorFailures.push(\`\${connector.name}: \${message}\`);
+          }
+        }),
+      );
     })();
     started = attempt;
     void attempt.catch(() => {
@@ -315,6 +368,9 @@ export default async function dakMcpExtension(pi: ExtensionAPI) {
   pi.on("session_start", async (_event, ctx) => {
     try {
       await ensureStarted();
+      for (const failure of connectorFailures) {
+        ctx.ui.notify(\`connector MCP unavailable: \${failure}\`, "warning");
+      }
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       ctx.ui.notify(\`dak MCP unavailable: \${message}\`, "warning");

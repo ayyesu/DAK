@@ -61,9 +61,9 @@ export const MCP_CONNECTOR_PRESETS: ReadonlyArray<McpConnectorPreset> = [
 
 /**
  * Providers whose adapters inject connector servers into their sessions, with
- * the names people know them by. A provider is listed only once its adapter
- * calls `connectorMcpServers`: ACP agents, Pi, Grok, Antigravity, and
- * OpenCode 2 do not receive connectors yet.
+ * the names people know them by. Every current adapter calls
+ * `connectorMcpServers` (ACP-family through the stdio bridge, Pi through its
+ * extension, OpenCode 2 through its per-turn MCP registration).
  */
 export const MCP_CONNECTOR_PROVIDER_LABELS = {
   claude: "Claude",
@@ -71,6 +71,9 @@ export const MCP_CONNECTOR_PROVIDER_LABELS = {
   cursor: "Cursor",
   opencode: "OpenCode",
   muse: "Muse",
+  pi: "Pi",
+  grok: "Grok",
+  antigravity: "Antigravity",
 } as const;
 
 const MCP_CONNECTOR_URL_MAX_LENGTH = 2_048;

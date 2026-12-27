@@ -62,6 +62,7 @@ import { ChildProcessSpawner } from "effect/process";
 import { resolveAttachmentPath } from "../../attachmentStore.ts";
 import * as ServerConfig from "../../config.ts";
 import { mcpToolPresentation } from "../../provider/McpToolPresentation.ts";
+import * as McpConnectorInjection from "../../mcpConnectors/injection.ts";
 import * as McpProviderSession from "../../mcp/McpProviderSession.ts";
 import {
   expandPiSkillReference,
@@ -417,6 +418,9 @@ export function makePiAdapterV2(
         launchArgs: resolvedLaunchArgs.args,
         environment: options.environment,
         mcpSession,
+        mcpConnectors: McpConnectorInjection.connectorMcpServers(input.threadId).map(
+          (connector) => ({ name: connector.serverName, url: connector.url }),
+        ),
         extensionPath,
         runtimeMode: input.runtimePolicy.runtimeMode,
       });
