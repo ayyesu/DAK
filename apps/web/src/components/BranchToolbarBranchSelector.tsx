@@ -785,7 +785,6 @@ export function BranchToolbarBranchSelector({
               <span
                 role="img"
                 aria-label="Uncommitted changes"
-                title="Uncommitted changes"
                 className="size-1.5 shrink-0 rounded-full bg-warning"
               />
             ) : null}

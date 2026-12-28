@@ -185,7 +185,7 @@ export function ConnectorRequestCard(props: {
       : [];
 
   return (
-    <div className="not-prose my-2 rounded-xl border border-border/70 bg-[linear-gradient(180deg,color-mix(in_oklab,var(--color-surface-1)_92%,transparent),color-mix(in_oklab,var(--color-surface-2)_78%,transparent))] p-3 shadow-[0_1px_0_rgba(255,255,255,0.03)_inset]">
+    <div className="my-2 rounded-xl border border-border/70 bg-card p-3">
       <div className="flex items-start justify-between gap-3">
         <div className="flex min-w-0 items-start gap-3">
           <div className="mt-0.5 flex size-9 shrink-0 items-center justify-center rounded-lg border border-border/60 bg-background/70 text-muted-foreground">
@@ -215,21 +215,15 @@ export function ConnectorRequestCard(props: {
                     : "Connect a service"}
               </div>
               {selectedConnector ? (
-                <Badge
-                  variant={statusBadgeVariant(selectedConnector.status)}
-                  className="h-5 px-1.5 text-[10px]"
-                >
+                <Badge variant={statusBadgeVariant(selectedConnector.status)} size="sm">
                   {connectorStatusPresentation(selectedConnector.status).label}
                 </Badge>
               ) : showCustom && customConnector ? (
-                <Badge
-                  variant={statusBadgeVariant(customConnector.status)}
-                  className="h-5 px-1.5 text-[10px]"
-                >
+                <Badge variant={statusBadgeVariant(customConnector.status)} size="sm">
                   {connectorStatusPresentation(customConnector.status).label}
                 </Badge>
               ) : (
-                <Badge variant="muted" className="h-5 px-1.5 text-[10px]">
+                <Badge variant="muted" size="sm">
                   Not connected
                 </Badge>
               )}
@@ -243,7 +237,7 @@ export function ConnectorRequestCard(props: {
         </div>
         <Link
           to="/settings/connectors"
-          className="inline-flex shrink-0 items-center gap-1 rounded-md px-1.5 py-1 text-[11px] text-muted-foreground transition-colors hover:bg-accent/50 hover:text-foreground"
+          className="inline-flex shrink-0 items-center gap-1 rounded-md px-1.5 py-1 text-2xs text-muted-foreground transition-colors hover:bg-accent/50 hover:text-foreground"
         >
           Manage
           <ArrowUpRight className="size-3" />
@@ -252,7 +246,7 @@ export function ConnectorRequestCard(props: {
 
       {hasMultiple ? (
         <div className="mt-3">
-          <div className="mb-1.5 flex items-center gap-1.5 text-[11px] font-medium text-muted-foreground">
+          <div className="mb-1.5 flex items-center gap-1.5 text-2xs font-medium text-muted-foreground">
             <Search className="size-3" />
             Pick a service
           </div>
@@ -283,7 +277,7 @@ export function ConnectorRequestCard(props: {
                   />
                   <span className="min-w-0 flex-1 truncate text-xs font-medium">{match.name}</span>
                   {conn?.status === "connected" ? (
-                    <Check className="size-3.5 shrink-0 text-emerald-500" />
+                    <Check className="size-3.5 shrink-0 text-success" />
                   ) : null}
                 </button>
               );
@@ -294,9 +288,7 @@ export function ConnectorRequestCard(props: {
 
       {showCustom && fallbackPresets.length > 0 ? (
         <div className="mt-3">
-          <div className="mb-1.5 text-[11px] font-medium text-muted-foreground">
-            Popular services
-          </div>
+          <div className="mb-1.5 text-2xs font-medium text-muted-foreground">Popular services</div>
           <div className="grid gap-1.5 sm:grid-cols-2">
             {fallbackPresets.map((service) => {
               const conn = connectors.find(
@@ -321,7 +313,7 @@ export function ConnectorRequestCard(props: {
                     {service.name}
                   </span>
                   {conn?.status === "connected" ? (
-                    <Check className="size-3.5 shrink-0 text-emerald-500" />
+                    <Check className="size-3.5 shrink-0 text-success" />
                   ) : pending === `preset:${service.id}` ? (
                     <Loader2 className="size-3.5 shrink-0 animate-spin" />
                   ) : null}
@@ -329,7 +321,7 @@ export function ConnectorRequestCard(props: {
               );
             })}
           </div>
-          <div className="mt-3 mb-1.5 text-[11px] font-medium text-muted-foreground">
+          <div className="mt-3 mb-1.5 text-2xs font-medium text-muted-foreground">
             Or connect by URL
           </div>
         </div>
@@ -338,7 +330,7 @@ export function ConnectorRequestCard(props: {
       <div className="mt-3 flex flex-col gap-2">
         {selectedMatch && selectedConnector?.status === "connected" ? (
           <div className="flex flex-wrap items-center gap-2">
-            <div className="inline-flex items-center gap-1.5 rounded-md bg-emerald-500/10 px-2 py-1 text-xs text-emerald-600 dark:text-emerald-400">
+            <div className="inline-flex items-center gap-1.5 rounded-md bg-success/10 px-2 py-1 text-xs text-success">
               <Check className="size-3.5" />
               Connected
               {selectedConnector.toolNames && selectedConnector.toolNames.length > 0
@@ -364,7 +356,7 @@ export function ConnectorRequestCard(props: {
                 value={token}
                 onChange={(e) => setToken(e.target.value)}
                 placeholder="Access token (if required)"
-                className="h-8 text-xs"
+                className="h-8"
                 type="password"
                 autoComplete="off"
               />
@@ -394,7 +386,7 @@ export function ConnectorRequestCard(props: {
                   : "Connect"}
               </Button>
               {selectedMatch.authKind === "oauth" || selectedMatch.authKind === "device_code" ? (
-                <span className="text-[11px] text-muted-foreground">
+                <span className="text-2xs text-muted-foreground">
                   You’ll finish sign-in in your browser.
                 </span>
               ) : null}
@@ -406,14 +398,14 @@ export function ConnectorRequestCard(props: {
               value={url}
               onChange={(e) => setUrl(e.target.value)}
               placeholder="https://mcp.example.com/mcp"
-              className="h-8 text-xs"
+              className="h-8"
               autoComplete="off"
             />
             <Input
               value={token}
               onChange={(e) => setToken(e.target.value)}
               placeholder="Access token (optional)"
-              className="h-8 text-xs"
+              className="h-8"
               type="password"
               autoComplete="off"
             />
@@ -441,28 +433,39 @@ export function ConnectorRequestCard(props: {
                 {customConnector ? "Reconnect" : "Connect"}
               </Button>
               {url.length > 0 && customUrlCheck.kind === "invalid" ? (
-                <span className="text-[11px] text-destructive">Enter a valid http(s) MCP URL.</span>
+                <span className="text-2xs text-destructive">Enter a valid http(s) MCP URL.</span>
               ) : null}
             </div>
           </div>
         )}
 
         {notice ? (
-          <div className="flex items-start gap-1.5 rounded-md bg-destructive/8 px-2 py-1.5 text-[11px] text-destructive">
+          <div className="flex items-start gap-1.5 rounded-md bg-destructive/8 px-2 py-1.5 text-2xs text-destructive">
             <TriangleAlert className="mt-0.5 size-3 shrink-0" />
             <span>{notice}</span>
           </div>
         ) : null}
 
+        {authUrl ? (
+          <a
+            href={authUrl}
+            target="_blank"
+            rel="noreferrer"
+            className="inline-flex items-center gap-1 text-2xs text-primary underline-offset-2 hover:underline"
+          >
+            Open sign-in page
+            <ArrowUpRight className="size-3" />
+          </a>
+        ) : null}
         {selectedConnector?.status === "needs_auth" ? (
-          <div className="text-[11px] text-muted-foreground">
+          <div className="text-2xs text-muted-foreground">
             Sign-in required. Click Connect to continue.
           </div>
         ) : null}
         {selectedConnector?.status === "connected" &&
         selectedConnector.toolNames &&
         selectedConnector.toolNames.length > 0 ? (
-          <div className="text-[11px] text-muted-foreground">
+          <div className="text-2xs text-muted-foreground">
             Tools: {selectedConnector.toolNames.slice(0, 6).join(", ")}
             {selectedConnector.toolNames.length > 6
               ? ` +${selectedConnector.toolNames.length - 6} more`
@@ -471,7 +474,7 @@ export function ConnectorRequestCard(props: {
         ) : null}
       </div>
 
-      <div className="mt-3 border-t border-border/50 pt-2 text-[10px] text-muted-foreground/80">
+      <div className="mt-3 border-t border-border/50 pt-2 text-3xs text-muted-foreground/80">
         Synced with Settings → Connectors. The agent can use it on the next message.
       </div>
     </div>

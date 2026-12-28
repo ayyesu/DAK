@@ -288,6 +288,23 @@ export function summarizeDakToolCalls(
     case "secret-request":
       label = phrase("Asked for", "ask for", quantity(selected.length, "secret"));
       break;
+    case "connector-request": {
+      const name = selected.flatMap((selectedEntry) => {
+        const output = selectedEntry.output as
+          | { matches?: Array<{ name?: string }>; query?: string }
+          | undefined;
+        const input = selectedEntry.input as { query?: string } | undefined;
+        const matchName = output?.matches?.find((match) => typeof match?.name === "string")?.name;
+        const query = typeof output?.query === "string" ? output.query : input?.query;
+        return matchName
+          ? [matchName]
+          : typeof query === "string" && query.length > 0
+            ? [query]
+            : [];
+      })[0];
+      label = phrase("Connected", "connect", name ?? "a service");
+      break;
+    }
     case "worktree-handoff":
       label = phrase(
         "Handed off to",
