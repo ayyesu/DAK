@@ -6901,9 +6901,9 @@ export function makeAcpAdapterV2(
             const restartAfterInterrupt = yield* restartRuntimeAfterTeardownIfRequired(
               turnInput.threadId,
             );
+            const connectorSnapshotAtTurn = McpConnectorInjection.connectorSnapshotVersion();
             const connectorSnapshotChanged =
-              (yield* Ref.get(activeConnectorSnapshotVersion)) !==
-              McpConnectorInjection.connectorSnapshotVersion();
+              (yield* Ref.get(activeConnectorSnapshotVersion)) !== connectorSnapshotAtTurn;
             const needsSessionActivation =
               (yield* Ref.get(activeSessionId)) !== requestedSessionId ||
               restartAfterInterrupt ||
@@ -6915,10 +6915,7 @@ export function makeAcpAdapterV2(
               yield* configureSession(activated, turnInput.modelSelection, turnInput.runtimePolicy);
               yield* Ref.set(activeSelection, turnInput.modelSelection);
               yield* Ref.set(activeInteractionMode, turnInput.runtimePolicy.interactionMode);
-              yield* Ref.set(
-                activeConnectorSnapshotVersion,
-                McpConnectorInjection.connectorSnapshotVersion(),
-              );
+              yield* Ref.set(activeConnectorSnapshotVersion, connectorSnapshotAtTurn);
             } else {
               const configuredSelection = yield* Ref.get(activeSelection);
               const configuredInteractionMode = yield* Ref.get(activeInteractionMode);

@@ -5658,12 +5658,15 @@ function WorkEntryLogRow(props: WorkEntryRowProps) {
       ) : null}
       {expanded && isReasoning ? <ReasoningTraceContent entries={[workEntry]} /> : null}
       {connectorRequestPayload && ctx.activeThreadEnvironmentId ? (
-        <div className="ms-7 pe-2 pb-1">
-          <ConnectorRequestCard
-            environmentId={ctx.activeThreadEnvironmentId}
-            payload={connectorRequestPayload}
-          />
-        </div>
+        <WorkLogDetails kind="panel">
+          <div className="ms-7 pe-2 pb-1" onKeyDown={(event) => event.stopPropagation()}>
+            <ConnectorRequestCard
+              key={`${ctx.activeThreadEnvironmentId}:${workEntry.id}`}
+              environmentId={ctx.activeThreadEnvironmentId}
+              payload={connectorRequestPayload}
+            />
+          </div>
+        </WorkLogDetails>
       ) : null}
       {expanded &&
       !isReasoning &&

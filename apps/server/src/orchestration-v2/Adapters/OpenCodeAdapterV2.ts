@@ -993,10 +993,13 @@ export function makeOpenCodeAdapterV2(
             ) {
               continue;
             }
-            yield* OpenCodeRuntime.runOpenCodeSdk("mcp.disconnect", () =>
+            const removed = yield* OpenCodeRuntime.runOpenCodeSdk("mcp.disconnect", () =>
               client.mcp.disconnect({ name }),
-            ).pipe(Effect.catchCause(() => Effect.void));
-            registeredConnectors.delete(name);
+            ).pipe(
+              Effect.as(true),
+              Effect.catchCause(() => Effect.succeed(false)),
+            );
+            if (removed) registeredConnectors.delete(name);
           }
           for (const connector of wanted) {
             if (registeredConnectors.has(connector.serverName)) continue;
@@ -1015,8 +1018,7 @@ export function makeOpenCodeAdapterV2(
               Effect.catchCause((cause) =>
                 Effect.logWarning("failed to register MCP connector", {
                   serverName: connector.serverName,
-                  cause,
-                }).pipe(Effect.as(false)),
+                }).pipe(Effect.annotateLogs({ errorTag: causeErrorTag(cause) }), Effect.as(false)),
               ),
             );
             if (added) {

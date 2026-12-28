@@ -79,14 +79,26 @@ export function ConnectorRequestCard(props: {
   const [token, setToken] = useState("");
   const [url, setUrl] = useState(payload.customUrl ?? "");
   const [authUrl, setAuthUrl] = useState<string | null>(null);
+  const [confirmingDisconnectId, setConfirmingDisconnectId] = useState<string | null>(null);
 
-  const { data, refresh, dataUpdatedAt } = query;
+  const { data, refresh, dataUpdatedAt, error } = query;
   const polling = shouldPollConnectors(data);
   useEffect(() => {
     if (!polling) return;
     const timer = setTimeout(refresh, CONNECTOR_POLL_INTERVAL_MS);
-    return () => clearTimeout(timer);
-  }, [polling, refresh, dataUpdatedAt]);
+    const onFocus = () => refresh();
+    window.addEventListener("focus", onFocus);
+    return () => {
+      clearTimeout(timer);
+      window.removeEventListener("focus", onFocus);
+    };
+    // `error` is a deliberate dep: dataUpdatedAt freezes across failed
+    // refreshes, so without it a failure would stop polling for good.
+  }, [polling, refresh, dataUpdatedAt, error]);
+
+  useEffect(() => {
+    setUrl(payload.customUrl ?? "");
+  }, [payload.customUrl]);
 
   const connectors = data?.connectors ?? [];
   const matches = payload.matches;
@@ -129,7 +141,10 @@ export function ConnectorRequestCard(props: {
       const authorizationUrl = result.value.authorizationUrl;
       if (authorizationUrl) {
         setAuthUrl(authorizationUrl);
-        window.open(authorizationUrl, "_blank", "noopener,noreferrer");
+        const opened = window.open(authorizationUrl, "_blank", "noopener,noreferrer");
+        if (opened === null) {
+          setNotice("Your browser blocked the sign-in window. Use the link below instead.");
+        }
         toastManager.add({
           type: "warning",
           title: `${label} needs sign-in`,
@@ -148,6 +163,7 @@ export function ConnectorRequestCard(props: {
       refresh();
     } finally {
       setPending(null);
+      setToken("");
     }
   };
 
@@ -166,6 +182,7 @@ export function ConnectorRequestCard(props: {
         return;
       }
       toastManager.add({ type: "success", title: `${connector.name} disconnected` });
+      setAuthUrl(null);
       refresh();
     } finally {
       setPending(null);
@@ -177,6 +194,54 @@ export function ConnectorRequestCard(props: {
     showCustom && !payload.customUrl
       ? MCP_CONNECTOR_PRESETS.filter((p) => p.auth === "oauth").slice(0, 6)
       : [];
+
+  const disconnectButton = (connector: McpConnector) => {
+    const confirming = confirmingDisconnectId === connector.connectorId;
+    return (
+      <Button
+        size="sm"
+        variant="ghost"
+        disabled={busy || !canConfigure}
+        onClick={() => {
+          if (!confirming) {
+            setConfirmingDisconnectId(connector.connectorId);
+            return;
+          }
+          setConfirmingDisconnectId(null);
+          void runDisconnect(connector);
+        }}
+      >
+        {pending === `remove:${connector.connectorId}` ? (
+          <Loader2 className="size-3.5 animate-spin" />
+        ) : null}
+        {confirming ? "Confirm disconnect" : "Disconnect"}
+      </Button>
+    );
+  };
+
+  const submitSelected = () => {
+    if (!selectedMatch) return;
+    void runConnect(
+      {
+        presetId: selectedMatch.id,
+        ...(token.trim().length > 0 ? { authorizationToken: token.trim() } : {}),
+      },
+      selectedMatch.name,
+      activeTarget,
+    );
+  };
+
+  const submitCustom = () => {
+    if (customUrlCheck.kind !== "valid") return;
+    void runConnect(
+      {
+        url: customUrlCheck.url,
+        ...(token.trim().length > 0 ? { authorizationToken: token.trim() } : {}),
+      },
+      customUrlCheck.url,
+      "custom",
+    );
+  };
 
   return (
     <div className="my-2 rounded-xl border border-border/70 bg-card p-3">
@@ -261,10 +326,13 @@ export function ConnectorRequestCard(props: {
                 <button
                   key={match.id}
                   type="button"
+                  aria-pressed={active}
                   onClick={() => {
                     setSelectedId(match.id);
                     setNotice(null);
                     setToken("");
+                    setAuthUrl(null);
+                    setConfirmingDisconnectId(null);
                   }}
                   className={[
                     "flex items-center gap-2 rounded-lg border px-2.5 py-2 text-left transition-colors",
@@ -300,34 +368,40 @@ export function ConnectorRequestCard(props: {
                   c.presetId === service.presetId || normalize(c.url) === normalize(service.url),
               );
               return (
-                <button
+                <div
                   key={service.presetId}
-                  type="button"
-                  onClick={() => {
-                    void runConnect(
-                      { presetId: service.presetId },
-                      service.name,
-                      `preset:${service.presetId}`,
-                    );
-                  }}
-                  disabled={busy || !canConfigure}
-                  className="flex items-center gap-2 rounded-lg border border-border/60 bg-background/40 px-2.5 py-2 text-left text-muted-foreground transition-colors hover:bg-accent/40 hover:text-foreground disabled:opacity-60"
+                  className="flex items-center gap-1 rounded-lg border border-border/60 bg-background/40 px-1 py-1 text-muted-foreground transition-colors focus-within:text-foreground hover:text-foreground"
                 >
-                  <McpConnectorLogo
-                    presetId={service.presetId}
-                    url={service.url}
-                    name={service.name}
-                    size="sm"
-                  />
-                  <span className="min-w-0 flex-1 truncate text-2xs font-medium">
-                    {service.name}
-                  </span>
-                  {conn?.status === "connected" ? (
-                    <Check className="size-3.5 shrink-0 text-success" />
-                  ) : pending === `preset:${service.presetId}` ? (
-                    <Loader2 className="size-3.5 shrink-0 animate-spin" />
-                  ) : null}
-                </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      void runConnect(
+                        { presetId: service.presetId },
+                        service.name,
+                        `preset:${service.presetId}`,
+                      );
+                    }}
+                    disabled={busy || !canConfigure}
+                    aria-label={`Connect ${service.name}`}
+                    className="flex min-w-0 flex-1 items-center gap-2 rounded-md px-1.5 py-1 text-left disabled:opacity-60"
+                  >
+                    <McpConnectorLogo
+                      presetId={service.presetId}
+                      url={service.url}
+                      name={service.name}
+                      size="sm"
+                    />
+                    <span className="min-w-0 flex-1 truncate text-2xs font-medium">
+                      {service.name}
+                    </span>
+                    {conn?.status === "connected" ? (
+                      <Check className="size-3.5 shrink-0 text-success" />
+                    ) : pending === `preset:${service.presetId}` ? (
+                      <Loader2 className="size-3.5 shrink-0 animate-spin" />
+                    ) : null}
+                  </button>
+                  {conn !== undefined ? disconnectButton(conn) : null}
+                </div>
               );
             })}
           </div>
@@ -344,17 +418,7 @@ export function ConnectorRequestCard(props: {
               <Check className="size-3.5" />
               Connected
             </div>
-            <Button
-              size="sm"
-              variant="ghost"
-              disabled={busy || !canConfigure}
-              onClick={() => void runDisconnect(selectedConnector)}
-            >
-              {pending === `remove:${selectedConnector.connectorId}` ? (
-                <Loader2 className="size-3.5 animate-spin" />
-              ) : null}
-              Disconnect
-            </Button>
+            {disconnectButton(selectedConnector)}
           </div>
         ) : selectedMatch ? (
           <div className="flex flex-col gap-2">
@@ -362,27 +426,21 @@ export function ConnectorRequestCard(props: {
               <Input
                 value={token}
                 onChange={(e) => setToken(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") {
+                    e.preventDefault();
+                    submitSelected();
+                  }
+                }}
                 placeholder="Access token (if required)"
+                aria-label="Access token"
                 className="h-8"
                 type="password"
                 autoComplete="off"
               />
             ) : null}
             <div className="flex flex-wrap items-center gap-2">
-              <Button
-                size="sm"
-                disabled={busy || !canConfigure}
-                onClick={() =>
-                  void runConnect(
-                    {
-                      presetId: selectedMatch.id,
-                      ...(token.trim().length > 0 ? { authorizationToken: token.trim() } : {}),
-                    },
-                    selectedMatch.name,
-                    activeTarget,
-                  )
-                }
-              >
+              <Button size="sm" disabled={busy || !canConfigure} onClick={submitSelected}>
                 {pending === activeTarget ? (
                   <Loader2 className="size-3.5 animate-spin" />
                 ) : (
@@ -404,15 +462,32 @@ export function ConnectorRequestCard(props: {
           <div className="flex flex-col gap-2">
             <Input
               value={url}
-              onChange={(e) => setUrl(e.target.value)}
+              onChange={(e) => {
+                setUrl(e.target.value);
+                setToken("");
+              }}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") {
+                  e.preventDefault();
+                  submitCustom();
+                }
+              }}
               placeholder="https://mcp.example.com/mcp"
+              aria-label="MCP server URL"
               className="h-8"
               autoComplete="off"
             />
             <Input
               value={token}
               onChange={(e) => setToken(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") {
+                  e.preventDefault();
+                  submitCustom();
+                }
+              }}
               placeholder="Access token (optional)"
+              aria-label="Access token"
               className="h-8"
               type="password"
               autoComplete="off"
@@ -421,17 +496,7 @@ export function ConnectorRequestCard(props: {
               <Button
                 size="sm"
                 disabled={busy || !canConfigure || customUrlCheck.kind !== "valid"}
-                onClick={() => {
-                  if (customUrlCheck.kind !== "valid") return;
-                  void runConnect(
-                    {
-                      url: customUrlCheck.url,
-                      ...(token.trim().length > 0 ? { authorizationToken: token.trim() } : {}),
-                    },
-                    customUrlCheck.url,
-                    "custom",
-                  );
-                }}
+                onClick={submitCustom}
               >
                 {pending === "custom" ? (
                   <Loader2 className="size-3.5 animate-spin" />
@@ -440,6 +505,7 @@ export function ConnectorRequestCard(props: {
                 )}
                 {customConnector ? "Reconnect" : "Connect"}
               </Button>
+              {customConnector ? disconnectButton(customConnector) : null}
               {url.length > 0 && customUrlCheck.kind === "invalid" ? (
                 <span className="text-2xs text-destructive">Enter a valid http(s) MCP URL.</span>
               ) : null}

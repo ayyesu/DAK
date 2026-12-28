@@ -40,6 +40,10 @@ import {
 import { McpConnectorLogo } from "~/components/settings/McpConnectorLogo";
 import { SettingsRow } from "~/components/settings/settingsLayout";
 
+/** Outcome of one connect attempt: stored-and-usable, stored-but-awaiting
+ * vendor sign-in, or not stored (caller keeps the user's inputs for retry). */
+type ConnectOutcome = "connected" | "pending" | "failed";
+
 const CUSTOM_TARGET = "custom";
 const OPENCONNECTOR_TARGET = "open-connector";
 const OPENCONNECTOR_DEFAULT_URL = "http://localhost:3000/mcp";
@@ -64,15 +68,22 @@ export function McpConnectorsControls({ environmentId }: { environmentId: Enviro
   const [gatewayNotice, setGatewayNotice] = useState<string | null>(null);
   const [pendingAuth, setPendingAuth] = useState<{ target: string; url: string } | null>(null);
 
-  const { data, refresh, dataUpdatedAt } = query;
+  const { data, refresh, dataUpdatedAt, error } = query;
   const polling = shouldPollConnectors(data);
   // The server answers fast and finishes slow health checks in the background,
   // so read again until it says the pass is over.
   useEffect(() => {
     if (!polling) return;
     const timer = setTimeout(refresh, CONNECTOR_POLL_INTERVAL_MS);
-    return () => clearTimeout(timer);
-  }, [polling, refresh, dataUpdatedAt]);
+    const onFocus = () => refresh();
+    window.addEventListener("focus", onFocus);
+    return () => {
+      clearTimeout(timer);
+      window.removeEventListener("focus", onFocus);
+    };
+    // `error` is a deliberate dep: dataUpdatedAt freezes across failed
+    // refreshes, so without it a failure would stop polling for good.
+  }, [polling, refresh, dataUpdatedAt, error]);
 
   const busy = pending !== null;
   const disabled = !canConfigure || busy;
@@ -94,15 +105,15 @@ export function McpConnectorsControls({ environmentId }: { environmentId: Enviro
     target: string,
     input: { presetId?: string; url?: string; name?: string; authorizationToken?: string },
     label: string,
-  ): Promise<boolean> => {
-    if (!readEnvironmentScope(environmentId, AuthSettingsWriteScope)) return false;
+  ): Promise<ConnectOutcome> => {
+    if (!readEnvironmentScope(environmentId, AuthSettingsWriteScope)) return "failed";
     setPending(target);
     setNotice(null);
     try {
       const result = await connect({ environmentId, input });
       if (result._tag === "Failure") {
         setNotice({ target, message: connectFailureMessage(squashAtomCommandFailure(result)) });
-        return false;
+        return "failed";
       }
       const { status } = result.value.connector;
       const { authorizationUrl } = result.value;
@@ -113,17 +124,21 @@ export function McpConnectorsControls({ environmentId }: { environmentId: Enviro
           title: `${label} needs sign-in`,
           description: "Finish signing in in your browser — this page updates on its own.",
         });
-      } else if (status === "connected") {
+        refresh();
+        return "pending";
+      }
+      if (status === "connected") {
         setPendingAuth((current) => (current?.target === target ? null : current));
         toastManager.add({ type: "success", title: `${label} is connected` });
-      } else {
-        toastManager.add({
-          type: "warning",
-          title: `${label} is still ${status === "unreachable" ? "unreachable" : "signed out"}`,
-        });
+        refresh();
+        return "connected";
       }
+      toastManager.add({
+        type: "warning",
+        title: `${label} is still ${status === "unreachable" ? "unreachable" : "signed out"}`,
+      });
       refresh();
-      return true;
+      return "failed";
     } finally {
       setPending(null);
     }
@@ -159,7 +174,7 @@ export function McpConnectorsControls({ environmentId }: { environmentId: Enviro
     event.preventDefault();
     if (urlCheck.kind !== "valid" || disabled || atLimit) return;
     const token = customToken.trim();
-    const connected = await runConnect(
+    const outcome = await runConnect(
       CUSTOM_TARGET,
       {
         url: urlCheck.url,
@@ -167,8 +182,10 @@ export function McpConnectorsControls({ environmentId }: { environmentId: Enviro
       },
       connectorDisplayUrl(urlCheck.url),
     );
-    if (connected) {
+    if (outcome === "connected") {
       setCustomUrl("");
+      setCustomToken("");
+    } else if (outcome === "pending") {
       setCustomToken("");
     }
   };
@@ -178,7 +195,7 @@ export function McpConnectorsControls({ environmentId }: { environmentId: Enviro
     event.preventDefault();
     if (openConnectorCheck.kind !== "valid" || disabled || atLimit) return;
     const token = openConnectorToken.trim();
-    const connected = await runConnect(
+    const outcome = await runConnect(
       OPENCONNECTOR_TARGET,
       {
         url: openConnectorCheck.url,
@@ -187,7 +204,7 @@ export function McpConnectorsControls({ environmentId }: { environmentId: Enviro
       },
       "Services gateway",
     );
-    if (connected) {
+    if (outcome !== "failed") {
       setOpenConnectorToken("");
     }
   };
@@ -698,7 +715,7 @@ function AccountMcpControls({
   readonly atLimit: boolean;
   readonly openConnectorDraft: AccountOpenConnectorSetup | null;
   readonly onApplyOpenConnectorSetup: (endpointUrl: string) => void;
-  readonly onApplyPreset: (preset: McpConnectorPreset) => Promise<boolean>;
+  readonly onApplyPreset: (preset: McpConnectorPreset) => Promise<ConnectOutcome>;
 }) {
   const account = useGithubAccount();
   const isSignedIn = account !== null;
@@ -749,6 +766,14 @@ function AccountMcpControls({
   };
 
   useEffect(() => {
+    if (!isSignedIn) {
+      loadAttemptedRef.current = false;
+      setSavedIds(null);
+      setSavedOpenConnector(null);
+    }
+  }, [isSignedIn]);
+
+  useEffect(() => {
     if (!isSignedIn || loadAttemptedRef.current) return;
     loadAttemptedRef.current = true;
     void (async () => {
@@ -762,6 +787,7 @@ function AccountMcpControls({
         );
         setSavedOpenConnector(readOpenConnector(body.openConnector));
       } catch (error) {
+        loadAttemptedRef.current = false;
         setNotice(error instanceof Error ? error.message : "Account MCPs could not be loaded.");
       }
     })();
@@ -831,8 +857,11 @@ function AccountMcpControls({
     try {
       const plan = planAccountMcpApply(savedIds, presets, connectors);
       let connected = 0;
+      let awaitingSignIn = plan.awaitingSignIn.length;
       for (const preset of plan.toConnect) {
-        if (await onApplyPreset(preset)) connected += 1;
+        const outcome = await onApplyPreset(preset);
+        if (outcome === "connected") connected += 1;
+        else if (outcome === "pending") awaitingSignIn += 1;
       }
       const parts: Array<string> = [];
       if (savedOpenConnector !== null) {
@@ -854,11 +883,12 @@ function AccountMcpControls({
       if (plan.alreadyConnected > 0) {
         parts.push(`${plan.alreadyConnected} already here`);
       }
-      if (plan.awaitingSignIn.length > 0) {
+      if (awaitingSignIn > 0) {
+        const names = plan.awaitingSignIn.map((preset) => preset.name).join(", ");
         parts.push(
-          `${plan.awaitingSignIn.length} waiting for vendor sign-in (${plan.awaitingSignIn
-            .map((preset) => preset.name)
-            .join(", ")})`,
+          names.length > 0
+            ? `${awaitingSignIn} waiting for vendor sign-in (${names})`
+            : `${awaitingSignIn} waiting for vendor sign-in`,
         );
       }
       setNotice(

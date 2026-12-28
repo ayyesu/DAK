@@ -45,7 +45,7 @@ export const McpConnector = Schema.Struct({
   auth: McpConnectorAuthKind,
   status: McpConnectorStatus,
   /** Tool names last seen during a successful health probe; absent until probed. */
-  tools: Schema.optional(Schema.Array(TrimmedNonEmptyString)),
+  tools: Schema.optional(Schema.Array(TrimmedNonEmptyString).check(Schema.isMaxLength(200))),
   createdAt: Schema.String,
   updatedAt: Schema.String,
 });

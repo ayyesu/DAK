@@ -3232,7 +3232,11 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
     const removeMcp = (mcp: { readonly name: string; readonly directory: string }) =>
       Effect.suspend(() =>
         client.mcp.remove({ server: mcp.name, location: { directory: mcp.directory } }),
-      ).pipe(Effect.timeout("5 seconds"), Effect.ignore({ log: true }));
+      ).pipe(
+        Effect.timeout("5 seconds"),
+        Effect.as(true),
+        Effect.catchCause(() => Effect.succeed(false)),
+      );
 
     // DAK's MCP registrations outlive a session only on an external server; a
     // spawned one forgets them when it stops.
@@ -3321,11 +3325,12 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
           registered.url !== connector.url
         );
       });
-      yield* Effect.forEach(stale, (registered) => removeMcp(registered), {
+      const removedStale = yield* Effect.forEach(stale, (registered) => removeMcp(registered), {
         concurrency: 8,
-        discard: true,
       });
-      for (const registered of stale) state.connectorMcps.delete(registered.name);
+      for (const [index, registered] of stale.entries()) {
+        if (removedStale[index] === true) state.connectorMcps.delete(registered.name);
+      }
       const missing = wantedConnectors.filter(
         (connector) => !state.connectorMcps.has(connector.serverName),
       );
@@ -3347,9 +3352,9 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
               Effect.timeout(INVENTORY_TIMEOUT),
               Effect.as(true),
               Effect.catchCause((cause) =>
-                Effect.logWarning("Could not add a connector MCP server to OpenCode.", cause).pipe(
-                  Effect.as(false),
-                ),
+                Effect.logWarning("Could not add a connector MCP server to OpenCode.", {
+                  serverName: connector.serverName,
+                }).pipe(Effect.annotateLogs({ errorTag: causeErrorTag(cause) }), Effect.as(false)),
               ),
               Effect.tap((added) =>
                 Effect.sync(() => {

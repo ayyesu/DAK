@@ -634,12 +634,9 @@ export const OrchestratorMcpRequestConnectorMatch = Schema.Struct({
   name: TrimmedNonEmptyString,
   url: TrimmedNonEmptyString,
   description: TrimmedNonEmptyString,
-  authKind: Schema.Literals(["none", "bearer", "oauth", "device_code", "automatic"]),
+  authKind: Schema.Literals(["none", "oauth"]),
   logoKey: TrimmedNonEmptyString,
-  kind: Schema.Literals(["verified", "preset", "custom"]),
-  connectorId: Schema.optional(TrimmedNonEmptyString).annotate({
-    description: "Existing connector id when this service is already configured.",
-  }),
+  kind: Schema.Literals(["preset"]),
 });
 export type OrchestratorMcpRequestConnectorMatch = typeof OrchestratorMcpRequestConnectorMatch.Type;
 

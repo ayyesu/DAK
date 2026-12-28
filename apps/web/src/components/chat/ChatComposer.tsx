@@ -2745,10 +2745,10 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       }));
       // A starting point is a whole prompt rather than a mode: it is listed
       // after the built-ins and inserts its instruction into the composer.
-      const startingPointItems = startingPointsWithoutProviderCommands(
-        startingPoints,
-        providerSlashCommandItems.map((item) => item.command.name),
-      ).map((point) => ({
+      const startingPointItems = startingPointsWithoutProviderCommands(startingPoints, [
+        ...providerSlashCommandItems.map((item) => item.command.name),
+        "mcp",
+      ]).map((point) => ({
         id: `starting-point:${point.command}`,
         type: "starting-point" as const,
         command: point.command,
@@ -2769,10 +2769,12 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
           (skill.scope ? `${skill.scope} skill` : ""),
       }));
       // DAK's own `/goal` (typing `/goal ` in the composer) replaces the
-      // provider's native goal command, so the provider's never appears.
+      // provider's native goal command, so the provider's never appears. The
+      // built-in `/mcp` connector panel claims its name the same way.
       const visibleProviderSlashCommandItems = providerSlashCommandItems.filter(
         (item) =>
           item.command.name.trim().toLowerCase() !== "goal" &&
+          item.command.name.trim().toLowerCase() !== "mcp" &&
           (item.command.name !== "compact" || compactSlashCommandAvailable),
       );
       const slashCommandItems = slashCommandItemsForPromptPosition(
@@ -7382,7 +7384,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                   >
                     <DialogTitle className="sr-only">MCP connectors</DialogTitle>
                     <div className="max-h-[70vh] overflow-y-auto p-4">
-                      <McpConnectorsControls environmentId={environmentId} />
+                      <McpConnectorsControls key={environmentId} environmentId={environmentId} />
                       <p className="mt-3 text-xs text-muted-foreground">
                         Changes apply on the next message. Providers that load MCP only when a
                         session opens may need a new session.
@@ -7641,25 +7643,25 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                             </TooltipTrigger>
                             <TooltipPopup>Attach files</TooltipPopup>
                           </Tooltip>
-                          <Tooltip>
-                            <TooltipTrigger
-                              render={
-                                <Button
-                                  type="button"
-                                  variant="ghost"
-                                  size="icon-sm"
-                                  onPointerDown={(event) => event.preventDefault()}
-                                  onClick={() => setIsMcpPanelOpen(true)}
-                                  aria-label="MCP connectors"
-                                />
-                              }
-                            >
-                              <PlugIcon />
-                            </TooltipTrigger>
-                            <TooltipPopup>MCP connectors</TooltipPopup>
-                          </Tooltip>
                         </>
                       ) : null}
+                      <Tooltip>
+                        <TooltipTrigger
+                          render={
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="icon-sm"
+                              onPointerDown={(event) => event.preventDefault()}
+                              onClick={() => setIsMcpPanelOpen(true)}
+                              aria-label="MCP connectors"
+                            />
+                          }
+                        >
+                          <PlugIcon />
+                        </TooltipTrigger>
+                        <TooltipPopup>MCP connectors</TooltipPopup>
+                      </Tooltip>
                     </>
                   )}
                 </div>

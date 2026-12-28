@@ -28,7 +28,7 @@ let snapshotVersion = 0;
 export function setConnectedConnectors(connectors: readonly ConnectedConnector[]): void {
   connected = connectors;
   const key = connectors
-    .map((connector) => connector.connectorId)
+    .map((connector) => `${connector.connectorId}:${connector.serverName}`)
     .sort()
     .join(",");
   if (key !== snapshotKey) {
