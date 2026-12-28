@@ -629,6 +629,41 @@ export const OrchestratorMcpRequestSecretResult = Schema.Union([
 ]);
 export type OrchestratorMcpRequestSecretResult = typeof OrchestratorMcpRequestSecretResult.Type;
 
+export const OrchestratorMcpRequestConnectorMatch = Schema.Struct({
+  id: TrimmedNonEmptyString.annotate({ description: "Stable preset/service id, or 'custom'." }),
+  name: TrimmedNonEmptyString,
+  url: TrimmedNonEmptyString,
+  description: TrimmedNonEmptyString,
+  authKind: Schema.Literals(["none", "bearer", "oauth", "device_code", "automatic"]),
+  logoKey: TrimmedNonEmptyString,
+  kind: Schema.Literals(["verified", "preset", "custom"]),
+  connectorId: Schema.optional(TrimmedNonEmptyString).annotate({
+    description: "Existing connector id when this service is already configured.",
+  }),
+});
+export type OrchestratorMcpRequestConnectorMatch = typeof OrchestratorMcpRequestConnectorMatch.Type;
+
+export const OrchestratorMcpRequestConnectorInput = Schema.Struct({
+  query: TrimmedNonEmptyString.annotate({
+    description:
+      "What the user asked to connect: a service name (e.g. 'notion', 'google calendar', 'render') or a full MCP URL.",
+  }),
+});
+export type OrchestratorMcpRequestConnectorInput = typeof OrchestratorMcpRequestConnectorInput.Type;
+
+export const OrchestratorMcpRequestConnectorResult = Schema.Struct({
+  query: TrimmedNonEmptyString,
+  matches: Schema.Array(OrchestratorMcpRequestConnectorMatch).annotate({
+    description:
+      "Best matching services/presets. Empty when no preset matched and query was not a URL.",
+  }),
+  customUrl: Schema.NullOr(TrimmedNonEmptyString).annotate({
+    description: "A URL parsed from the query when the user provided one.",
+  }),
+});
+export type OrchestratorMcpRequestConnectorResult =
+  typeof OrchestratorMcpRequestConnectorResult.Type;
+
 export const OrchestratorMcpDeleteScheduledTaskInput = Schema.Struct({
   scheduledTaskId: ScheduledTaskId,
 });

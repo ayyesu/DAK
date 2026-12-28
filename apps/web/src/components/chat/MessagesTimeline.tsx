@@ -65,6 +65,7 @@ import { toolActivityFaviconUrl } from "@dak/shared/favicon";
 import { formatDuration } from "@dak/shared/orchestrationTiming";
 import { getProjectFaviconCacheKey } from "@dak/shared/projectFavicon";
 import { claudeSkillInvocation } from "@dak/shared/toolActivity";
+import { resolveDakMcpToolId } from "@dak/shared/dakMcpToolPresentation";
 import { observeVisibleAnimation } from "../../lib/visibleAnimation";
 import {
   createContext,
@@ -277,6 +278,7 @@ import {
   formatUpcomingTimestamp,
 } from "../../timestampFormat";
 import { FetchedToolOutput, V2ItemInspector } from "./V2ItemInspector";
+import { ConnectorRequestCard, parseConnectorRequestPayload } from "./ConnectorRequestCard";
 import { useV2ItemSupport } from "../../state/v2ItemSupport";
 import { Collapsible, CollapsibleTrigger, CollapsiblePanel } from "../ui/collapsible";
 import {
@@ -5410,6 +5412,21 @@ function WorkEntryLogRow(props: WorkEntryRowProps) {
     payload?.type === "dynamic_tool"
       ? claudeSkillInvocation(payload.toolName, payload.input)
       : undefined;
+  const connectorToolName =
+    payload?.type === "dynamic_tool"
+      ? payload.toolName
+      : workEntry.itemType === "dynamic_tool"
+        ? (workEntry.toolData as { toolName?: string } | undefined)?.toolName
+        : undefined;
+  const connectorRequestPayload =
+    connectorToolName && resolveDakMcpToolId(connectorToolName) === "request_connector"
+      ? parseConnectorRequestPayload(
+          (payload?.type === "dynamic_tool" ? payload.output : undefined) ??
+            (workEntry.toolData as { output?: unknown } | undefined)?.output ??
+            (payload?.type === "dynamic_tool" ? payload.input : undefined) ??
+            (workEntry.toolData as { input?: unknown } | undefined)?.input,
+        )
+      : null;
   // Reads and skills expand to plain text instead of the item inspector. A
   // skill's heading already names it, so only its arguments are left to show.
   const plainOutput =
@@ -5640,6 +5657,14 @@ function WorkEntryLogRow(props: WorkEntryRowProps) {
         <QuestionAnswerHistory answer={workEntry.questionAnswer} />
       ) : null}
       {expanded && isReasoning ? <ReasoningTraceContent entries={[workEntry]} /> : null}
+      {connectorRequestPayload && ctx.activeThreadEnvironmentId ? (
+        <div className="ms-7 pe-2 pb-1">
+          <ConnectorRequestCard
+            environmentId={ctx.activeThreadEnvironmentId}
+            payload={connectorRequestPayload}
+          />
+        </div>
+      ) : null}
       {expanded &&
       !isReasoning &&
       !workEntry.questionAnswer &&
@@ -5661,7 +5686,7 @@ function WorkEntryLogRow(props: WorkEntryRowProps) {
             />
           ) : (
             <>
-              {expandedBody ? (
+              {expandedBody && !connectorRequestPayload ? (
                 <pre className={toolCallExpandedBodyClassName}>{expandedBody}</pre>
               ) : null}
               {plainOutputFetches && workEntry.projectedItem ? (
