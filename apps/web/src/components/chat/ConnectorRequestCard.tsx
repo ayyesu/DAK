@@ -1,4 +1,5 @@
-﻿import { AuthSettingsWriteScope, type EnvironmentId, type McpConnector } from "@dak/contracts";
+import { AuthSettingsWriteScope, type EnvironmentId, type McpConnector } from "@dak/contracts";
+import { MCP_CONNECTOR_PRESETS } from "@dak/shared/mcpConnectors";
 import { squashAtomCommandFailure } from "@dak/client-runtime/state/runtime";
 import { useEffect, useMemo, useState } from "react";
 import { Link } from "@tanstack/react-router";
@@ -13,7 +14,6 @@ import {
   checkCustomUrl,
   connectFailureMessage,
   connectorStatusPresentation,
-  POPULAR_MCP_SERVICES,
   shouldPollConnectors,
 } from "~/components/settings/McpConnectorsSettings.logic";
 import { useEnvironmentQuery } from "~/state/query";
@@ -63,11 +63,6 @@ function findConnectorForUrl(
   return connectors.find((c) => normalize(c.url) === n);
 }
 
-function statusBadgeVariant(status: string): "success" | "warning" | "danger" | "muted" {
-  const p = connectorStatusPresentation(status as never);
-  return p.variant;
-}
-
 export function ConnectorRequestCard(props: {
   readonly environmentId: EnvironmentId;
   readonly payload: ConnectorRequestPayload;
@@ -100,7 +95,6 @@ export function ConnectorRequestCard(props: {
   const selectedMatch = useMemo(() => {
     if (matches.length === 0) return null;
     if (selectedId) return matches.find((m) => m.id === selectedId) ?? matches[0];
-    // prefer an already-configured match, else first
     const configured = matches.find((m) => findConnectorForMatch(connectors, m));
     return configured ?? matches[0];
   }, [matches, selectedId, connectors]);
@@ -181,7 +175,7 @@ export function ConnectorRequestCard(props: {
   const showCustom = matches.length === 0;
   const fallbackPresets =
     showCustom && !payload.customUrl
-      ? POPULAR_MCP_SERVICES.filter((service) => service.kind === "verified").slice(0, 6)
+      ? MCP_CONNECTOR_PRESETS.filter((p) => p.auth === "oauth").slice(0, 6)
       : [];
 
   return (
@@ -191,16 +185,17 @@ export function ConnectorRequestCard(props: {
           <div className="mt-0.5 flex size-9 shrink-0 items-center justify-center rounded-lg border border-border/60 bg-background/70 text-muted-foreground">
             {selectedMatch ? (
               <McpConnectorLogo
-                logoKey={selectedMatch.logoKey}
+                presetId={selectedMatch.id}
+                url={selectedMatch.url}
                 name={selectedMatch.name}
-                className="size-4.5"
+                size="sm"
               />
             ) : (
-              <PlugZap className="size-4.5" />
+              <PlugZap className="size-4" />
             )}
           </div>
           <div className="min-w-0">
-            <div className="flex flex-wrap items-center gap-2">
+            <div className="mt-0.5 flex flex-wrap items-center gap-2">
               <div className="text-sm font-medium text-foreground">
                 {selectedMatch
                   ? selectedMatch.name
@@ -215,23 +210,31 @@ export function ConnectorRequestCard(props: {
                     : "Connect a service"}
               </div>
               {selectedConnector ? (
-                <Badge variant={statusBadgeVariant(selectedConnector.status)} size="sm">
+                <Badge
+                  variant={connectorStatusPresentation(selectedConnector.status).variant}
+                  size="sm"
+                >
                   {connectorStatusPresentation(selectedConnector.status).label}
                 </Badge>
-              ) : showCustom && customConnector ? (
-                <Badge variant={statusBadgeVariant(customConnector.status)} size="sm">
+              ) : customConnector ? (
+                <Badge
+                  variant={connectorStatusPresentation(customConnector.status).variant}
+                  size="sm"
+                >
                   {connectorStatusPresentation(customConnector.status).label}
                 </Badge>
               ) : (
-                <Badge variant="muted" size="sm">
+                <Badge variant="secondary" size="sm">
                   Not connected
                 </Badge>
               )}
             </div>
-            <div className="mt-0.5 text-xs leading-relaxed text-muted-foreground">
+            <div className="mt-0.5 text-2xs leading-relaxed text-muted-foreground">
               {selectedMatch
                 ? selectedMatch.description
-                : "Add an MCP server by URL. Once connected, its tools are available to the agent."}
+                : payload.customUrl
+                  ? `Connect ${payload.customUrl} so the agent can use its tools.`
+                  : "Add an MCP server by URL. Once connected, its tools are available to the agent."}
             </div>
           </div>
         </div>
@@ -266,16 +269,17 @@ export function ConnectorRequestCard(props: {
                   className={[
                     "flex items-center gap-2 rounded-lg border px-2.5 py-2 text-left transition-colors",
                     active
-                      ? "border-primary/40 bg-primary/[0.06] text-foreground"
+                      ? "border-primary/40 bg-primary/5 text-foreground"
                       : "border-border/60 bg-background/40 text-muted-foreground hover:bg-accent/40 hover:text-foreground",
                   ].join(" ")}
                 >
                   <McpConnectorLogo
-                    logoKey={match.logoKey}
+                    presetId={match.id}
+                    url={match.url}
                     name={match.name}
-                    className="size-4 shrink-0"
+                    size="sm"
                   />
-                  <span className="min-w-0 flex-1 truncate text-xs font-medium">{match.name}</span>
+                  <span className="min-w-0 flex-1 truncate text-2xs font-medium">{match.name}</span>
                   {conn?.status === "connected" ? (
                     <Check className="size-3.5 shrink-0 text-success" />
                   ) : null}
@@ -292,36 +296,42 @@ export function ConnectorRequestCard(props: {
           <div className="grid gap-1.5 sm:grid-cols-2">
             {fallbackPresets.map((service) => {
               const conn = connectors.find(
-                (c) => c.presetId === service.id || normalize(c.url) === normalize(service.url),
+                (c) =>
+                  c.presetId === service.presetId || normalize(c.url) === normalize(service.url),
               );
               return (
                 <button
-                  key={service.id}
+                  key={service.presetId}
                   type="button"
                   onClick={() => {
-                    void runConnect({ presetId: service.id }, service.name, `preset:${service.id}`);
+                    void runConnect(
+                      { presetId: service.presetId },
+                      service.name,
+                      `preset:${service.presetId}`,
+                    );
                   }}
                   disabled={busy || !canConfigure}
                   className="flex items-center gap-2 rounded-lg border border-border/60 bg-background/40 px-2.5 py-2 text-left text-muted-foreground transition-colors hover:bg-accent/40 hover:text-foreground disabled:opacity-60"
                 >
                   <McpConnectorLogo
-                    logoKey={service.logoKey}
+                    presetId={service.presetId}
+                    url={service.url}
                     name={service.name}
-                    className="size-4 shrink-0"
+                    size="sm"
                   />
-                  <span className="min-w-0 flex-1 truncate text-xs font-medium">
+                  <span className="min-w-0 flex-1 truncate text-2xs font-medium">
                     {service.name}
                   </span>
                   {conn?.status === "connected" ? (
                     <Check className="size-3.5 shrink-0 text-success" />
-                  ) : pending === `preset:${service.id}` ? (
+                  ) : pending === `preset:${service.presetId}` ? (
                     <Loader2 className="size-3.5 shrink-0 animate-spin" />
                   ) : null}
                 </button>
               );
             })}
           </div>
-          <div className="mt-3 mb-1.5 text-2xs font-medium text-muted-foreground">
+          <div className="mb-1.5 mt-3 text-2xs font-medium text-muted-foreground">
             Or connect by URL
           </div>
         </div>
@@ -330,12 +340,9 @@ export function ConnectorRequestCard(props: {
       <div className="mt-3 flex flex-col gap-2">
         {selectedMatch && selectedConnector?.status === "connected" ? (
           <div className="flex flex-wrap items-center gap-2">
-            <div className="inline-flex items-center gap-1.5 rounded-md bg-success/10 px-2 py-1 text-xs text-success">
+            <div className="inline-flex items-center gap-1.5 rounded-md bg-success/10 px-2 py-1 text-2xs text-success">
               <Check className="size-3.5" />
               Connected
-              {selectedConnector.toolNames && selectedConnector.toolNames.length > 0
-                ? ` · ${selectedConnector.toolNames.length} tools`
-                : ""}
             </div>
             <Button
               size="sm"
@@ -381,7 +388,8 @@ export function ConnectorRequestCard(props: {
                 ) : (
                   <PlugZap className="size-3.5" />
                 )}
-                {selectedConnector?.status === "needs_auth" || selectedConnector?.status === "error"
+                {selectedConnector?.status === "needs-sign-in" ||
+                selectedConnector?.status === "unreachable"
                   ? "Reconnect"
                   : "Connect"}
               </Button>
@@ -457,19 +465,9 @@ export function ConnectorRequestCard(props: {
             <ArrowUpRight className="size-3" />
           </a>
         ) : null}
-        {selectedConnector?.status === "needs_auth" ? (
+        {selectedConnector?.status === "needs-sign-in" ? (
           <div className="text-2xs text-muted-foreground">
             Sign-in required. Click Connect to continue.
-          </div>
-        ) : null}
-        {selectedConnector?.status === "connected" &&
-        selectedConnector.toolNames &&
-        selectedConnector.toolNames.length > 0 ? (
-          <div className="text-2xs text-muted-foreground">
-            Tools: {selectedConnector.toolNames.slice(0, 6).join(", ")}
-            {selectedConnector.toolNames.length > 6
-              ? ` +${selectedConnector.toolNames.length - 6} more`
-              : ""}
           </div>
         ) : null}
       </div>
@@ -486,7 +484,7 @@ export function parseConnectorRequestPayload(value: unknown): ConnectorRequestPa
   const r = value as Record<string, unknown>;
   if (typeof r.query !== "string") return null;
   const matches = Array.isArray(r.matches)
-    ? r.matches.flatMap((m) => {
+    ? r.matches.flatMap((m): ConnectorRequestMatch[] => {
         if (typeof m !== "object" || m === null) return [];
         const x = m as Record<string, unknown>;
         if (typeof x.id !== "string" || typeof x.name !== "string" || typeof x.url !== "string")
@@ -504,9 +502,11 @@ export function parseConnectorRequestPayload(value: unknown): ConnectorRequestPa
           authKind !== "oauth" &&
           authKind !== "device_code" &&
           authKind !== "automatic"
-        )
+        ) {
           return [];
+        }
         if (x.kind !== "verified" && x.kind !== "preset" && x.kind !== "custom") return [];
+        const connectorId = typeof x.connectorId === "string" ? x.connectorId : undefined;
         return [
           {
             id: x.id,
@@ -516,12 +516,11 @@ export function parseConnectorRequestPayload(value: unknown): ConnectorRequestPa
             authKind,
             logoKey: x.logoKey,
             kind: x.kind,
-            ...(typeof x.connectorId === "string" ? { connectorId: x.connectorId } : {}),
+            ...(connectorId ? { connectorId } : {}),
           },
         ];
       })
     : [];
-  const customUrl =
-    typeof r.customUrl === "string" ? r.customUrl : r.customUrl === null ? null : null;
+  const customUrl = typeof r.customUrl === "string" ? r.customUrl : null;
   return { query: r.query, matches, customUrl };
 }

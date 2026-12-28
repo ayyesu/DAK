@@ -1,5 +1,5 @@
 import { OrchestratorToolkit } from "./tools.ts";
-import { POPULAR_MCP_SERVICES } from "@dak/shared/mcpConnectors";
+import { MCP_CONNECTOR_PRESETS } from "@dak/shared/mcpConnectors";
 import * as Effect from "effect/Effect";
 
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
@@ -24,10 +24,10 @@ const resolveConnectorRequest = (query: string) => {
     }
   }
 
-  const scored = POPULAR_MCP_SERVICES.flatMap((service) => {
+  const scored = MCP_CONNECTOR_PRESETS.flatMap((service) => {
     const name = service.name.toLowerCase();
-    const id = service.id.toLowerCase();
-    const hay = `${id} ${name} ${service.description.toLowerCase()} ${service.url.toLowerCase()}`;
+    const id = service.presetId.toLowerCase();
+    const hay = `${id} ${name} ${service.url.toLowerCase()}`;
     let score = 0;
     if (id === lower || name === lower) score = 100;
     else if (name.startsWith(lower) || id.startsWith(lower)) score = 80;
@@ -41,13 +41,13 @@ const resolveConnectorRequest = (query: string) => {
   }).sort((a, b) => b.score - a.score || a.service.name.localeCompare(b.service.name));
 
   const matches = scored.slice(0, 8).map(({ service }) => ({
-    id: service.id,
+    id: service.presetId,
     name: service.name,
     url: service.url,
-    description: service.description,
-    authKind: service.auth.kind,
-    logoKey: service.logoKey,
-    kind: service.kind,
+    description: `${service.name} MCP server`,
+    authKind: service.auth,
+    logoKey: service.presetId,
+    kind: "preset" as const,
   }));
 
   return { query: q, matches, customUrl };
