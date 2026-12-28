@@ -1358,6 +1358,42 @@ describe("resolveThreadStatusPill", () => {
     ).toMatchObject({ label: "Plan Ready", pulse: false });
   });
 
+  it("shows plan review when a thread plan has proposals awaiting the user", () => {
+    expect(
+      resolveThreadStatusPill({
+        thread: {
+          ...baseThread,
+          planPendingCount: 2,
+          planStatus: "drafting",
+          runtime: {
+            ...baseThread.runtime,
+            activeRunId: null,
+            status: "idle",
+          },
+        },
+      }),
+    ).toMatchObject({ label: "Plan review", pulse: false });
+  });
+
+  it("shows the thread plan's status, and nothing once it is completed", () => {
+    const idle = { ...baseThread.runtime, activeRunId: null, status: "idle" as const };
+    expect(
+      resolveThreadStatusPill({
+        thread: { ...baseThread, planPendingCount: 0, planStatus: "drafting", runtime: idle },
+      }),
+    ).toMatchObject({ label: "Planning", pulse: false });
+    expect(
+      resolveThreadStatusPill({
+        thread: { ...baseThread, planPendingCount: 0, planStatus: "executing", runtime: idle },
+      }),
+    ).toMatchObject({ label: "Plan executing", pulse: true });
+    expect(
+      resolveThreadStatusPill({
+        thread: { ...baseThread, planPendingCount: 0, planStatus: "completed", runtime: idle },
+      }),
+    ).toBeNull();
+  });
+
   it("does not manufacture completed state without a client visit marker", () => {
     expect(
       resolveThreadStatusPill({

@@ -628,7 +628,11 @@ export interface ThreadStatusPill {
     | "Pending Approval"
     | "Awaiting Input"
     | "Waiting"
-    | "Plan Ready";
+    | "Plan Ready"
+    | "Plan review"
+    | "Planning"
+    | "Plan approved"
+    | "Plan executing";
   colorClass: string;
   dotClass: string;
   pulse: boolean;
@@ -640,7 +644,11 @@ const THREAD_STATUS_PRIORITY: Record<ThreadStatusPill["label"], number> = {
   Working: 3,
   Connecting: 3,
   Waiting: 2.5,
+  "Plan review": 2.4,
   "Plan Ready": 2,
+  Planning: 1.5,
+  "Plan approved": 1.5,
+  "Plan executing": 1.5,
   Completed: 1,
 };
 
@@ -651,6 +659,8 @@ type ThreadStatusInput = Pick<
   | "hasPendingUserInput"
   | "interactionMode"
   | "latestRun"
+  | "planPendingCount"
+  | "planStatus"
   | "runtime"
 > & {
   lastVisitedAt?: string | null | undefined;
@@ -1256,6 +1266,28 @@ export function resolveThreadStatusPill(input: {
       colorClass: "text-violet-600 dark:text-violet-300/90",
       dotClass: "bg-violet-500 dark:bg-violet-300/90",
       pulse: false,
+    };
+  }
+
+  if (thread.planStatus != null && thread.planStatus !== "completed") {
+    if ((thread.planPendingCount ?? 0) > 0) {
+      return {
+        label: "Plan review",
+        colorClass: "text-sky-600 dark:text-sky-300/90",
+        dotClass: "bg-sky-500 dark:bg-sky-300/90",
+        pulse: false,
+      };
+    }
+    return {
+      label:
+        thread.planStatus === "drafting"
+          ? "Planning"
+          : thread.planStatus === "approved"
+            ? "Plan approved"
+            : "Plan executing",
+      colorClass: "text-sky-600 dark:text-sky-300/70",
+      dotClass: "bg-sky-500/70 dark:bg-sky-300/70",
+      pulse: thread.planStatus === "executing",
     };
   }
 

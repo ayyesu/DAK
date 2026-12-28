@@ -16,10 +16,15 @@ export interface Span {
 }
 
 /**
- * The widest the resting island gets: a compact pill with both sides filled. Reserving this, not
- * the current width, keeps the island from sliding sideways when an activity makes it grow.
+ * The widest the resting island gets: a compact pill with both sides filled, or the split
+ * presentation (attached pill plus detached bubble), whichever spans wider. Reserving the
+ * worst case, not the current width, keeps the island from sliding sideways when an activity
+ * makes it grow — and from drawing past the gap it was placed in when a second activity joins.
  */
-export const ISLAND_SLOT_WIDTH = islandMetrics.compact.maxWidth;
+export const ISLAND_SLOT_WIDTH = Math.max(
+  islandMetrics.compact.maxWidth,
+  islandMetrics.split.maxSpan,
+);
 
 /** Clear space kept between the island and anything beside it. */
 export const ISLAND_SLOT_MARGIN = 12;

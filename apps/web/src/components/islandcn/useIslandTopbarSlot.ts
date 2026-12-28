@@ -101,6 +101,30 @@ function drawnOnAt(
   return false;
 }
 
+/**
+ * Titlebar content reserved by rect, without hit-testing: the breadcrumb
+ * labels (project and thread title), the right-panel tab strip, and the
+ * fixed window-control clusters. Hit-testing alone is fragile on this bar —
+ * it is an Electron drag region and several layers opt out of pointer hits —
+ * and a miss there is how the pill ended up drawn over the thread title.
+ * Rects need no hits: they are occupied by construction, and they re-measure
+ * with every rescan as titles and tabs change.
+ */
+const RESERVED_RECT_SELECTOR =
+  '[data-slot="workspace-breadcrumb-text"], [data-right-panel-tabbar], ' +
+  "[data-workspace-titlebar-controls]";
+
+function reservedRectSpans(barHeight: number): Span[] {
+  const spans: Span[] = [];
+  for (const element of document.querySelectorAll(RESERVED_RECT_SELECTOR)) {
+    const rect = element.getBoundingClientRect();
+    if (rect.width > 0 && rect.height > 0 && rect.top < barHeight && rect.bottom > 0) {
+      spans.push({ start: rect.left, end: rect.right });
+    }
+  }
+  return spans;
+}
+
 function measure(
   bar: HTMLElement,
   controlsInset: HTMLElement,
@@ -110,11 +134,14 @@ function measure(
   const viewportWidth = document.documentElement.clientWidth;
 
   const cache = new WeakMap<Element, DOMRect | null>();
-  const occupied: Span[] = sampleOccupied({
-    viewportWidth,
-    barHeight,
-    occupiedAt: (x, y) => drawnOnAt(x, y, barHeight, cache),
-  });
+  const occupied: Span[] = [
+    ...sampleOccupied({
+      viewportWidth,
+      barHeight,
+      occupiedAt: (x, y) => drawnOnAt(x, y, barHeight, cache),
+    }),
+    ...reservedRectSpans(barHeight),
+  ];
 
   // The window's own buttons are not in the page, so they never show up in a hit test.
   const inset = controlsInset.getBoundingClientRect().width;

@@ -89,6 +89,7 @@ import {
   type WorktreeSetupSnapshot,
 } from "@dak/contracts";
 import { type EnvironmentConnectionPresentation } from "@dak/client-runtime/connection";
+import { deriveThreadTitleSeed } from "@dak/client-runtime/operations";
 import {
   wasBootstrapThreadDeleted,
   wasBootstrapThreadNotCreated,
@@ -232,6 +233,8 @@ import {
   DEFAULT_THREAD_TERMINAL_ID,
   MAX_TERMINALS_PER_GROUP,
   type ChatMessage,
+  isBrowserPreviewAttachment,
+  isImageAttachment,
   type SessionPhase,
   type Thread,
 } from "../types";
@@ -437,6 +440,7 @@ import {
 import { environmentShell } from "../state/shell";
 import { ChatComposer, type ChatComposerHandle } from "./chat/ChatComposer";
 import { GoalModePanel } from "./chat/GoalModePanel";
+import { PlanPanelEntryButton, PlanPanelSurface } from "./chat/PlanPanel";
 import {
   getGoalSlashObjective,
   goalDrivesThread,
@@ -458,7 +462,6 @@ import { ExpandedImageDialog } from "./chat/ExpandedImageDialog";
 import { PullRequestThreadDialog } from "./PullRequestThreadDialog";
 import type { AssistantCitationRequest } from "./chat/AssistantCitationSource";
 import { MessagesTimeline, type MessagesTimelineHistoryControls } from "./chat/MessagesTimeline";
-import { PlanPanel } from "./chat/PlanPanel";
 import { ProviderSubagentBar } from "./chat/ProviderSubagentBar";
 import { getTriggerDisplayModelName } from "./chat/providerIconUtils";
 import { resolveTimelineIsAtEnd, worktreeSetupAgentStarted } from "./chat/MessagesTimeline.logic";
@@ -540,6 +543,8 @@ import {
   isBranchMismatchDismissedForSession,
   shouldShowBranchMismatchBanner,
   shouldShowPlanFollowUpPrompt,
+  shouldOpenPlanSurface,
+  type PlanSurfaceObservation,
   shouldOpenProactivePullRequest,
   shouldRetargetThreadPullRequestPanel,
   shouldOpenProactiveTurnDiff,
@@ -1651,6 +1656,7 @@ export default function ChatView(props: ChatViewProps) {
     reportFailure: false,
   });
   const createGoal = useAtomCommand(serverEnvironment.createGoal, { label: "start goal" });
+  const startPlan = useAtomCommand(serverEnvironment.startPlan, { label: "start plan" });
   const canOperateGoal = useAtomValue(serverEnvironment.createGoal.permissionAtom(environmentId));
   const openTerminal = useAtomCommand(terminalEnvironment.open, "terminal open");
   const writeTerminal = useAtomCommand(terminalEnvironment.write, "terminal write");
@@ -2019,6 +2025,9 @@ export default function ChatView(props: ChatViewProps) {
   // Goal Mode turns the composer below into the goal's input; an existing
   // goal shows its progress in the panel above whether or not it is open.
   const [goalComposerOpen, setGoalComposerOpen] = useState(false);
+  // Plan first on a thread that does not exist yet: the first message starts the plan.
+  const [planFirstDraft, setPlanFirstDraft] = useState(false);
+  const [planPendingCount, setPlanPendingCount] = useState(0);
   const [goalCriteriaText, setGoalCriteriaText] = useState("");
   const [focusGoalId, setFocusGoalId] = useState<string | null>(null);
   const [isStartingGoal, setIsStartingGoal] = useState(false);
@@ -3510,12 +3519,6 @@ export default function ChatView(props: ChatViewProps) {
     activeProposedPlan !== null && hasActionableProposedPlan(activeProposedPlan)
       ? activeProposedPlan.id
       : null;
-  // The plan shown in the side panel, without the settled-turn gate: while a
-  // plan turn runs, the panel follows the artifact as it lands.
-  const latestProposedPlanForPanel = useMemo(
-    () => findLatestProposedPlan(serverProjection, activeLatestRun?.runId ?? null),
-    [activeLatestRun?.runId, serverProjection],
-  );
   const activePendingApproval = pendingApprovals[0] ?? null;
   // The open /usage-limits panel for this thread, model and turn. Only the open
   // moment is stored: the rows read live provider data, so a redeemed reset
@@ -4220,13 +4223,6 @@ export default function ChatView(props: ChatViewProps) {
         platform: navigator.platform,
       }),
     [keybindings, sendShortcut],
-  );
-  // The legend has taught its keys once the reader sends a first message, so
-  // it retires per device instead of standing under every thread forever.
-  const [composerHintsRetired, setComposerHintsRetired] = useLocalStorage(
-    "dak:composer-hints-retired",
-    false,
-    Schema.Boolean,
   );
   const scriptKeybindings =
     useAtomValue(serverEnvironment.configValueAtom(environmentId))?.keybindings ??
@@ -5562,6 +5558,12 @@ export default function ChatView(props: ChatViewProps) {
     if (!activeThreadRef || !activeProject) return;
     useRightPanelStore.getState().open(activeThreadRef, "files");
   }, [activeProject, activeThreadRef]);
+  const planSurfaceAvailable =
+    isServerThread && serverConfig?.environment.capabilities.threadPlans === true;
+  const addPlanSurface = useCallback(() => {
+    if (!activeThreadRef || !planSurfaceAvailable) return;
+    useRightPanelStore.getState().open(activeThreadRef, "plan");
+  }, [activeThreadRef, planSurfaceAvailable]);
   const supportsThreadPullRequests =
     serverConfig?.environment.capabilities.threadPullRequests === true;
   const visiblePullRequests = visibleThreadPullRequests(
@@ -5769,6 +5771,7 @@ export default function ChatView(props: ChatViewProps) {
         linkedThreadPullRequest.number,
       ])
     : null;
+  const threadRepository = linkedThreadPullRequest?.repository ?? activeProjectRepository;
   const threadPrRelinkKeysRef = useRef(new Map<string, string>());
   const threadPrRelinkWriteRef = useRef(Promise.resolve());
   useEffect(() => {
@@ -6067,42 +6070,48 @@ export default function ChatView(props: ChatViewProps) {
   ]);
 
   /**
-   * Opens the plan panel when the agent starts plan work, on the agent's behalf.
+   * Opens the plan panel when the agent starts plan work or the plan needs the
+   * user, on the agent's behalf.
    *
-   * Two triggers, both behind the turn-start user-choice revision so a panel
+   * Every trigger sits behind the turn-start user-choice revision, so a panel
    * the user closed or replaced during the turn stays closed: a plan-mode
-   * turn starting, and a new actionable plan landing (the native-plan-mode
-   * case, where the composer's own mode never left build). A plan that was
-   * already actionable when the thread opened does not move the reader.
+   * turn starting, a new actionable plan landing (the native-plan-mode case,
+   * where the composer's own mode never left build), and a rise in plan
+   * attention (proposals, deviations, conflicts) that would otherwise only
+   * show as a badge. A plan that was already actionable when the thread
+   * opened does not move the reader.
    */
-  const previousPlanSurfaceRef = useRef<{
-    threadKey: string | null;
-    turnId: RunId | null;
-    planId: PlanId | null;
-  } | null>(null);
+  const previousPlanSurfaceRef = useRef<PlanSurfaceObservation | null>(null);
   useEffect(() => {
     const previous = previousPlanSurfaceRef.current;
     previousPlanSurfaceRef.current = {
       threadKey: activeThreadKey,
       turnId: activeRunningTurnId,
       planId: actionableProposedPlanId,
+      attentionCount: planPendingCount,
     };
     if (
       !isServerThread ||
+      !planSurfaceAvailable ||
       activeThreadRef === null ||
-      shouldUsePlanSidebarSheet ||
-      previous === null ||
-      previous.threadKey !== activeThreadKey
+      shouldUsePlanSidebarSheet
     ) {
       return;
     }
     const observation = proactivePanelObservationRef.current;
     if (observation === null || observation.threadKey !== activeThreadKey) return;
-    const planTurnStarted =
-      previous.turnId === null && activeRunningTurnId !== null && interactionMode === "plan";
-    const planLanded =
-      actionableProposedPlanId !== null && previous.planId !== actionableProposedPlanId;
-    if (!planTurnStarted && !planLanded) return;
+    if (
+      !shouldOpenPlanSurface({
+        previous,
+        threadKey: activeThreadKey,
+        runningTurnId: activeRunningTurnId,
+        interactionMode,
+        actionablePlanId: actionableProposedPlanId,
+        attentionCount: planPendingCount,
+      })
+    ) {
+      return;
+    }
     useRightPanelStore
       .getState()
       .openProactive(activeThreadRef, { id: "plan", kind: "plan" }, observation.userActionRevision);
@@ -6113,6 +6122,8 @@ export default function ChatView(props: ChatViewProps) {
     activeThreadRef,
     interactionMode,
     isServerThread,
+    planPendingCount,
+    planSurfaceAvailable,
     shouldUsePlanSidebarSheet,
   ]);
 
@@ -8145,6 +8156,8 @@ export default function ChatView(props: ChatViewProps) {
     setPendingServerThreadBranch(undefined);
     // Goal Mode belongs to one thread; a fresh thread starts without it.
     setGoalComposerOpen(false);
+    setPlanFirstDraft(false);
+    setPlanPendingCount(0);
     setGoalCriteriaText("");
     setFocusGoalId(null);
   }, [activeThread?.id]);
@@ -9366,9 +9379,6 @@ export default function ChatView(props: ChatViewProps) {
         composerReviewComments.length +
         composerThreadContexts.length,
     });
-    if (hasSendableContent) {
-      setComposerHintsRetired(true);
-    }
     const feedbackCommand =
       ctxSelectedProvider === "codex" &&
       composerImages.length === 0 &&
@@ -10175,6 +10185,20 @@ export default function ChatView(props: ChatViewProps) {
       });
       if (settingsResult._tag === "Failure") {
         failure = settingsResult;
+      }
+    }
+
+    // Plan first: the plan exists before the message that creates the thread,
+    // so that very first turn already carries the planning instructions and
+    // the agent proposes instead of starting work. Starting is idempotent, so
+    // a retry after a failed send reuses the plan.
+    if (failure === null && isLocalDraftThread && planFirstDraft) {
+      const startedPlan = await startPlan({
+        environmentId,
+        input: { threadId: threadIdForSend, projectId: activeProject.id },
+      });
+      if (startedPlan._tag === "Failure") {
+        failure = startedPlan;
       }
     }
 
@@ -11423,21 +11447,6 @@ export default function ChatView(props: ChatViewProps) {
           }}
         />
       </Suspense>
-    ) : renderedRightPanelSurface?.kind === "plan" ? (
-      <PlanPanel
-        planMarkdown={latestProposedPlanForPanel?.planMarkdown ?? null}
-        environmentId={activeThread.environmentId}
-        threadRef={activeThreadRef ?? undefined}
-        cwd={gitCwd ?? undefined}
-        workspaceRoot={activeWorkspaceRoot}
-        {...(latestProposedPlanForPanel !== null &&
-        latestProposedPlanForPanel.id === actionableProposedPlanId
-          ? {
-              onApproveAndExecute: () => onApproveProposedPlan(latestProposedPlanForPanel.id),
-              onRequestChanges: () => onRequestProposedPlanChanges(latestProposedPlanForPanel.id),
-            }
-          : {})}
-      />
     ) : renderedRightPanelSurface?.kind === "canvas" ? (
       // Docked and full-width from one component, the way Preview does it: the two differ only in
       // who owns the size, so there is nothing for a second implementation to get wrong.
@@ -11449,6 +11458,12 @@ export default function ChatView(props: ChatViewProps) {
           visible={rightPanelOpen}
         />
       </Suspense>
+    ) : renderedRightPanelSurface?.kind === "plan" ? (
+      <PlanPanelSurface
+        environmentId={activeThread.environmentId}
+        threadId={activeThread.id}
+        canOperate={canOperateThread}
+      />
     ) : (renderedRightPanelSurface?.kind === "files" ||
         renderedRightPanelSurface?.kind === "file") &&
       ((activeProject && activeWorkspaceRoot) ||
@@ -11999,14 +12014,23 @@ export default function ChatView(props: ChatViewProps) {
                           {!composerMounted ? null : (
                             <ChatComposer
                               canOperateThread={canOperateThread}
-                              composerTarget={
-                                isGitRepo && mountComposerContextStrip
-                                  ? {
-                                      label: activeThreadBranch ?? "main",
-                                      dirty: gitStatusQuery.data?.hasWorkingTreeChanges ?? false,
-                                      onOpen: () => branchToolbarRef.current?.openBranchPicker(),
-                                    }
-                                  : null
+                              planEntryButton={
+                                <PlanPanelEntryButton
+                                  environmentId={environmentId}
+                                  threadId={isServerThread ? (activeThreadId ?? null) : null}
+                                  canOperate={canOperateThread}
+                                  onOpenPlan={addPlanSurface}
+                                  onAttentionCountChange={setPlanPendingCount}
+                                  draft={
+                                    !isServerThread && activeProject
+                                      ? {
+                                          projectId: activeProject.id,
+                                          planFirst: planFirstDraft,
+                                          onPlanFirstChange: setPlanFirstDraft,
+                                        }
+                                      : null
+                                  }
+                                />
                               }
                               reportedModelSelection={reportedModelSelection}
                               multipleModelSelections={multipleModelSelections}
@@ -12268,16 +12292,8 @@ export default function ChatView(props: ChatViewProps) {
                         composer already leaves under itself. Every line is
                         read from the user's settings and keybindings, and it
                         is drawn in both the draft and the thread so sending
-                        cannot move the composer by the height of a hint. It
-                        keeps its height after retiring so the composer does
-                        not jump the first time it disappears. */}
-                    <p
-                      aria-hidden={composerHintsRetired || undefined}
-                      className={cn(
-                        "mx-auto hidden w-full max-w-(--chat-content-max-width) px-3 pt-1.5 text-2xs text-muted-foreground/60 sm:block sm:px-4",
-                        composerHintsRetired && "invisible",
-                      )}
-                    >
+                        cannot move the composer by the height of a hint. */}
+                    <p className="mx-auto hidden w-full max-w-(--chat-content-max-width) px-3 pt-1.5 text-2xs text-muted-foreground/60 sm:block sm:px-4">
                       {composerShortcutHints.join(" · ")}
                     </p>
                     <div
@@ -12412,6 +12428,7 @@ export default function ChatView(props: ChatViewProps) {
           onAddPullRequests={addPullRequestsSurface}
           onAddDevice={addDeviceSurface}
           onAddDesign={addDesignSurface}
+          onAddPlan={addPlanSurface}
           browserAvailable={canOperatePreview && browserAvailable}
           terminalAvailable={activeProject !== null && canOperateTerminal}
           diffAvailable={isServerThread && isGitRepo}
@@ -12420,6 +12437,8 @@ export default function ChatView(props: ChatViewProps) {
           pullRequestsAvailable={pullRequestsSurfaceAvailable}
           deviceAvailable={activeThreadRef !== null}
           designAvailable={activeProject !== null}
+          planAvailable={planSurfaceAvailable}
+          planPendingCount={planPendingCount}
         >
           {rightPanelContent}
         </RightPanelTabs>
@@ -12472,6 +12491,7 @@ export default function ChatView(props: ChatViewProps) {
             onAddPullRequests={addPullRequestsSurface}
             onAddDevice={addDeviceSurface}
             onAddDesign={addDesignSurface}
+            onAddPlan={addPlanSurface}
             browserAvailable={canOperatePreview && browserAvailable}
             terminalAvailable={activeProject !== null && canOperateTerminal}
             diffAvailable={isServerThread && isGitRepo}
@@ -12480,6 +12500,8 @@ export default function ChatView(props: ChatViewProps) {
             pullRequestsAvailable={pullRequestsSurfaceAvailable}
             deviceAvailable={activeThreadRef !== null}
             designAvailable={activeProject !== null}
+            planAvailable={planSurfaceAvailable}
+            planPendingCount={planPendingCount}
           >
             {rightPanelContent}
           </RightPanelTabs>

@@ -19,11 +19,11 @@ import {
   ChevronDown,
   ChevronLeft,
   ChevronRight,
+  ClipboardList,
   FileDiff,
   Files,
   Frame,
   Globe2,
-  ListTodo,
   Plus,
   TerminalSquare,
 } from "lucide-react";
@@ -131,6 +131,7 @@ interface RightPanelTabsProps {
   onAddPullRequests: () => void;
   onAddDevice: () => void;
   onAddDesign: () => void;
+  onAddPlan: () => void;
   browserAvailable: boolean;
   terminalAvailable: boolean;
   diffAvailable: boolean;
@@ -139,6 +140,9 @@ interface RightPanelTabsProps {
   pullRequestsAvailable: boolean;
   deviceAvailable: boolean;
   designAvailable: boolean;
+  planAvailable: boolean;
+  /** Plan proposals/deviations awaiting the user; badged on the Plan tab. */
+  planPendingCount?: number;
   pullRequestStatusSeeds?: Readonly<Record<string, PullRequestTabStatusSeed>>;
   children: ReactNode;
 }
@@ -168,6 +172,7 @@ const SURFACE_DISABLED_REASONS = {
   pullRequests: "No linked pull requests are available for this thread.",
   device: "Devices are only available from a thread.",
   design: "Designs are only available from a project thread.",
+  plan: "Plans are only available beside a thread on a server that supports them.",
 } as const;
 
 /** Overlays that must win over the launcher's letter shortcuts. */
@@ -192,6 +197,7 @@ const SURFACE_UNAVAILABLE_HINTS = {
   pullRequests: "No linked pull requests available.",
   device: "Available from a thread.",
   design: "Available when a project is open.",
+  plan: "Available beside a thread on a supporting server.",
 } as const;
 
 type TabContextMenuAction =
@@ -332,6 +338,7 @@ function RightPanelEmptyState(props: {
   onAddPullRequests: () => void;
   onAddDevice: () => void;
   onAddDesign: () => void;
+  onAddPlan: () => void;
   browserAvailable: boolean;
   terminalAvailable: boolean;
   diffAvailable: boolean;
@@ -340,6 +347,7 @@ function RightPanelEmptyState(props: {
   pullRequestsAvailable: boolean;
   deviceAvailable: boolean;
   designAvailable: boolean;
+  planAvailable: boolean;
 }) {
   // -1 means no highlight: it only appears on hover or arrow use.
   const [highlight, setHighlight] = useState(-1);
@@ -385,6 +393,15 @@ function RightPanelEmptyState(props: {
       available: props.designAvailable,
       disabledReason: SURFACE_UNAVAILABLE_HINTS.design,
       onClick: props.onAddDesign,
+    },
+    {
+      label: "Plan",
+      description: "This thread's plan, beside the chat.",
+      icon: ClipboardList,
+      shortcut: "N",
+      available: props.planAvailable,
+      disabledReason: SURFACE_UNAVAILABLE_HINTS.plan,
+      onClick: props.onAddPlan,
     },
     {
       label: "Pull request",
@@ -711,7 +728,7 @@ function SurfaceIcon({
     case "canvas":
       return <Frame className="size-3 shrink-0" />;
     case "plan":
-      return <ListTodo className="size-3 shrink-0" />;
+      return <ClipboardList className="size-3 shrink-0" />;
     case "device":
       return surface.target?.platform === "ios" ? (
         <AppleIcon className="size-3 shrink-0" />
@@ -930,6 +947,14 @@ export function RightPanelTabs(props: RightPanelTabsProps) {
       available: props.designAvailable,
       disabledReason: SURFACE_DISABLED_REASONS.design,
       onClick: props.onAddDesign,
+    },
+    {
+      label: "Plan",
+      icon: ClipboardList,
+      shortcut: "N",
+      available: props.planAvailable,
+      disabledReason: SURFACE_DISABLED_REASONS.plan,
+      onClick: props.onAddPlan,
     },
     {
       label: "Pull request",
@@ -1261,6 +1286,11 @@ export function RightPanelTabs(props: RightPanelTabsProps) {
                             onClick={() => props.onActivate(surface)}
                           >
                             <span className="truncate">{title}</span>
+                            {surface.kind === "plan" && (props.planPendingCount ?? 0) > 0 ? (
+                              <span className="ml-1 inline-flex shrink-0 items-center rounded-full bg-warning/15 px-1 text-3xs font-medium text-warning-foreground dark:bg-warning/25">
+                                {props.planPendingCount}
+                              </span>
+                            ) : null}
                           </button>
                         }
                       />
@@ -1439,6 +1469,7 @@ export function RightPanelTabs(props: RightPanelTabsProps) {
             onAddPullRequests={props.onAddPullRequests}
             onAddDevice={props.onAddDevice}
             onAddDesign={props.onAddDesign}
+            onAddPlan={props.onAddPlan}
             browserAvailable={props.browserAvailable}
             terminalAvailable={props.terminalAvailable}
             diffAvailable={props.diffAvailable}
@@ -1447,6 +1478,7 @@ export function RightPanelTabs(props: RightPanelTabsProps) {
             pullRequestsAvailable={props.pullRequestsAvailable}
             deviceAvailable={props.deviceAvailable}
             designAvailable={props.designAvailable}
+            planAvailable={props.planAvailable}
           />
         ) : (
           props.children

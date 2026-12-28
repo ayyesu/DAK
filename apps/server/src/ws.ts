@@ -97,6 +97,7 @@ import {
   type TerminalError,
   type TerminalEvent,
   type TerminalMetadataStreamEvent,
+  type PlanSnapshot,
   type PullRequestRef,
   WS_METHODS,
   WsRpcGroup,
@@ -130,6 +131,7 @@ import * as ThreadMessageIntake from "./orchestration-v2/ThreadMessageIntake.ts"
 import * as IdAllocator from "./orchestration-v2/IdAllocator.ts";
 import * as ScheduledTasks from "./scheduledTasks/ScheduledTaskService.ts";
 import * as Goals from "./goals/GoalService.ts";
+import * as Plans from "./plans/PlanService.ts";
 import * as SecretRequests from "./secrets/SecretRequests.ts";
 import {
   archivedShellStreamItemFromThreadShell,
@@ -1232,6 +1234,9 @@ const layerWsRpc = (
       const providerSessionManager = yield* ProviderSessionManager.ProviderSessionManagerV2;
       const scheduledTasks = yield* ScheduledTasks.ScheduledTaskService;
       const goals = yield* Goals.GoalService;
+      const plans = yield* Plans.PlanService;
+      const planResult = <E>(effect: Effect.Effect<PlanSnapshot, E>) =>
+        Effect.map(effect, (snapshot) => ({ snapshot }));
       const secretRequests = yield* SecretRequests.SecretRequests;
       const pullRequests = yield* PullRequestService.PullRequestService;
       const pullRequestSync = yield* PullRequestSyncReactor.PullRequestSyncReactor;
@@ -2065,6 +2070,18 @@ const layerWsRpc = (
         [WS_METHODS.goalsCancel]: (input) => goals.cancel(input),
         [WS_METHODS.goalsAnswer]: (input) => goals.answer(input),
         [WS_METHODS.goalsRetryTask]: (input) => goals.retryTask(input),
+        [WS_METHODS.plansGet]: (input) => plans.get(input.threadId),
+        [WS_METHODS.plansWatch]: (input) => plans.watch(input.threadId),
+        [WS_METHODS.plansStart]: (input) =>
+          planResult(plans.start(input.threadId, input.projectId)),
+        [WS_METHODS.plansResolveProposal]: (input) => planResult(plans.resolveProposal(input)),
+        [WS_METHODS.plansEdit]: (input) => planResult(plans.edit(input)),
+        [WS_METHODS.plansApprove]: (input) => planResult(plans.approve(input)),
+        [WS_METHODS.plansRevise]: (input) => planResult(plans.revise(input.threadId)),
+        [WS_METHODS.plansComplete]: (input) => planResult(plans.complete(input.threadId)),
+        [WS_METHODS.plansDiscard]: (input) => planResult(plans.discard(input.threadId)),
+        [WS_METHODS.plansStepControl]: (input) => planResult(plans.controlStep(input)),
+        [WS_METHODS.plansResolveDeviation]: (input) => planResult(plans.resolveDeviation(input)),
         [WS_METHODS.scheduledTasksList]: (_input) =>
           scheduledTasks.list().pipe(Effect.map(withVisibleWebhookUrls)),
         [WS_METHODS.scheduledTasksSubscribe]: (_input) =>

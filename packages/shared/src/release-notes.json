@@ -1,5 +1,100 @@
 [
   {
+    "version": "0.19.3",
+    "highlights": [
+      {
+        "kind": "fix",
+        "title": "Activity pills never sit on the thread title",
+        "description": "The live-activity pill now reserves the title bar's known content and its own widest form, so it slides into free space or stays out of sight instead of drawing over the thread title."
+      }
+    ]
+  },
+  {
+    "version": "0.19.2",
+    "highlights": [
+      {
+        "kind": "improvement",
+        "title": "The plan opens the moment it needs you",
+        "description": "When a plan gains a proposal, deviation or conflict awaiting your decision, the plan panel now opens beside the chat instead of waiting behind a small badge."
+      }
+    ]
+  },
+  {
+    "version": "0.19.1",
+    "highlights": [
+      {
+        "kind": "fix",
+        "title": "Composer text stays clear of the plan and send controls",
+        "description": "When the composer is collapsed, the prompt row now reserves the exact width of the overlaid buttons, so long text no longer runs underneath the plan toggle or the send button."
+      }
+    ]
+  },
+  {
+    "version": "0.19.0",
+    "highlights": [
+      {
+        "kind": "feature",
+        "title": "Decide on a plan where it appears",
+        "description": "The plan card offers Approve and execute and Request changes, and these actions now appear for provider-native plan modes too, not only DAK's own plan toggle."
+      },
+      {
+        "kind": "improvement",
+        "title": "Plan sections fold one at a time",
+        "description": "Each section of a proposed plan starts collapsed and opens independently, with expand all and collapse all for the whole document."
+      },
+      {
+        "kind": "improvement",
+        "title": "Plan and design work opens beside the chat",
+        "description": "When the agent starts planning or designing, its side panel opens automatically, and a finished plan scrolls into view so nothing is missed."
+      },
+      {
+        "kind": "fix",
+        "title": "A design stays with the chat that opened it",
+        "description": "Opening a design from a thread no longer binds it to a previously remembered chat, so exactly one chat drives each design."
+      },
+      {
+        "kind": "fix",
+        "title": "The collapsed composer no longer garbles",
+        "description": "With the composer resting, the plan banner and long drafts no longer paint over the input row, and the one-line prompt says when a plan is ready."
+      }
+    ]
+  },
+  {
+    "version": "0.18.0",
+    "highlights": [
+      {
+        "kind": "feature",
+        "title": "Plan first, retrieved on demand",
+        "description": "Start a thread by planning with the agent: it proposes decisions, steps, and checks, you approve, and each turn then follows the frozen plan from a compact index, fetching detail by id only when needed."
+      },
+      {
+        "kind": "feature",
+        "title": "Verified step completion",
+        "description": "Command and file checks now run on the server when a step finishes, step scope is enforced against the git diff, and evidence is recorded on the step instead of taking the agent at its word."
+      },
+      {
+        "kind": "feature",
+        "title": "Phased approval",
+        "description": "Approve a plan through an early phase first. Later phases stay locked until you approve them, and the panel groups steps by phase with approve through phase actions."
+      },
+      {
+        "kind": "improvement",
+        "title": "A quieter composer",
+        "description": "Plan First moved into the composer toolbar and a command palette entry. The old banner above the composer is gone, so the chat keeps its space."
+      },
+      {
+        "kind": "improvement",
+        "title": "Plan status in the thread list",
+        "description": "Threads show their plan state in the sidebar, with a Plan review pill while proposals or deviation requests wait on you, and a badge on the Plan tab."
+      },
+      {
+        "kind": "fix",
+        "title": "HTML previews in Code Mode threads",
+        "description": "Pages published with html_render inside script executors now appear inline in the thread like they always should have."
+      }
+    ]
+  },
+  {
     "version": "0.14.0",
     "highlights": [
       {

@@ -25,6 +25,7 @@ import * as Schema from "effect/Schema";
 import { canvasTurnContext } from "../canvas/canvasTurnContext.ts";
 import * as ServerConfig from "../config.ts";
 import * as GitWorkflowService from "../git/GitWorkflowService.ts";
+import * as PlanService from "../plans/PlanService.ts";
 import * as ProjectService from "../project/ProjectService.ts";
 import * as ProviderAuthService from "../provider/ProviderAuthService.ts";
 import { appendWorktreeContextToUserText } from "../provider/RuntimeInstructions.ts";
@@ -121,6 +122,9 @@ export const layer: Layer.Layer<
     const providerSessions = yield* ProviderSessionManager.ProviderSessionManagerV2;
     const runExecution = yield* RunExecutionService.RunExecutionServiceV2;
     const runtimePolicy = yield* RuntimePolicy.RuntimePolicyV2;
+    // Optional so a runtime without plans still starts turns; the plan layer is
+    // provided in production, where every turn then carries the thread's plan.
+    const planService = yield* Effect.serviceOption(PlanService.PlanService);
 
     // These callbacks outlive startup while a run drains background work. Build
     // them outside start's scope so they cannot retain its full thread history.
@@ -991,12 +995,18 @@ export const layer: Layer.Layer<
         restartCancelledWork.length === 0
           ? ""
           : restartCancelledBackgroundWorkNote(restartCancelledWork);
-      // Canvas routing is ambient context: it must never fail a turn, and it
-      // stays outside `User message:` so only the user's words are attributed.
-      const canvasContext = yield* Effect.tryPromise({
+      // Canvas routing and the thread plan are ambient context: they must never
+      // fail a turn, and they stay outside `User message:` so only the user's
+      // words are attributed. The plan is read on every turn, so a plan the user
+      // approved or revised reaches the agent on its very next message.
+      const canvasTurn = yield* Effect.tryPromise({
         try: () => canvasTurnContext(config.stateDir, projection.thread.id),
         catch: () => "canvas-context-unavailable",
       }).pipe(Effect.orElseSucceed(() => ""));
+      const planTurn = Option.isSome(planService)
+        ? yield* planService.value.contextFor(projection.thread.id)
+        : "";
+      const ambientContext = [canvasTurn, planTurn].filter((part) => part !== "").join("\n\n");
       const tokenCap = yield* handoffTokenCapConfig.pipe(
         Effect.orElseSucceed(() => DEFAULT_HANDOFF_TOKEN_CAP),
       );
@@ -1145,11 +1155,11 @@ export const layer: Layer.Layer<
               return handoffBudget({
                 tokenCap,
                 modelContextWindow,
-                // Ambient canvas context and the note spend the same allowance.
+                // Ambient canvas and plan context and the note spend the same allowance.
                 userText:
-                  canvasContext === "" && restartNote === ""
+                  ambientContext === "" && restartNote === ""
                     ? userText
-                    : `${[canvasContext, restartNote].filter((part) => part !== "").join("\n\n")}\n\n${userText}`,
+                    : `${[ambientContext, restartNote].filter((part) => part !== "").join("\n\n")}\n\n${userText}`,
                 attachments: message.attachments,
                 providerThread: budgetProviderThread,
                 nativeContextEstimate:
@@ -1190,7 +1200,7 @@ export const layer: Layer.Layer<
           });
           if (!(yield* isCurrentAttemptInStatus("running"))) return;
           const start = compact ? session.compactThread! : session.startTurn;
-          const context = [canvasContext, delivery.context, restartNote]
+          const context = [ambientContext, delivery.context, restartNote]
             .filter((part) => part !== "")
             .join("\n\n");
           // A note continuation has no turn to resume; its text is the prompt.
@@ -1240,7 +1250,7 @@ export const layer: Layer.Layer<
           ),
         );
       const deliverySession =
-        canvasContext === "" &&
+        ambientContext === "" &&
         effectiveHandoffs.length === 0 &&
         missedItems.length === 0 &&
         restartNote === "" &&

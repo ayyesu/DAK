@@ -51,6 +51,16 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   [WS_METHODS.goalsAnswer]: AuthOrchestrationOperateScope,
   [WS_METHODS.goalsRetryTask]: AuthOrchestrationOperateScope,
 
+  [WS_METHODS.plansStart]: AuthOrchestrationOperateScope,
+  [WS_METHODS.plansResolveProposal]: AuthOrchestrationOperateScope,
+  [WS_METHODS.plansEdit]: AuthOrchestrationOperateScope,
+  [WS_METHODS.plansApprove]: AuthOrchestrationOperateScope,
+  [WS_METHODS.plansRevise]: AuthOrchestrationOperateScope,
+  [WS_METHODS.plansComplete]: AuthOrchestrationOperateScope,
+  [WS_METHODS.plansDiscard]: AuthOrchestrationOperateScope,
+  [WS_METHODS.plansStepControl]: AuthOrchestrationOperateScope,
+  [WS_METHODS.plansResolveDeviation]: AuthOrchestrationOperateScope,
+
   [WS_METHODS.providerOpenCodeAccountSwitch]: AuthProvidersManageScope,
 
   [WS_METHODS.mcpConnectorsConnect]: AuthSettingsWriteScope,

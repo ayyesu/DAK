@@ -52,6 +52,7 @@ import {
   CheckIcon,
   ChevronRightIcon,
   CornerLeftUpIcon,
+  ClipboardListIcon,
   FileSearchIcon,
   FolderGit2Icon,
   FolderIcon,
@@ -132,6 +133,7 @@ import {
 } from "../lib/projectPaths";
 import { onOpenCommandPalette } from "../commandPaletteBus";
 import { openGoalComposer } from "../goalModeBus";
+import { togglePlanEntry } from "../planModeBus";
 import { isPreviewFocused } from "../lib/previewFocus";
 import { isTerminalFocused } from "../lib/terminalFocus";
 import {
@@ -1943,6 +1945,21 @@ function OpenCommandPaletteDialog(props: {
       shortcutCommand: "chat.goal",
       run: async () => {
         openGoalComposer();
+      },
+    });
+  }
+
+  // Plan First lives in the composer; the palette only asks it to toggle/open.
+  if (currentProjectId !== null) {
+    actionItems.push({
+      kind: "action",
+      value: "action:plan-first",
+      searchTerms: ["plan first", "plan", "plan this", "decisions", "steps"],
+      title: "Plan first",
+      icon: <ClipboardListIcon className={ITEM_ICON_CLASS} />,
+      shortcutCommand: "chat.plan",
+      run: async () => {
+        togglePlanEntry();
       },
     });
   }

@@ -85,6 +85,7 @@ async function renderPanel(overrides: Partial<ComponentProps<typeof RightPanelTa
         onAddPullRequests={noop}
         onAddDevice={noop}
         onAddDesign={noop}
+        onAddPlan={noop}
         browserAvailable={false}
         terminalAvailable={false}
         diffAvailable={false}
@@ -93,6 +94,7 @@ async function renderPanel(overrides: Partial<ComponentProps<typeof RightPanelTa
         pullRequestsAvailable={false}
         deviceAvailable={false}
         designAvailable={false}
+        planAvailable={false}
         {...overrides}
       >
         content

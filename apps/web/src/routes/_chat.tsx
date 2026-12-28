@@ -9,6 +9,7 @@ import { resolveThreadRouteTarget } from "../threadRoutes";
 import { useClientSettings, useLegacySidebarEnabled } from "../hooks/useSettings";
 import { openCommandPalette } from "../commandPaletteBus";
 import { openGoalComposer } from "../goalModeBus";
+import { togglePlanEntry } from "../planModeBus";
 import { useProjects } from "../state/entities";
 import { isPreviewAvailableFor } from "../browser/previewRuntime";
 import { usePrimaryEnvironmentId } from "../state/environments";
@@ -148,6 +149,13 @@ function ChatRouteGlobalShortcuts() {
         event.preventDefault();
         event.stopPropagation();
         openGoalComposer();
+        return;
+      }
+
+      if (command === "chat.plan") {
+        event.preventDefault();
+        event.stopPropagation();
+        togglePlanEntry();
         return;
       }
 

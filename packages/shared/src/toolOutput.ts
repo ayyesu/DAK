@@ -114,6 +114,43 @@ function boundedId(value: unknown): string | undefined {
   return Array.from(value).join("");
 }
 
+/**
+ * Code Mode harnesses (OpenCode's `execute`, Codex's code mode) run DAK's MCP
+ * tools inside a script executor, so the timeline item is the outer execute
+ * call and the inner DAK result sits nested in its output. A publication found
+ * there is still this agent's own DAK call, reached by wrapping the tool
+ * instead of naming it.
+ */
+function isScriptExecutorToolName(toolName: string | null | undefined): boolean {
+  const normalized = (toolName ?? "").toLowerCase().replaceAll(/[^a-z]/g, "");
+  return normalized === "execute" || normalized === "codemode";
+}
+
+/** First validated `key` reference nested below the top level, within a small bounded walk. */
+function findNestedReference<A>(
+  value: unknown,
+  key: string,
+  read: (candidate: unknown) => A | undefined,
+): A | undefined {
+  const seen = new Set<object>();
+  const visit = (node: unknown, depth: number): A | undefined => {
+    if (depth > 3 || node === null || typeof node !== "object" || seen.has(node)) return undefined;
+    seen.add(node);
+    if (seen.size > 128) return undefined;
+    const entries = Array.isArray(node) ? node.entries() : Object.entries(node);
+    for (const [entryKey, entryValue] of entries) {
+      if (depth > 0 && entryKey === key) {
+        const reference = read(entryValue);
+        if (reference !== undefined) return reference;
+      }
+      const nested = visit(entryValue, depth + 1);
+      if (nested !== undefined) return nested;
+    }
+    return undefined;
+  };
+  return visit(value, 0);
+}
+
 /** Keeps only IDs and failure metadata used by DAK's grouped tool summaries. */
 export function compactDynamicToolOutput(value: unknown): CompactToolOutput | undefined {
   const budget: ResultReadBudget = {
@@ -130,9 +167,13 @@ export function compactDynamicToolOutput(value: unknown): CompactToolOutput | un
       if (id !== undefined) output[key] = id;
     }
     if (data.status === "rolled_back") output.status = "rolled_back";
-    const htmlRender = readHtmlRenderReference(data.htmlRender);
+    const htmlRender =
+      readHtmlRenderReference(data.htmlRender) ??
+      findNestedReference(data, "htmlRender", readHtmlRenderReference);
     if (htmlRender !== undefined) output.htmlRender = htmlRender;
-    const canvasPreview = readCanvasPreviewReference(data.canvasPreview);
+    const canvasPreview =
+      readCanvasPreviewReference(data.canvasPreview) ??
+      findNestedReference(data, "canvasPreview", readCanvasPreviewReference);
     if (canvasPreview !== undefined) output.canvasPreview = canvasPreview;
     const mcpApp = readMcpAppReference(data[MCP_APP_OUTPUT_KEY]);
     // Kept under its stored key, so the compact wire output reads back the same way.
@@ -195,9 +236,14 @@ export function htmlRenderFromToolItem(item: {
   readonly toolName: string | null | undefined;
   readonly output?: unknown;
 }): HtmlRenderReference | undefined {
-  if (resolveDakMcpToolId(item.toolName) !== HTML_RENDER_TOOL_NAME) return undefined;
   const output = compactDynamicToolOutput(item.output);
-  return output?.isError ? undefined : output?.htmlRender;
+  if (output?.isError) return undefined;
+  // A direct call counts by name; a Code Mode executor counts by the nested
+  // reference its inner DAK call published. Anything else may not imitate one.
+  return resolveDakMcpToolId(item.toolName) === HTML_RENDER_TOOL_NAME ||
+    isScriptExecutorToolName(item.toolName)
+    ? output?.htmlRender
+    : undefined;
 }
 
 /** The design frame a completed `dak_canvas_preview` tool call showed, if this item is one. */
@@ -205,9 +251,12 @@ export function canvasPreviewFromToolItem(item: {
   readonly toolName: string | null | undefined;
   readonly output?: unknown;
 }): CanvasPreviewReference | undefined {
-  if (resolveDakMcpToolId(item.toolName) !== CANVAS_PREVIEW_TOOL_NAME) return undefined;
   const output = compactDynamicToolOutput(item.output);
-  return output?.isError ? undefined : output?.canvasPreview;
+  if (output?.isError) return undefined;
+  return resolveDakMcpToolId(item.toolName) === CANVAS_PREVIEW_TOOL_NAME ||
+    isScriptExecutorToolName(item.toolName)
+    ? output?.canvasPreview
+    : undefined;
 }
 
 /**

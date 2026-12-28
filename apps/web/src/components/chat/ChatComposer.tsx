@@ -1572,6 +1572,8 @@ export interface ChatComposerProps {
   canOperateGoal: boolean;
   /** A goal is working in this thread, so the send joins the goal's work. */
   goalDrivesThread: boolean;
+  /** Rendered in the action row beside Attach: the Plan First entry button. */
+  planEntryButton?: ReactNode;
 
   // Provider / model
   lockedProvider: ProviderDriverKind | null;
@@ -2444,6 +2446,12 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   const [isComposerPrimaryActionsCompact, setIsComposerPrimaryActionsCompact] = useState(false);
   const [isComposerModelPickerOpen, setIsComposerModelPickerOpen] = useState(false);
   const [isMcpPanelOpen, setIsMcpPanelOpen] = useState(false);
+  // The resting footer overlays the input row, so the row must reserve exactly
+  // the width those actions take. A fixed reserve goes stale the moment an
+  // action is added (the plan toggle, a badge, a wider meter) and the prompt
+  // text paints underneath the buttons; measuring the real row cannot.
+  const restingActionsRef = useRef<HTMLDivElement | null>(null);
+  const [restingActionsWidth, setRestingActionsWidth] = useState(0);
   const isMobileViewport = useMediaQuery("max-sm");
   const {
     isComposerFocused,
@@ -5260,6 +5268,18 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   useLayoutEffect(() => {
     onRestingChange(isComposerResting);
   }, [isComposerResting, onRestingChange]);
+  // Measure the overlaid actions while resting so the prompt row can reserve
+  // their exact width. The observer also catches late layout: the plan chip
+  // appears once its plan snapshot arrives, and badges change the width.
+  useEffect(() => {
+    const element = restingActionsRef.current;
+    if (!isComposerResting || !element || typeof ResizeObserver === "undefined") return;
+    const measure = () => setRestingActionsWidth(element.getBoundingClientRect().width);
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [isComposerResting]);
   const restingImagePreviewCounts = getRestingComposerImagePreviewCounts(
     standaloneComposerImages.length,
   );
@@ -7331,14 +7351,16 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                 className={cn(
                   "relative",
                   isComposerResting && "flex min-w-0 items-center gap-1 overflow-hidden",
-                  isComposerResting &&
-                    ((settings.contextWindowMeterEnabled && activeContextWindow) ||
-                    reserveContextWindowMeter
-                      ? "pr-28"
-                      : showComposerAttachAction
-                        ? "pr-20"
-                        : "pr-12"),
                 )}
+                // Reserve the measured actions width (plus the footer's own
+                // edge offset and a little air) so the prompt never runs under
+                // the plan toggle, attach, or send buttons. Until the first
+                // measurement lands, a conservative default keeps them clear.
+                style={
+                  isComposerResting
+                    ? { paddingRight: restingActionsWidth > 0 ? restingActionsWidth + 12 : 120 }
+                    : undefined
+                }
               >
                 {previewFile ? (
                   <Dialog
@@ -7585,66 +7607,38 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                     isComposerResting && "hidden",
                   )}
                 >
-                  {composerControlsCollapsed ? null : (
+                  {composerControlsCollapsed ? null : composerControls}
+                </div>
+
+                {/* Right side: send / stop button */}
+                <div
+                  ref={restingActionsRef}
+                  data-chat-composer-actions="right"
+                  data-chat-composer-transition-actions="true"
+                  data-chat-composer-primary-actions-compact={
+                    isComposerPrimaryActionsCompact ? "true" : "false"
+                  }
+                  className="flex shrink-0 flex-nowrap items-center justify-end gap-2"
+                >
+                  {props.planEntryButton ?? null}
+                  {showComposerAttachAction ? (
                     <>
-                      {composerTarget ? (
-                        <ComposerControl
-                          type="button"
-                          onClick={composerTarget.onOpen}
-                          disabled={composerTarget.disabled}
-                          data-chat-composer-target="true"
-                          className="max-w-56 min-w-0"
-                          title={composerTarget.label}
-                        >
-                          <GitBranchIcon className="size-3.5 opacity-70" />
-                          <span className="truncate">{composerTarget.label}</span>
-                          {composerTarget.dirty ? (
-                            <span
-                              role="img"
-                              aria-label="Uncommitted changes"
-                              className="size-1.5 shrink-0 rounded-full bg-warning"
-                            />
-                          ) : null}
-                          <ChevronDownIcon className="size-3 opacity-50" />
-                        </ComposerControl>
-                      ) : null}
-                      {showComposerAttachAction ? (
-                        <>
-                          <input
-                            ref={attachmentInputRef}
-                            type="file"
-                            multiple
-                            className="hidden"
-                            onChange={(event) => {
-                              const files = Array.from(event.currentTarget.files ?? []);
-                              event.currentTarget.value = "";
-                              // Inserting a chip refocuses the editor after the draft renders;
-                              // focusing synchronously here would report the editor's stale text
-                              // over the prompt that was just written.
-                              void addComposerAttachments(files).then((inserted) => {
-                                if (!inserted) focusComposer();
-                              });
-                            }}
-                          />
-                          <Tooltip>
-                            <TooltipTrigger
-                              render={
-                                <Button
-                                  type="button"
-                                  variant="ghost"
-                                  size="icon-sm"
-                                  onPointerDown={(event) => event.preventDefault()}
-                                  onClick={() => attachmentInputRef.current?.click()}
-                                  aria-label="Attach files"
-                                />
-                              }
-                            >
-                              <PaperclipIcon />
-                            </TooltipTrigger>
-                            <TooltipPopup>Attach files</TooltipPopup>
-                          </Tooltip>
-                        </>
-                      ) : null}
+                      <input
+                        ref={attachmentInputRef}
+                        type="file"
+                        multiple
+                        className="hidden"
+                        onChange={(event) => {
+                          const files = Array.from(event.currentTarget.files ?? []);
+                          event.currentTarget.value = "";
+                          // Inserting a chip refocuses the editor after the draft renders;
+                          // focusing synchronously here would report the editor's stale text
+                          // over the prompt that was just written.
+                          void addComposerAttachments(files).then((inserted) => {
+                            if (!inserted) focusComposer();
+                          });
+                        }}
+                      />
                       <Tooltip>
                         <TooltipTrigger
                           render={
@@ -7653,38 +7647,34 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                               variant="ghost"
                               size="icon-sm"
                               onPointerDown={(event) => event.preventDefault()}
-                              onClick={() => setIsMcpPanelOpen(true)}
-                              aria-label="MCP connectors"
+                              onClick={() => attachmentInputRef.current?.click()}
+                              aria-label="Attach files"
                             />
                           }
                         >
-                          <PlugIcon />
+                          <PaperclipIcon />
                         </TooltipTrigger>
-                        <TooltipPopup>MCP connectors</TooltipPopup>
+                        <TooltipPopup>Attach files</TooltipPopup>
                       </Tooltip>
                     </>
-                  )}
-                </div>
-
-                {/* Right side: configuration controls, then send / stop */}
-                <div
-                  ref={expandedControlsLayout.attachControls}
-                  data-chat-composer-controls="right"
-                  className={cn(
-                    "flex min-w-0 flex-initial items-center justify-end gap-1 overflow-x-clip",
-                    isComposerResting && "hidden",
-                  )}
-                >
-                  {composerControlsCollapsed ? null : composerControls}
-                </div>
-                <div
-                  data-chat-composer-actions="right"
-                  data-chat-composer-transition-actions="true"
-                  data-chat-composer-primary-actions-compact={
-                    isComposerPrimaryActionsCompact ? "true" : "false"
-                  }
-                  className="flex shrink-0 flex-nowrap items-center justify-end gap-2"
-                >
+                  ) : null}
+                  <Tooltip>
+                    <TooltipTrigger
+                      render={
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="icon-sm"
+                          onPointerDown={(event) => event.preventDefault()}
+                          onClick={() => setIsMcpPanelOpen(true)}
+                          aria-label="MCP connectors"
+                        />
+                      }
+                    >
+                      <PlugIcon />
+                    </TooltipTrigger>
+                    <TooltipPopup>MCP connectors</TooltipPopup>
+                  </Tooltip>
                   <ComposerFooterPrimaryActions
                     compact={isComposerResting || isComposerPrimaryActionsCompact}
                     canOperateThread={canOperateThread}
