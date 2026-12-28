@@ -23,6 +23,7 @@ import {
   type EnvironmentId,
   type MessageId,
   type OrchestrationV2TurnItem,
+  type PlanId,
   type RunAttemptId,
   type ScopedThreadRef,
   type ServerProvider,
@@ -64,6 +65,7 @@ import { toolActivityFaviconUrl } from "@dak/shared/favicon";
 import { formatDuration } from "@dak/shared/orchestrationTiming";
 import { getProjectFaviconCacheKey } from "@dak/shared/projectFavicon";
 import { claudeSkillInvocation } from "@dak/shared/toolActivity";
+import { resolveDakMcpToolId } from "@dak/shared/dakMcpToolPresentation";
 import { observeVisibleAnimation } from "../../lib/visibleAnimation";
 import {
   createContext,
@@ -276,6 +278,7 @@ import {
   formatUpcomingTimestamp,
 } from "../../timestampFormat";
 import { FetchedToolOutput, V2ItemInspector } from "./V2ItemInspector";
+import { ConnectorRequestCard, parseConnectorRequestPayload } from "./ConnectorRequestCard";
 import { useV2ItemSupport } from "../../state/v2ItemSupport";
 import { Collapsible, CollapsibleTrigger, CollapsiblePanel } from "../ui/collapsible";
 import {
@@ -356,6 +359,10 @@ interface TimelineRowSharedState {
   onWorktreeSetupWorkLocally: (() => void) | null;
   onOpenWorktreeSetupTerminal: ((terminalId: string) => void) | null;
   workGroupViewState: WorkGroupViewState;
+  /** The plan awaiting a decision, if any; only its card shows actions. */
+  actionableProposedPlanId: PlanId | null;
+  onApproveProposedPlan: ((planId: PlanId) => Promise<void> | void) | undefined;
+  onRequestProposedPlanChanges: ((planId: PlanId) => void) | undefined;
 }
 
 interface TimelineRowActivityState {
@@ -526,6 +533,10 @@ interface MessagesTimelineProps {
   cancelPositionRestoreRef?: React.RefObject<(() => void) | null>;
   hideEmptyPlaceholder?: boolean;
   topFadeEnabled?: boolean;
+  /** The plan awaiting a decision, if any; only its card shows actions. */
+  actionableProposedPlanId?: PlanId | null | undefined;
+  onApproveProposedPlan?: ((planId: PlanId) => Promise<void> | void) | undefined;
+  onRequestProposedPlanChanges?: ((planId: PlanId) => void) | undefined;
   historyControls?: MessagesTimelineHistoryControls;
   /** Non-null when older turns exist beyond the loaded window. */
   loadEarlier?: CitationHistoryPage | null;
@@ -594,6 +605,9 @@ export const MessagesTimeline = memo(function MessagesTimeline({
   cancelPositionRestoreRef,
   hideEmptyPlaceholder = false,
   topFadeEnabled = false,
+  actionableProposedPlanId = null,
+  onApproveProposedPlan,
+  onRequestProposedPlanChanges,
   historyControls,
   loadEarlier = null,
 }: MessagesTimelineProps) {
@@ -1245,6 +1259,9 @@ export const MessagesTimeline = memo(function MessagesTimeline({
       onWorktreeSetupWorkLocally: onWorktreeSetupWorkLocally ?? null,
       onOpenWorktreeSetupTerminal: onOpenWorktreeSetupTerminal ?? null,
       workGroupViewState,
+      actionableProposedPlanId,
+      onApproveProposedPlan,
+      onRequestProposedPlanChanges,
     }),
     [
       readyCitationRequest,
@@ -1282,6 +1299,9 @@ export const MessagesTimeline = memo(function MessagesTimeline({
       onWorktreeSetupWorkLocally,
       onOpenWorktreeSetupTerminal,
       workGroupViewState,
+      actionableProposedPlanId,
+      onApproveProposedPlan,
+      onRequestProposedPlanChanges,
     ],
   );
   const compactionAwaitingRow =
@@ -2804,6 +2824,10 @@ function ProposedPlanTimelineRow({
 }) {
   const ctx = use(TimelineRowCtx);
 
+  const isActionable = row.proposedPlan.id === ctx.actionableProposedPlanId;
+  const { onApproveProposedPlan, onRequestProposedPlanChanges } = ctx;
+  const planId = row.proposedPlan.id;
+
   return (
     <div className="min-w-0 px-1 py-0.5">
       <ProposedPlanCard
@@ -2812,6 +2836,12 @@ function ProposedPlanTimelineRow({
         threadRef={ctx.threadRef ?? undefined}
         cwd={ctx.markdownCwd}
         workspaceRoot={ctx.workspaceRoot}
+        {...(isActionable && onApproveProposedPlan
+          ? { onApproveAndExecute: () => onApproveProposedPlan(planId) }
+          : {})}
+        {...(isActionable && onRequestProposedPlanChanges
+          ? { onRequestChanges: () => onRequestProposedPlanChanges(planId) }
+          : {})}
       />
     </div>
   );
@@ -5382,6 +5412,21 @@ function WorkEntryLogRow(props: WorkEntryRowProps) {
     payload?.type === "dynamic_tool"
       ? claudeSkillInvocation(payload.toolName, payload.input)
       : undefined;
+  const connectorToolName =
+    payload?.type === "dynamic_tool"
+      ? payload.toolName
+      : workEntry.itemType === "dynamic_tool"
+        ? (workEntry.toolData as { toolName?: string } | undefined)?.toolName
+        : undefined;
+  const connectorRequestPayload =
+    connectorToolName && resolveDakMcpToolId(connectorToolName) === "request_connector"
+      ? parseConnectorRequestPayload(
+          (payload?.type === "dynamic_tool" ? payload.output : undefined) ??
+            (workEntry.toolData as { output?: unknown } | undefined)?.output ??
+            (payload?.type === "dynamic_tool" ? payload.input : undefined) ??
+            (workEntry.toolData as { input?: unknown } | undefined)?.input,
+        )
+      : null;
   // Reads and skills expand to plain text instead of the item inspector. A
   // skill's heading already names it, so only its arguments are left to show.
   const plainOutput =
@@ -5612,6 +5657,17 @@ function WorkEntryLogRow(props: WorkEntryRowProps) {
         <QuestionAnswerHistory answer={workEntry.questionAnswer} />
       ) : null}
       {expanded && isReasoning ? <ReasoningTraceContent entries={[workEntry]} /> : null}
+      {connectorRequestPayload && ctx.activeThreadEnvironmentId ? (
+        <WorkLogDetails kind="panel">
+          <div className="ms-7 pe-2 pb-1" onKeyDown={(event) => event.stopPropagation()}>
+            <ConnectorRequestCard
+              key={`${ctx.activeThreadEnvironmentId}:${workEntry.id}`}
+              environmentId={ctx.activeThreadEnvironmentId}
+              payload={connectorRequestPayload}
+            />
+          </div>
+        </WorkLogDetails>
+      ) : null}
       {expanded &&
       !isReasoning &&
       !workEntry.questionAnswer &&
@@ -5633,7 +5689,7 @@ function WorkEntryLogRow(props: WorkEntryRowProps) {
             />
           ) : (
             <>
-              {expandedBody ? (
+              {expandedBody && !connectorRequestPayload ? (
                 <pre className={toolCallExpandedBodyClassName}>{expandedBody}</pre>
               ) : null}
               {plainOutputFetches && workEntry.projectedItem ? (

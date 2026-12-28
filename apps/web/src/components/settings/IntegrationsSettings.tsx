@@ -3,7 +3,7 @@ import { DeviceToolVersions } from "../device/DeviceToolVersions";
 import { useScopedSettings, useUpdateScopedSettings } from "./useScopedSettings";
 import { ScopedSwitch } from "./ScopedSwitch";
 import { DeviceHostsSettings } from "./DeviceHostsSettings";
-import { McpConnectorsSettings } from "./McpConnectorsSettings";
+// MCP connectors live on the dedicated Connectors settings page.
 /**
  * Integrations settings - preferences for surfaces DAK embeds rather than
  * owns. Browser is the first section: the defaults a preview tab opens at,
@@ -1541,7 +1541,6 @@ export function IntegrationsSettingsPanel() {
         </SettingsSection>
       ) : null}
       <DeviceIntegrationSettings />
-      <McpConnectorsSettings />
     </SettingsPageContainer>
   );
 }

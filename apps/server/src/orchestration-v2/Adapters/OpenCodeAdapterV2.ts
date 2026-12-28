@@ -976,6 +976,59 @@ export function makeOpenCodeAdapterV2(
         const mcpSession = McpProviderSession.readMcpProviderSession(input.threadId);
         const hasDakMcp = mcpSession !== undefined && !connection.external;
         const orchestrationSystemPrompt = dakOrchestrationSystemPrompt(hasDakMcp);
+        const registeredConnectors = new Map<
+          string,
+          { readonly url: string; readonly authorization: string }
+        >();
+        const syncConnectors = Effect.fnUntraced(function* (threadId: ThreadId) {
+          if (mcpSession === undefined || connection.external) return;
+          const wanted = McpConnectorInjection.connectorMcpServers(threadId);
+          const wantedByName = new Map(wanted.map((c) => [c.serverName, c]));
+          for (const [name, current] of registeredConnectors) {
+            const next = wantedByName.get(name);
+            if (
+              next !== undefined &&
+              next.url === current.url &&
+              next.authorization === current.authorization
+            ) {
+              continue;
+            }
+            const removed = yield* OpenCodeRuntime.runOpenCodeSdk("mcp.disconnect", () =>
+              client.mcp.disconnect({ name }),
+            ).pipe(
+              Effect.as(true),
+              Effect.catchCause(() => Effect.succeed(false)),
+            );
+            if (removed) registeredConnectors.delete(name);
+          }
+          for (const connector of wanted) {
+            if (registeredConnectors.has(connector.serverName)) continue;
+            const added = yield* OpenCodeRuntime.runOpenCodeSdk("mcp.add", () =>
+              client.mcp.add({
+                name: connector.serverName,
+                config: {
+                  type: "remote",
+                  url: connector.url,
+                  headers: { Authorization: connector.authorization },
+                  oauth: false,
+                },
+              }),
+            ).pipe(
+              Effect.as(true),
+              Effect.catchCause((cause) =>
+                Effect.logWarning("failed to register MCP connector", {
+                  serverName: connector.serverName,
+                }).pipe(Effect.annotateLogs({ errorTag: causeErrorTag(cause) }), Effect.as(false)),
+              ),
+            );
+            if (added) {
+              registeredConnectors.set(connector.serverName, {
+                url: connector.url,
+                authorization: connector.authorization,
+              });
+            }
+          }
+        });
         if (hasDakMcp) {
           yield* OpenCodeRuntime.runOpenCodeSdk("mcp.add", () =>
             client.mcp.add({
@@ -990,26 +1043,7 @@ export function makeOpenCodeAdapterV2(
           );
           // Connectors are an addition to DAK's own tools: one that fails to
           // register must not stop the session from opening.
-          for (const connector of McpConnectorInjection.connectorMcpServers(input.threadId)) {
-            yield* OpenCodeRuntime.runOpenCodeSdk("mcp.add", () =>
-              client.mcp.add({
-                name: connector.serverName,
-                config: {
-                  type: "remote",
-                  url: connector.url,
-                  headers: { Authorization: connector.authorization },
-                  oauth: false,
-                },
-              }),
-            ).pipe(
-              Effect.catchCause((cause) =>
-                Effect.logWarning("failed to register MCP connector", {
-                  serverName: connector.serverName,
-                  cause,
-                }),
-              ),
-            );
-          }
+          yield* syncConnectors(input.threadId);
         }
 
         const now = yield* DateTime.now;
@@ -3165,6 +3199,7 @@ export function makeOpenCodeAdapterV2(
                   `OpenCode provider thread ${turnInput.providerThread.id} already has an active turn`,
                 );
               }
+              yield* syncConnectors(turnInput.threadId);
               const parsedModel = OpenCodeRuntime.parseOpenCodeModelSlug(
                 turnInput.modelSelection.model,
               );

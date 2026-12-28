@@ -44,6 +44,23 @@ describe("connector injection", () => {
     });
   });
 
+  it("bumps the snapshot version only when the connected set changes", () => {
+    const other = { connectorId: "github-0123456789ab", serverName: "github_connector" };
+    try {
+      injection.setConnectedConnectors([CONNECTOR]);
+      const version = injection.connectorSnapshotVersion();
+      injection.setConnectedConnectors([CONNECTOR]);
+      assert.strictEqual(injection.connectorSnapshotVersion(), version);
+      injection.setConnectedConnectors([CONNECTOR, other]);
+      assert.isAbove(injection.connectorSnapshotVersion(), version);
+      const grown = injection.connectorSnapshotVersion();
+      injection.setConnectedConnectors([]);
+      assert.isAbove(injection.connectorSnapshotVersion(), grown);
+    } finally {
+      injection.setConnectedConnectors([]);
+    }
+  });
+
   it("injects nothing for a thread with no MCP session", () => {
     injection.setConnectedConnectors([CONNECTOR]);
     try {

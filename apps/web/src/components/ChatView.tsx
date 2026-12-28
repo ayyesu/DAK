@@ -69,6 +69,7 @@ import {
   type ProjectScript,
   type ProjectId,
   type ProviderApprovalDecision,
+  type PlanId,
   type PreviewAnnotationPayload,
   ProviderInstanceId,
   type ServerProvider,
@@ -88,7 +89,6 @@ import {
   type WorktreeSetupSnapshot,
 } from "@dak/contracts";
 import { type EnvironmentConnectionPresentation } from "@dak/client-runtime/connection";
-import { deriveThreadTitleSeed } from "@dak/client-runtime/operations";
 import {
   wasBootstrapThreadDeleted,
   wasBootstrapThreadNotCreated,
@@ -232,8 +232,6 @@ import {
   DEFAULT_THREAD_TERMINAL_ID,
   MAX_TERMINALS_PER_GROUP,
   type ChatMessage,
-  isBrowserPreviewAttachment,
-  isImageAttachment,
   type SessionPhase,
   type Thread,
 } from "../types";
@@ -460,6 +458,7 @@ import { ExpandedImageDialog } from "./chat/ExpandedImageDialog";
 import { PullRequestThreadDialog } from "./PullRequestThreadDialog";
 import type { AssistantCitationRequest } from "./chat/AssistantCitationSource";
 import { MessagesTimeline, type MessagesTimelineHistoryControls } from "./chat/MessagesTimeline";
+import { PlanPanel } from "./chat/PlanPanel";
 import { ProviderSubagentBar } from "./chat/ProviderSubagentBar";
 import { getTriggerDisplayModelName } from "./chat/providerIconUtils";
 import { resolveTimelineIsAtEnd, worktreeSetupAgentStarted } from "./chat/MessagesTimeline.logic";
@@ -3503,11 +3502,20 @@ export default function ChatView(props: ChatViewProps) {
   }, [activeLatestRun?.runId, latestRunSettled, serverProjection]);
   const showPlanFollowUpPrompt = shouldShowPlanFollowUpPrompt({
     pendingUserInputCount: pendingUserInputs.length,
-    interactionMode,
     latestTurnSettled: latestRunSettled,
     hasActionableProposedPlan: hasActionableProposedPlan(activeProposedPlan),
     hasComposerAttachments: composerHasAttachments,
   });
+  const actionableProposedPlanId =
+    activeProposedPlan !== null && hasActionableProposedPlan(activeProposedPlan)
+      ? activeProposedPlan.id
+      : null;
+  // The plan shown in the side panel, without the settled-turn gate: while a
+  // plan turn runs, the panel follows the artifact as it lands.
+  const latestProposedPlanForPanel = useMemo(
+    () => findLatestProposedPlan(serverProjection, activeLatestRun?.runId ?? null),
+    [activeLatestRun?.runId, serverProjection],
+  );
   const activePendingApproval = pendingApprovals[0] ?? null;
   // The open /usage-limits panel for this thread, model and turn. Only the open
   // moment is stored: the rows read live provider data, so a redeemed reset
@@ -4212,6 +4220,13 @@ export default function ChatView(props: ChatViewProps) {
         platform: navigator.platform,
       }),
     [keybindings, sendShortcut],
+  );
+  // The legend has taught its keys once the reader sends a first message, so
+  // it retires per device instead of standing under every thread forever.
+  const [composerHintsRetired, setComposerHintsRetired] = useLocalStorage(
+    "dak:composer-hints-retired",
+    false,
+    Schema.Boolean,
   );
   const scriptKeybindings =
     useAtomValue(serverEnvironment.configValueAtom(environmentId))?.keybindings ??
@@ -5754,7 +5769,6 @@ export default function ChatView(props: ChatViewProps) {
         linkedThreadPullRequest.number,
       ])
     : null;
-  const threadRepository = linkedThreadPullRequest?.repository ?? activeProjectRepository;
   const threadPrRelinkKeysRef = useRef(new Map<string, string>());
   const threadPrRelinkWriteRef = useRef(Promise.resolve());
   useEffect(() => {
@@ -5999,11 +6013,12 @@ export default function ChatView(props: ChatViewProps) {
    * Opens the design the agent just touched, on the agent's behalf.
    *
    * Three gates, each load-bearing. It only fires inside a running turn, so a scheduled task or
-   * another thread's work cannot pull the panel away from a reader. It respects the proactive-panels
-   * setting, the same control that governs a completed-turn diff. And it uses the revision captured
-   * when the turn started rather than reading it fresh: a user who closed the tab or switched to
-   * another surface keeps that choice for the rest of the turn instead of having the design reopen
-   * under them on the next edit.
+   * another thread's work cannot pull the panel away from a reader. Like the browser pane, design
+   * work the agent starts is shown unprompted (the proactive-panels setting governs only the
+   * after-the-fact pull-request and diff panels). And it uses the revision captured when the turn
+   * started rather than reading it fresh: a user who closed the tab or switched to another surface
+   * keeps that choice for the rest of the turn instead of having the design reopen under them on
+   * the next edit.
    */
   useEffect(() => {
     const activity = canvasActivity;
@@ -6016,7 +6031,6 @@ export default function ChatView(props: ChatViewProps) {
       observation === null ||
       observation.threadKey !== activeThreadKey ||
       !clientSettingsHydrated ||
-      !settings.proactivePanelsEnabled ||
       shouldUsePlanSidebarSheet
     ) {
       return;
@@ -6049,7 +6063,56 @@ export default function ChatView(props: ChatViewProps) {
     activeProject,
     activeRunningTurnId,
     clientSettingsHydrated,
-    settings.proactivePanelsEnabled,
+    shouldUsePlanSidebarSheet,
+  ]);
+
+  /**
+   * Opens the plan panel when the agent starts plan work, on the agent's behalf.
+   *
+   * Two triggers, both behind the turn-start user-choice revision so a panel
+   * the user closed or replaced during the turn stays closed: a plan-mode
+   * turn starting, and a new actionable plan landing (the native-plan-mode
+   * case, where the composer's own mode never left build). A plan that was
+   * already actionable when the thread opened does not move the reader.
+   */
+  const previousPlanSurfaceRef = useRef<{
+    threadKey: string | null;
+    turnId: RunId | null;
+    planId: PlanId | null;
+  } | null>(null);
+  useEffect(() => {
+    const previous = previousPlanSurfaceRef.current;
+    previousPlanSurfaceRef.current = {
+      threadKey: activeThreadKey,
+      turnId: activeRunningTurnId,
+      planId: actionableProposedPlanId,
+    };
+    if (
+      !isServerThread ||
+      activeThreadRef === null ||
+      shouldUsePlanSidebarSheet ||
+      previous === null ||
+      previous.threadKey !== activeThreadKey
+    ) {
+      return;
+    }
+    const observation = proactivePanelObservationRef.current;
+    if (observation === null || observation.threadKey !== activeThreadKey) return;
+    const planTurnStarted =
+      previous.turnId === null && activeRunningTurnId !== null && interactionMode === "plan";
+    const planLanded =
+      actionableProposedPlanId !== null && previous.planId !== actionableProposedPlanId;
+    if (!planTurnStarted && !planLanded) return;
+    useRightPanelStore
+      .getState()
+      .openProactive(activeThreadRef, { id: "plan", kind: "plan" }, observation.userActionRevision);
+  }, [
+    actionableProposedPlanId,
+    activeRunningTurnId,
+    activeThreadKey,
+    activeThreadRef,
+    interactionMode,
+    isServerThread,
     shouldUsePlanSidebarSheet,
   ]);
 
@@ -6710,6 +6773,29 @@ export default function ChatView(props: ChatViewProps) {
       void legendListRef.current?.scrollToEnd?.({ animated });
     });
   }, []);
+  // A plan that becomes decidable while its thread is open brings itself into
+  // view, even if the reader scrolled up into history mid-turn. A plan that
+  // was already actionable when the thread opened does not move the reader:
+  // the remembered thread position stands.
+  const previousActionablePlanRef = useRef<{ threadKey: string; planId: PlanId | null } | null>(
+    null,
+  );
+  useEffect(() => {
+    const previous = previousActionablePlanRef.current;
+    previousActionablePlanRef.current = {
+      threadKey: routeThreadKey,
+      planId: actionableProposedPlanId,
+    };
+    if (
+      actionableProposedPlanId === null ||
+      previous === null ||
+      previous.threadKey !== routeThreadKey ||
+      previous.planId === actionableProposedPlanId
+    ) {
+      return;
+    }
+    scrollToEnd();
+  }, [routeThreadKey, actionableProposedPlanId, scrollToEnd]);
   useEffect(() => {
     let removeListeners: (() => void) | null = null;
     let frame: number | null = null;
@@ -9280,6 +9366,9 @@ export default function ChatView(props: ChatViewProps) {
         composerReviewComments.length +
         composerThreadContexts.length,
     });
+    if (hasSendableContent) {
+      setComposerHintsRetired(true);
+    }
     const feedbackCommand =
       ctxSelectedProvider === "codex" &&
       composerImages.length === 0 &&
@@ -9338,7 +9427,6 @@ export default function ChatView(props: ChatViewProps) {
     }
     if (
       !directAnnotation &&
-      sendInteractionModeEnabled &&
       showPlanFollowUpPrompt &&
       activeProposedPlan &&
       composerImages.length === 0 &&
@@ -10642,7 +10730,10 @@ export default function ChatView(props: ChatViewProps) {
     }
 
     const sendCtx = composerRef.current?.getSendContext();
-    if (!sendCtx?.providerAvailable || !sendCtx.interactionModeEnabled) {
+    // Plan follow-up is deliberately not gated on the composer's interaction
+    // mode controls: a plan from a provider-native plan mode must be
+    // decidable even when DAK's own plan toggle is off.
+    if (!sendCtx?.providerAvailable) {
       return false;
     }
     const {
@@ -10762,6 +10853,22 @@ export default function ChatView(props: ChatViewProps) {
     sendInFlightRef.current = false;
     resetLocalDispatch();
     return false;
+  }
+
+  // Deciding from the plan card sends the follow-up turn right away, the
+  // same dispatch the composer's Implement action uses, so approval never
+  // waits for the user to type something first.
+  async function onApproveProposedPlan(planId: PlanId) {
+    if (!activeProposedPlan || activeProposedPlan.id !== planId) return;
+    await onSubmitPlanFollowUp({
+      text: buildPlanImplementationPrompt(activeProposedPlan.planMarkdown),
+      interactionMode: "default",
+    });
+  }
+
+  function onRequestProposedPlanChanges(planId: PlanId) {
+    if (!activeProposedPlan || activeProposedPlan.id !== planId) return;
+    focusComposer();
   }
 
   const onImplementPlanInNewThread = useCallback(async () => {
@@ -11316,6 +11423,21 @@ export default function ChatView(props: ChatViewProps) {
           }}
         />
       </Suspense>
+    ) : renderedRightPanelSurface?.kind === "plan" ? (
+      <PlanPanel
+        planMarkdown={latestProposedPlanForPanel?.planMarkdown ?? null}
+        environmentId={activeThread.environmentId}
+        threadRef={activeThreadRef ?? undefined}
+        cwd={gitCwd ?? undefined}
+        workspaceRoot={activeWorkspaceRoot}
+        {...(latestProposedPlanForPanel !== null &&
+        latestProposedPlanForPanel.id === actionableProposedPlanId
+          ? {
+              onApproveAndExecute: () => onApproveProposedPlan(latestProposedPlanForPanel.id),
+              onRequestChanges: () => onRequestProposedPlanChanges(latestProposedPlanForPanel.id),
+            }
+          : {})}
+      />
     ) : renderedRightPanelSurface?.kind === "canvas" ? (
       // Docked and full-width from one component, the way Preview does it: the two differ only in
       // who owns the size, so there is nothing for a second implementation to get wrong.
@@ -11700,6 +11822,15 @@ export default function ChatView(props: ChatViewProps) {
                 onRevertToTurnCount={
                   paintOnlyDisplayedTimeline ? noopHeldRevert : onRevertTimelineTurn
                 }
+                actionableProposedPlanId={
+                  paintOnlyDisplayedTimeline ? null : actionableProposedPlanId
+                }
+                onApproveProposedPlan={
+                  paintOnlyDisplayedTimeline ? undefined : onApproveProposedPlan
+                }
+                onRequestProposedPlanChanges={
+                  paintOnlyDisplayedTimeline ? undefined : onRequestProposedPlanChanges
+                }
                 {...(!paintOnlyDisplayedTimeline
                   ? { onUseArtifactTemplate: useArtifactTemplate, onSendAppMessage: sendAppMessage }
                   : {})}
@@ -11868,6 +11999,15 @@ export default function ChatView(props: ChatViewProps) {
                           {!composerMounted ? null : (
                             <ChatComposer
                               canOperateThread={canOperateThread}
+                              composerTarget={
+                                isGitRepo && mountComposerContextStrip
+                                  ? {
+                                      label: activeThreadBranch ?? "main",
+                                      dirty: gitStatusQuery.data?.hasWorkingTreeChanges ?? false,
+                                      onOpen: () => branchToolbarRef.current?.openBranchPicker(),
+                                    }
+                                  : null
+                              }
                               reportedModelSelection={reportedModelSelection}
                               multipleModelSelections={multipleModelSelections}
                               supportsMultipleModels={
@@ -12128,8 +12268,16 @@ export default function ChatView(props: ChatViewProps) {
                         composer already leaves under itself. Every line is
                         read from the user's settings and keybindings, and it
                         is drawn in both the draft and the thread so sending
-                        cannot move the composer by the height of a hint. */}
-                    <p className="mx-auto hidden w-full max-w-(--chat-content-max-width) px-3 pt-1.5 text-2xs text-muted-foreground/60 sm:block sm:px-4">
+                        cannot move the composer by the height of a hint. It
+                        keeps its height after retiring so the composer does
+                        not jump the first time it disappears. */}
+                    <p
+                      aria-hidden={composerHintsRetired || undefined}
+                      className={cn(
+                        "mx-auto hidden w-full max-w-(--chat-content-max-width) px-3 pt-1.5 text-2xs text-muted-foreground/60 sm:block sm:px-4",
+                        composerHintsRetired && "invisible",
+                      )}
+                    >
                       {composerShortcutHints.join(" · ")}
                     </p>
                     <div

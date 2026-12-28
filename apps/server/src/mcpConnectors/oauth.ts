@@ -277,12 +277,18 @@ function parseOAuthTokenResponse(json: unknown, nowMs: number): OAuthTokenSet | 
   if (!isRecord(json)) return null;
   const accessToken = stringField(json, "access_token");
   if (accessToken === undefined) return null;
-  const expiresIn = json.expires_in;
+  const rawExpiresIn = json.expires_in;
+  const expiresIn =
+    typeof rawExpiresIn === "number"
+      ? rawExpiresIn
+      : typeof rawExpiresIn === "string" && rawExpiresIn.trim().length > 0
+        ? Number(rawExpiresIn)
+        : Number.NaN;
   const refreshToken = stringField(json, "refresh_token");
   return {
     accessToken,
     ...(refreshToken === undefined ? {} : { refreshToken }),
-    ...(typeof expiresIn === "number" && expiresIn > 0
+    ...(Number.isFinite(expiresIn) && expiresIn > 0
       ? { expiresAtMs: nowMs + expiresIn * 1000 }
       : {}),
   };

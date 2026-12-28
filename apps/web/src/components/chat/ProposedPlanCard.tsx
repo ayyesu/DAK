@@ -1,19 +1,19 @@
-import { memo, useState, useId } from "react";
+import { memo, useEffect, useMemo, useState, useId } from "react";
 import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
 } from "@dak/client-runtime/state/runtime";
 import { AuthFilesystemWriteScope, type EnvironmentId, type ScopedThreadRef } from "@dak/contracts";
 import {
-  buildCollapsedProposedPlanPreviewMarkdown,
   buildProposedPlanMarkdownFilename,
   downloadPlanAsTextFile,
   normalizePlanMarkdownForExport,
   proposedPlanTitle,
+  splitPlanMarkdownIntoSections,
   stripDisplayedPlanMarkdown,
 } from "../../proposedPlan";
 import ChatMarkdown from "../ChatMarkdown";
-import { EllipsisIcon } from "lucide-react";
+import { ChevronDownIcon, EllipsisIcon } from "lucide-react";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
 import { Menu, MenuItem, MenuPopup, MenuTrigger } from "../ui/menu";
@@ -34,20 +34,31 @@ import { useCopyToClipboard } from "~/hooks/useCopyToClipboard";
 import { useAtomCommand } from "~/state/use-atom-command";
 import { readEnvironmentScope, useEnvironmentScope } from "~/state/session";
 
+const EMPTY_EXPANDED_SECTIONS: ReadonlySet<number> = new Set();
+
 export const ProposedPlanCard = memo(function ProposedPlanCard({
   planMarkdown,
   environmentId,
   threadRef,
   cwd,
   workspaceRoot,
+  // Present only on the latest actionable plan: deciding here sends the
+  // follow-up turn immediately instead of making the user retype it.
+  onApproveAndExecute,
+  onRequestChanges,
 }: {
   planMarkdown: string;
   environmentId: EnvironmentId;
   threadRef?: ScopedThreadRef | undefined;
   cwd: string | undefined;
   workspaceRoot: string | undefined;
+  onApproveAndExecute?: (() => Promise<void> | void) | undefined;
+  onRequestChanges?: (() => void) | undefined;
 }) {
-  const [expanded, setExpanded] = useState(false);
+  // Every section starts folded; readers open the parts they want to review.
+  const [expandedSections, setExpandedSections] =
+    useState<ReadonlySet<number>>(EMPTY_EXPANDED_SECTIONS);
+  const [isApproving, setIsApproving] = useState(false);
   const canWriteFiles = useEnvironmentScope(environmentId, AuthFilesystemWriteScope);
   const [isSaveDialogOpen, setIsSaveDialogOpen] = useState(false);
   const [savePath, setSavePath] = useState("");
@@ -69,14 +80,35 @@ export const ProposedPlanCard = memo(function ProposedPlanCard({
   });
   const savePathInputId = useId();
   const title = proposedPlanTitle(planMarkdown) ?? "Proposed plan";
-  const lineCount = planMarkdown.split("\n").length;
-  const canCollapse = planMarkdown.length > 900 || lineCount > 20;
-  const displayedPlanMarkdown = stripDisplayedPlanMarkdown(planMarkdown);
-  const collapsedPreview = canCollapse
-    ? buildCollapsedProposedPlanPreviewMarkdown(planMarkdown, { maxLines: 10 })
-    : null;
+  const { preamble, sections } = useMemo(
+    () => splitPlanMarkdownIntoSections(stripDisplayedPlanMarkdown(planMarkdown)),
+    [planMarkdown],
+  );
+  useEffect(() => {
+    setExpandedSections(EMPTY_EXPANDED_SECTIONS);
+  }, [planMarkdown]);
   const downloadFilename = buildProposedPlanMarkdownFilename(planMarkdown);
   const saveContents = normalizePlanMarkdownForExport(planMarkdown);
+
+  const toggleSection = (index: number) => {
+    setExpandedSections((current) => {
+      const next = new Set(current);
+      if (next.has(index)) {
+        next.delete(index);
+      } else {
+        next.add(index);
+      }
+      return next;
+    });
+  };
+
+  const handleApproveAndExecute = () => {
+    if (!onApproveAndExecute || isApproving) return;
+    setIsApproving(true);
+    void Promise.resolve(onApproveAndExecute()).finally(() => {
+      setIsApproving(false);
+    });
+  };
 
   const handleDownload = () => {
     downloadPlanAsTextFile(downloadFilename, saveContents);
@@ -178,43 +210,103 @@ export const ProposedPlanCard = memo(function ProposedPlanCard({
         </Menu>
       </div>
       <div className="mt-4">
-        <div className={cn("relative", canCollapse && !expanded && "max-h-104 overflow-hidden")}>
-          {canCollapse && !expanded ? (
-            <ChatMarkdown
-              text={collapsedPreview ?? ""}
-              cwd={cwd}
-              environmentId={environmentId}
-              threadRef={threadRef}
-              isStreaming={false}
-              headingLevelOffset={3}
-            />
-          ) : (
-            <ChatMarkdown
-              text={displayedPlanMarkdown}
-              cwd={cwd}
-              environmentId={environmentId}
-              threadRef={threadRef}
-              isStreaming={false}
-              headingLevelOffset={3}
-            />
-          )}
-          {canCollapse && !expanded ? (
-            <div className="pointer-events-none absolute inset-x-0 bottom-0 h-24 bg-linear-to-t from-card/95 via-card/80 to-transparent" />
-          ) : null}
-        </div>
-        {canCollapse ? (
-          <div className="mt-4 flex justify-center">
-            <Button
-              size="sm"
-              variant="outline"
-              data-scroll-anchor-ignore
-              onClick={() => setExpanded((value) => !value)}
-            >
-              {expanded ? "Collapse plan" : "Expand plan"}
-            </Button>
-          </div>
+        {preamble.length > 0 ? (
+          <ChatMarkdown
+            text={preamble}
+            cwd={cwd}
+            environmentId={environmentId}
+            threadRef={threadRef}
+            isStreaming={false}
+            headingLevelOffset={3}
+          />
+        ) : null}
+        {sections.length > 0 ? (
+          <>
+            <div className="flex items-center justify-end gap-1">
+              <Button
+                size="xs"
+                variant="ghost"
+                data-scroll-anchor-ignore
+                onClick={() => setExpandedSections(new Set(sections.map((_, index) => index)))}
+              >
+                Expand all
+              </Button>
+              <Button
+                size="xs"
+                variant="ghost"
+                data-scroll-anchor-ignore
+                onClick={() => setExpandedSections(EMPTY_EXPANDED_SECTIONS)}
+              >
+                Collapse all
+              </Button>
+            </div>
+            <div className="mt-1 divide-y divide-border/60">
+              {sections.map((section, index) => {
+                const expanded = expandedSections.has(index);
+                return (
+                  <div key={`${index}:${section.heading}`}>
+                    <button
+                      type="button"
+                      className="flex w-full cursor-pointer items-center gap-2 rounded-md py-2 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                      aria-expanded={expanded}
+                      data-scroll-anchor-ignore
+                      onClick={() => toggleSection(index)}
+                    >
+                      <ChevronDownIcon
+                        aria-hidden="true"
+                        className={cn(
+                          "size-4 shrink-0 text-muted-foreground transition-transform",
+                          !expanded && "-rotate-90",
+                        )}
+                      />
+                      <span className="min-w-0 flex-1 truncate text-sm font-medium text-foreground">
+                        {section.heading}
+                      </span>
+                    </button>
+                    {expanded && section.body.length > 0 ? (
+                      <div className="pb-3 pl-6">
+                        <ChatMarkdown
+                          text={section.body}
+                          cwd={cwd}
+                          environmentId={environmentId}
+                          threadRef={threadRef}
+                          isStreaming={false}
+                          headingLevelOffset={3}
+                        />
+                      </div>
+                    ) : null}
+                  </div>
+                );
+              })}
+            </div>
+          </>
         ) : null}
       </div>
+      {onApproveAndExecute || onRequestChanges ? (
+        <div className="mt-4 flex flex-wrap items-center justify-end gap-2 border-t border-border/60 pt-4">
+          {onRequestChanges ? (
+            <Button
+              variant="outline"
+              size="sm"
+              data-scroll-anchor-ignore
+              disabled={isApproving}
+              onClick={onRequestChanges}
+            >
+              Request changes
+            </Button>
+          ) : null}
+          {onApproveAndExecute ? (
+            <Button
+              size="sm"
+              data-scroll-anchor-ignore
+              disabled={isApproving}
+              onClick={handleApproveAndExecute}
+            >
+              {isApproving ? "Sending..." : "Approve and execute"}
+            </Button>
+          ) : null}
+        </div>
+      ) : null}
 
       <Dialog
         open={isSaveDialogOpen}
