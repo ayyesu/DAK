@@ -23,12 +23,17 @@ const makeSecretStore = () => {
 };
 
 /** Answers every MCP handshake with a plain JSON-RPC result, or the given status. */
-const makeHttpClient = (status = 200, seenAuthorization?: Array<string | undefined>) =>
+const makeHttpClient = (
+  status = 200,
+  seenAuthorization?: Array<string | undefined>,
+  seenContentType?: Array<string | undefined>,
+) =>
   Layer.succeed(
     HttpClient.HttpClient,
     HttpClient.make((request) =>
       Effect.sync(() => {
         seenAuthorization?.push(request.headers.authorization);
+        seenContentType?.push(request.headers["content-type"]);
       }).pipe(
         Effect.as(
           HttpClientResponse.fromWeb(
@@ -42,12 +47,16 @@ const makeHttpClient = (status = 200, seenAuthorization?: Array<string | undefin
     ),
   );
 
-const layerFor = (status = 200, seenAuthorization?: Array<string | undefined>) =>
+const layerFor = (
+  status = 200,
+  seenAuthorization?: Array<string | undefined>,
+  seenContentType?: Array<string | undefined>,
+) =>
   McpConnectors.make.pipe(
     Effect.map((service) => service),
     Layer.effect(McpConnectors.McpConnectors),
     Layer.provide(makeSecretStore()),
-    Layer.provide(makeHttpClient(status, seenAuthorization)),
+    Layer.provide(makeHttpClient(status, seenAuthorization, seenContentType)),
     Layer.provide(NodeCrypto.layer),
   );
 
@@ -143,6 +152,20 @@ describe("McpConnectors", () => {
       assert.strictEqual(listed.connectors.length, 1);
       assert.strictEqual(listed.checking, false);
     }).pipe(Effect.provide(layerFor())),
+  );
+
+  it.effect("sends connector requests as JSON, not the octet-stream body default", () =>
+    Effect.gen(function* () {
+      const seenContentType: Array<string | undefined> = [];
+      yield* Effect.gen(function* () {
+        const connectors = yield* McpConnectors.McpConnectors;
+        yield* connectors.connect({ url: LOCAL, name: "Local" });
+      }).pipe(Effect.provide(layerFor(200, undefined, seenContentType)));
+      // Real MCP servers answer 415 to an octet-stream body; the mock above
+      // accepted anything, which is how this shipped.
+      assert.isTrue(seenContentType.length > 0);
+      assert.isTrue(seenContentType.every((value) => value === "application/json"));
+    }),
   );
 
   it.effect("returns one row when the same URL is connected concurrently", () =>

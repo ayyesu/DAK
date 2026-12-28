@@ -217,6 +217,19 @@ Provider commands must start the message to run. DAK commands such as
 Send `/compact` in an existing conversation to reduce context usage when the
 provider supports it. Web and desktop also offer compaction from the context meter.
 
+## Connect services
+
+Type `/mcp`, use the plug button in the composer, or ask the agent to connect
+something ("connect Notion", "add Google Calendar") and the same connector
+panel opens in chat with the right sign-in, token, or URL field inlined —
+never paste a token into the chat itself. **Settings → Connectors** manages
+the same connectors for every environment, including searchable presets such
+as the Google Workspace services, Notion, and Render. Most agents pick a new
+connector up on your next message; Pi and Copilot load MCP servers only when
+a session starts, so begin a new agent session there (see **Restart agent
+session** above). Disconnecting from either place stops the agent receiving
+its tools from the next session or message onward.
+
 ## Goals
 
 With Codex and Claude, send `/goal` followed by what "done" means, for example

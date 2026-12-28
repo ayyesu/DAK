@@ -57,13 +57,82 @@ export const MCP_CONNECTOR_PRESETS: ReadonlyArray<McpConnectorPreset> = [
     auth: "oauth",
   },
   { presetId: "neon", name: "Neon", url: "https://mcp.neon.tech/mcp", auth: "oauth" },
+  { presetId: "notion", name: "Notion", url: "https://mcp.notion.com/mcp", auth: "oauth" },
+  { presetId: "render", name: "Render", url: "https://mcp.render.com/mcp", auth: "oauth" },
+  // Google Workspace (official MCP endpoints)
+  {
+    presetId: "google-gmail",
+    name: "Gmail",
+    url: "https://gmailmcp.googleapis.com/mcp/v1",
+    auth: "oauth",
+  },
+  {
+    presetId: "google-calendar",
+    name: "Google Calendar",
+    url: "https://calendarmcp.googleapis.com/mcp/v1",
+    auth: "oauth",
+  },
+  {
+    presetId: "google-drive",
+    name: "Google Drive",
+    url: "https://drivemcp.googleapis.com/mcp/v1",
+    auth: "oauth",
+  },
+  {
+    presetId: "google-docs",
+    name: "Google Docs",
+    url: "https://docsmcp.googleapis.com/mcp/v1",
+    auth: "oauth",
+  },
+  {
+    presetId: "google-sheets",
+    name: "Google Sheets",
+    url: "https://sheetsmcp.googleapis.com/mcp/v1",
+    auth: "oauth",
+  },
+  {
+    presetId: "google-slides",
+    name: "Google Slides",
+    url: "https://slidesmcp.googleapis.com/mcp/v1",
+    auth: "oauth",
+  },
+  {
+    presetId: "google-chat",
+    name: "Google Chat",
+    url: "https://chatmcp.googleapis.com/mcp/v1",
+    auth: "oauth",
+  },
+  {
+    presetId: "google-tasks",
+    name: "Google Tasks",
+    url: "https://tasksmcp.googleapis.com/mcp/v1",
+    auth: "oauth",
+  },
+  {
+    presetId: "google-contacts",
+    name: "Google Contacts",
+    url: "https://people.googleapis.com/mcp/v1",
+    auth: "oauth",
+  },
+  {
+    presetId: "google-classroom",
+    name: "Google Classroom",
+    url: "https://classroommcp.googleapis.com/mcp/v1",
+    auth: "oauth",
+  },
+  {
+    presetId: "google-workspace",
+    name: "Google Workspace Search",
+    url: "https://workspacemcp.googleapis.com/mcp/v1",
+    auth: "oauth",
+  },
 ];
 
 /**
  * Providers whose adapters inject connector servers into their sessions, with
- * the names people know them by. A provider is listed only once its adapter
- * calls `connectorMcpServers`: ACP agents, Pi, Grok, Antigravity, and
- * OpenCode 2 do not receive connectors yet.
+ * the names people know them by. Every current adapter calls
+ * `connectorMcpServers` (ACP-family through the stdio bridge, Pi through its
+ * extension, OpenCode 2 through its per-turn MCP registration).
  */
 export const MCP_CONNECTOR_PROVIDER_LABELS = {
   claude: "Claude",
@@ -71,6 +140,9 @@ export const MCP_CONNECTOR_PROVIDER_LABELS = {
   cursor: "Cursor",
   opencode: "OpenCode",
   muse: "Muse",
+  pi: "Pi",
+  grok: "Grok",
+  antigravity: "Antigravity",
 } as const;
 
 const MCP_CONNECTOR_URL_MAX_LENGTH = 2_048;

@@ -153,7 +153,7 @@ export const providerForwardHeaders = (
 };
 
 export type ProbeOutcome =
-  | { readonly kind: "open" }
+  | { readonly kind: "open"; readonly tools?: ReadonlyArray<string> }
   | { readonly kind: "needs-sign-in" }
   | { readonly kind: "unreachable"; readonly detail: string }
   | { readonly kind: "invalid"; readonly detail: string };
@@ -204,6 +204,51 @@ const initializeBody = JSON.stringify({
     clientInfo: { name: "dak", version: "1.0.0" },
   },
 });
+
+const initializedNotificationBody = JSON.stringify({
+  jsonrpc: "2.0",
+  method: "notifications/initialized",
+});
+
+const parseToolPage = (
+  status: number,
+  contentType: string,
+  body: Uint8Array,
+  requestId: number,
+): { readonly names: ReadonlyArray<string>; readonly nextCursor?: string } | undefined => {
+  if (status < 200 || status >= 300) return undefined;
+  const messages = contentType.includes("text/event-stream")
+    ? parseSseData(body)
+    : (() => {
+        try {
+          return [JSON.parse(utf8(body)) as unknown];
+        } catch {
+          return [] as unknown[];
+        }
+      })();
+  for (const message of messages) {
+    if (!isRecord(message) || message.id !== requestId || !isRecord(message.result)) continue;
+    const tools = message.result.tools;
+    if (!Array.isArray(tools)) return undefined;
+    const names = tools.flatMap((tool) =>
+      isRecord(tool) && typeof tool.name === "string" && tool.name.length > 0 ? [tool.name] : [],
+    );
+    const nextCursor = message.result.nextCursor;
+    return {
+      names,
+      ...(typeof nextCursor === "string" && nextCursor.length > 0 ? { nextCursor } : {}),
+    };
+  }
+  return undefined;
+};
+
+const toolsListPageBody = (requestId: number, cursor: string | undefined): string =>
+  JSON.stringify({
+    jsonrpc: "2.0",
+    id: requestId,
+    method: "tools/list",
+    params: cursor === undefined ? {} : { cursor },
+  });
 
 const initializeSucceeded = (status: number, contentType: string, body: Uint8Array): boolean => {
   if (status < 200 || status >= 300) return false;
@@ -276,9 +321,63 @@ export const probe: (
         detail: `unexpected content type (${contentType || "none"})`,
       } as const;
     }
+    // Best-effort tools/list gives the UI something real to show; failure must
+    // not turn a working connector into an error. Stateless servers never
+    // assign a session id, so the notification and listing run with or
+    // without one (the header is simply omitted then). Pagination is
+    // followed for a bounded number of pages, and the names are capped so a
+    // hostile or buggy server cannot bloat every connectors payload.
+    const sessionId = response.headers["mcp-session-id"];
+    const sessionProbeHeaders = {
+      accept: MCP_ACCEPT,
+      "content-type": "application/json",
+      ...(sessionId === undefined ? {} : { "mcp-session-id": sessionId }),
+      "mcp-protocol-version": PROBE_PROTOCOL_VERSION,
+      ...(authorizationToken === undefined
+        ? {}
+        : { authorization: `Bearer ${authorizationToken}` }),
+    };
+    yield* outboundFetch({
+      url,
+      method: "POST",
+      headers: sessionProbeHeaders,
+      body: new TextEncoder().encode(initializedNotificationBody),
+      timeoutMs: 3_000,
+      maxResponseBytes: MCP_CONNECTOR_MAX_RESPONSE_BYTES,
+    }).pipe(Effect.ignore);
+    let tools: ReadonlyArray<string> | undefined;
+    {
+      const collected: Array<string> = [];
+      let cursor: string | undefined;
+      let listedAny = false;
+      for (let page = 0; page < 5; page += 1) {
+        const requestId = 2 + page;
+        const body = toolsListPageBody(requestId, cursor);
+        const listed = yield* outboundFetch({
+          url,
+          method: "POST",
+          headers: sessionProbeHeaders,
+          body: new TextEncoder().encode(body),
+          timeoutMs: 10_000,
+          maxResponseBytes: MCP_CONNECTOR_MAX_RESPONSE_BYTES,
+        }).pipe(Effect.option);
+        if (listed._tag !== "Some") break;
+        const parsed = parseToolPage(
+          listed.value.status,
+          listed.value.headers["content-type"] ?? "",
+          listed.value.body,
+          requestId,
+        );
+        if (parsed === undefined) break;
+        listedAny = true;
+        collected.push(...parsed.names);
+        cursor = parsed.nextCursor;
+        if (cursor === undefined) break;
+      }
+      if (listedAny) tools = collected.slice(0, 200);
+    }
     // Ending the probe session keeps a well-behaved server from holding one open
     // per health check; a server that never assigned a session ignores this.
-    const sessionId = response.headers["mcp-session-id"];
     if (sessionId !== undefined) {
       yield* outboundFetch({
         url,
@@ -293,7 +392,7 @@ export const probe: (
         maxResponseBytes: MCP_CONNECTOR_MAX_RESPONSE_BYTES,
       }).pipe(Effect.ignore);
     }
-    return { kind: "open" } as const;
+    return { kind: "open", ...(tools === undefined ? {} : { tools }) } as const;
   },
 );
 

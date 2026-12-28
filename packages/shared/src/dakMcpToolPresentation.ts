@@ -39,6 +39,7 @@ export type DakMcpToolSummaryAction =
   | "question-read"
   | "question-respond"
   | "secret-request"
+  | "connector-request"
   | "worktree-handoff"
   | "worktree-list"
   | "worktree-status"
@@ -157,6 +158,7 @@ const DAK_MCP_TOOLS: Readonly<Record<string, DakMcpToolDefinition>> = {
     "schedule-delete",
   ),
   request_secret: tool(["Ask for", "Asking for", "Asked for", "a secret"], "secret-request"),
+  request_connector: tool(["Connect", "Connecting", "Connect", "a service"], "connector-request"),
   create_threads: tool(["Create", "Creating", "Created", "DAK threads"], "thread-create"),
   dak_thread_start: tool(["Start", "Starting", "Started", "a DAK thread"], "thread-create"),
   dak_thread_list: tool(["List", "Listing", "Listed", "DAK threads"], "thread-list"),

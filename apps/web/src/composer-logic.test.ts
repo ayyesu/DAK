@@ -821,22 +821,26 @@ describe("parseStandaloneComposerSlashCommand", () => {
 
 describe("resolveComposerShortcutHints", () => {
   const base = { commandPaletteShortcut: "Ctrl+K", platform: "Win32" };
+  const triggerHints = ["/ for commands", "@ for files", "$ for skills"];
 
   it("names the key that actually sends", () => {
     expect(resolveComposerShortcutHints({ ...base, sendShortcut: "enter" })).toEqual([
       "Enter to send",
       "Shift+Enter for a new line",
-      "Ctrl+K for commands",
+      "Ctrl+K command palette",
+      ...triggerHints,
     ]);
     expect(resolveComposerShortcutHints({ ...base, sendShortcut: "mod-enter" })).toEqual([
       "Ctrl+Enter to send",
       "Enter for a new line",
-      "Ctrl+K for commands",
+      "Ctrl+K command palette",
+      ...triggerHints,
     ]);
     expect(resolveComposerShortcutHints({ ...base, sendShortcut: "mod-enter-multiline" })).toEqual([
       "Enter to send",
       "Ctrl+Enter for a multiline prompt",
-      "Ctrl+K for commands",
+      "Ctrl+K command palette",
+      ...triggerHints,
     ]);
   });
 
@@ -844,7 +848,8 @@ describe("resolveComposerShortcutHints", () => {
     expect(resolveComposerShortcutHints({ ...base, sendShortcut: undefined })).toEqual([
       "Enter to send",
       "Shift+Enter for a new line",
-      "Ctrl+K for commands",
+      "Ctrl+K command palette",
+      ...triggerHints,
     ]);
   });
 
@@ -855,7 +860,7 @@ describe("resolveComposerShortcutHints", () => {
         commandPaletteShortcut: "⌘K",
         platform: "MacIntel",
       }),
-    ).toEqual(["Enter to send", "⇧Enter for a new line", "⌘K for commands"]);
+    ).toEqual(["Enter to send", "⇧Enter for a new line", "⌘K command palette", ...triggerHints]);
   });
 
   it("drops the command palette hint when the command is unbound", () => {
@@ -865,6 +870,6 @@ describe("resolveComposerShortcutHints", () => {
         commandPaletteShortcut: null,
         sendShortcut: "enter",
       }),
-    ).toEqual(["Enter to send", "Shift+Enter for a new line"]);
+    ).toEqual(["Enter to send", "Shift+Enter for a new line", ...triggerHints]);
   });
 });

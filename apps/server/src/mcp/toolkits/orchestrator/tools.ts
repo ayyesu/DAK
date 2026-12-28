@@ -6,6 +6,8 @@ import {
   OrchestratorMcpDelegateTaskResult,
   OrchestratorMcpDeleteScheduledTaskInput,
   OrchestratorMcpDeleteScheduledTaskResult,
+  OrchestratorMcpRequestConnectorInput,
+  OrchestratorMcpRequestConnectorResult,
   OrchestratorMcpRequestSecretInput,
   OrchestratorMcpRequestSecretResult,
   OrchestratorMcpFailure,
@@ -151,6 +153,18 @@ const DeleteScheduledTaskTool = Tool.make("delete_scheduled_task", {
   .annotate(Tool.Title, "Delete a scheduled task")
   .annotate(Tool.Destructive, true);
 
+const RequestConnectorTool = Tool.make("request_connector", {
+  description:
+    "Show an inline connector card in this thread so the user can connect a service (MCP connector) without leaving chat. Call this when the user asks to connect/add/link/sign in to a service or tool (e.g. 'connect Notion', 'add Google Calendar', 'connect my Linear', or gives an MCP URL). Pass the user's request as query. The card renders the right connect action (OAuth, token, or URL) and stays in sync with Settings > Connectors. Do NOT ask the user to paste secrets into chat; use this card (or request_secret for non-connector secrets). After the user connects, the connector is available for future messages (some providers pick it up on the next message).",
+  parameters: OrchestratorMcpRequestConnectorInput,
+  success: OrchestratorMcpRequestConnectorResult,
+  failure: OrchestratorMcpFailure,
+  failureMode: "return",
+  dependencies,
+})
+  .annotate(Tool.Title, "Connect a service")
+  .annotate(Tool.Readonly, true);
+
 const RequestSecretTool = Tool.make("request_secret", {
   description:
     "Ask the user for a secret (a token, API key, signing secret, password) through a private card in this thread, and wait for them to answer. The value is kept by the app and NEVER returned to you or shown in the transcript. When saved, the result carries a secretRef: pass it to a tool that accepts one (e.g. schedule_task's signature.secretRef). It works once. Never ask for secrets in chat, and never invent one.",
@@ -266,6 +280,7 @@ export const OrchestratorToolkit = Toolkit.make(
   UpdateScheduledTaskTool,
   DeleteScheduledTaskTool,
   RequestSecretTool,
+  RequestConnectorTool,
   CreateThreadsTool,
   ThreadListTool,
   ThreadReadTool,

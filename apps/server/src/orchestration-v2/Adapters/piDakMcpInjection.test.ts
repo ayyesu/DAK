@@ -7,6 +7,7 @@ import * as FileSystem from "effect/FileSystem";
 import {
   PI_DAK_MCP_EXTENSION_FILENAME,
   DAK_MCP_BEARER_ENV,
+  DAK_MCP_CONNECTORS_ENV,
   DAK_MCP_URL_ENV,
   DAK_PI_RUNTIME_MODE_ENV,
 } from "./piDakMcpExtensionSource.ts";
@@ -88,6 +89,40 @@ describe("pi DAK MCP injection", () => {
     assert.equal(permissionOnly.env[DAK_PI_RUNTIME_MODE_ENV], "auto-accept-edits");
   });
 
+  it("passes connector endpoints to the extension only with a session", () => {
+    const connectors = [
+      {
+        name: "context7_connector",
+        url: "http://127.0.0.1:43123/mcp/connectors/context7-0123456789ab",
+      },
+    ];
+    const launch = buildPiRpcLaunch({
+      launchArgs: [],
+      environment: { [DAK_MCP_CONNECTORS_ENV]: "stale" },
+      mcpSession,
+      mcpConnectors: connectors,
+      extensionPath: "/tmp/cache/pi-dak-mcp-extension.ts",
+    });
+    assert.equal(launch.env[DAK_MCP_CONNECTORS_ENV], JSON.stringify(connectors));
+
+    const withoutSession = buildPiRpcLaunch({
+      launchArgs: [],
+      environment: { [DAK_MCP_CONNECTORS_ENV]: "stale" },
+      mcpSession: undefined,
+      mcpConnectors: connectors,
+      extensionPath: "/tmp/cache/pi-dak-mcp-extension.ts",
+    });
+    assert.isUndefined(withoutSession.env[DAK_MCP_CONNECTORS_ENV]);
+
+    const withoutConnectors = buildPiRpcLaunch({
+      launchArgs: [],
+      environment: {},
+      mcpSession,
+      extensionPath: "/tmp/cache/pi-dak-mcp-extension.ts",
+    });
+    assert.isUndefined(withoutConnectors.env[DAK_MCP_CONNECTORS_ENV]);
+  });
+
   it("falls back to Pi's first supported mode for legacy auto threads", () => {
     const launch = buildPiRpcLaunch({
       launchArgs: [],
@@ -161,7 +196,8 @@ describe("pi DAK MCP injection", () => {
       assert.include(mcpSource, "Allow ${event.toolName}?");
       assert.include(mcpSource, '"mcp-protocol-version"');
       assert.include(mcpSource, '"tools/call"');
-      assert.include(mcpSource, "mcp__dak__");
+      assert.include(mcpSource, "mcp__${serverName}__${name}");
+      assert.include(mcpSource, '"DAK_MCP_CONNECTORS"');
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   );
 });

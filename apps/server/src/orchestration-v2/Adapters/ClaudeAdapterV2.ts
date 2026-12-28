@@ -926,6 +926,7 @@ export const CLAUDE_DAK_MCP_TOOL_WILDCARD = "mcp__dak__*";
 export const CLAUDE_READ_ONLY_DAK_MCP_ALLOWED_TOOLS: ReadonlyArray<string> = [
   "mcp__dak__orchestrator_capabilities",
   "mcp__dak__list_scheduled_tasks",
+  "mcp__dak__request_connector",
   "mcp__dak__dak_thread_list",
   "mcp__dak__dak_thread_wait",
   "mcp__dak__dak_pending_request_list",

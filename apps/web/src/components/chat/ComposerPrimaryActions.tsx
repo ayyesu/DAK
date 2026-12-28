@@ -336,7 +336,7 @@ export const ComposerPrimaryActions = memo(function ComposerPrimaryActions({
       className={cn(
         // An iMessage-style round accent: the one unmistakably primary control,
         // lifting on the macOS ease rather than a linear snap.
-        "relative isolate flex h-9 w-9 items-center justify-center overflow-hidden rounded-full shadow-xs transition-all duration-(--duration-macos-fast) ease-(--ease-macos) enabled:cursor-pointer enabled:inset-shadow-control-highlight hover:scale-110 active:scale-95 active:inset-shadow-control-pressed active:shadow-none disabled:pointer-events-none disabled:opacity-64 disabled:shadow-none disabled:hover:scale-100 sm:h-8 sm:w-8 [&_svg]:pointer-events-none",
+        "relative isolate flex h-9 w-9 items-center justify-center overflow-hidden rounded-3xl shadow-xs transition-all duration-(--duration-macos-fast) ease-(--ease-macos) enabled:cursor-pointer enabled:inset-shadow-control-highlight hover:scale-110 active:scale-95 active:inset-shadow-control-pressed active:shadow-none disabled:pointer-events-none disabled:opacity-64 disabled:shadow-none disabled:hover:scale-100 sm:h-8 sm:w-8 [&_svg]:pointer-events-none",
         stageBackdropVariant
           ? "bg-transparent text-white enabled:shadow-black/24 enabled:hover:brightness-110"
           : "bg-message-action text-message-action-foreground enabled:shadow-message-action/24 hover:bg-message-action-hover",

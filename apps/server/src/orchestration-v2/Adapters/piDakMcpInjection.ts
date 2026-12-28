@@ -7,6 +7,7 @@ import {
   PI_DAK_MCP_EXTENSION_FILENAME,
   PI_DAK_MCP_EXTENSION_SOURCE,
   DAK_MCP_BEARER_ENV,
+  DAK_MCP_CONNECTORS_ENV,
   DAK_MCP_URL_ENV,
   DAK_PI_RUNTIME_MODE_ENV,
 } from "./piDakMcpExtensionSource.ts";
@@ -251,6 +252,8 @@ export function buildPiRpcLaunch(input: {
   readonly launchArgs: ReadonlyArray<string>;
   readonly environment: NodeJS.ProcessEnv;
   readonly mcpSession: McpProviderSessionConfig | undefined;
+  /** Connector endpoints for this thread, sharing the session bearer. */
+  readonly mcpConnectors?: ReadonlyArray<{ readonly name: string; readonly url: string }>;
   readonly extensionPath: string | undefined;
   readonly ephemeral?: boolean;
   readonly disableExtensions?: boolean;
@@ -291,6 +294,7 @@ export function buildPiRpcLaunch(input: {
   // credentials inherited from the server or a parent provider process.
   delete environment[DAK_MCP_URL_ENV];
   delete environment[DAK_MCP_BEARER_ENV];
+  delete environment[DAK_MCP_CONNECTORS_ENV];
 
   return {
     args,
@@ -308,6 +312,9 @@ export function buildPiRpcLaunch(input: {
             [DAK_MCP_BEARER_ENV]: bearerTokenFromAuthorizationHeader(
               input.mcpSession.authorizationHeader,
             ),
+            ...(input.mcpConnectors !== undefined && input.mcpConnectors.length > 0
+              ? { [DAK_MCP_CONNECTORS_ENV]: JSON.stringify(input.mcpConnectors) }
+              : {}),
           }
         : {}),
     },

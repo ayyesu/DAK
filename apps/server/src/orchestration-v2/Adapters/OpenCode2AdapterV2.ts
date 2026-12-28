@@ -77,6 +77,7 @@ import {
   parseOpenCodeModelSlug,
   type OpenCodeRuntimeError,
 } from "../../provider/opencodeRuntime.ts";
+import * as McpConnectorInjection from "../../mcpConnectors/injection.ts";
 import * as McpProviderSession from "../../mcp/McpProviderSession.ts";
 import { buildRuntimeInstructions } from "../../provider/RuntimeInstructions.ts";
 import { dakOrchestrationSystemPrompt } from "../../provider/DakOrchestrationInstructions.ts";
@@ -400,6 +401,16 @@ interface ThreadState {
   mcp:
     | { readonly name: string; readonly directory: string; readonly credential: string }
     | undefined;
+  /** Connector MCP servers as registered for this thread, by server name. */
+  readonly connectorMcps: Map<
+    string,
+    {
+      readonly name: string;
+      readonly directory: string;
+      readonly credential: string;
+      readonly url: string;
+    }
+  >;
   instructions: string | undefined;
 }
 
@@ -940,6 +951,7 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
       stoppedChildren: new Set(),
       strandedSteers: new Set(),
       mcp: undefined,
+      connectorMcps: new Map(),
       instructions: undefined,
     });
 
@@ -2840,7 +2852,10 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
       currentScope = scope;
       yield* Scope.close(previous, Exit.void);
       // A restarted server forgot DAK's MCP servers; the next turn adds them again.
-      for (const state of threads.values()) state.mcp = undefined;
+      for (const state of threads.values()) {
+        state.mcp = undefined;
+        state.connectorMcps.clear();
+      }
       yield* lock.withPermit(reconcile).pipe(Effect.timeout(RECONCILE_TIMEOUT));
       return stream;
     }).pipe(
@@ -3217,13 +3232,20 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
     const removeMcp = (mcp: { readonly name: string; readonly directory: string }) =>
       Effect.suspend(() =>
         client.mcp.remove({ server: mcp.name, location: { directory: mcp.directory } }),
-      ).pipe(Effect.timeout("5 seconds"), Effect.ignore({ log: true }));
+      ).pipe(
+        Effect.timeout("5 seconds"),
+        Effect.as(true),
+        Effect.catchCause(() => Effect.succeed(false)),
+      );
 
     // DAK's MCP registrations outlive a session only on an external server; a
     // spawned one forgets them when it stops.
     yield* Effect.addFinalizer(() =>
       Effect.forEach(
-        [...threads.values()].flatMap((state) => (state.mcp === undefined ? [] : [state.mcp])),
+        [...threads.values()].flatMap((state) => [
+          ...(state.mcp === undefined ? [] : [state.mcp]),
+          ...state.connectorMcps.values(),
+        ]),
         removeMcp,
         { concurrency: 8, discard: true },
       ),
@@ -3283,6 +3305,72 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
           );
         if (added) state.mcp = wanted;
       }
+      // Connector servers follow the same per-turn diff: connect or disconnect
+      // in DAK mid-thread and the next turn's registration catches up. Like
+      // DAK's own server above, a connector that cannot be added must not
+      // fail the turn.
+      const wantedConnectors =
+        mcpSession === undefined || connection.external
+          ? []
+          : McpConnectorInjection.connectorMcpServers(turnInput.threadId);
+      const wantedByName = new Map(
+        wantedConnectors.map((connector) => [connector.serverName, connector]),
+      );
+      const stale = [...state.connectorMcps.values()].filter((registered) => {
+        const connector = wantedByName.get(registered.name);
+        return (
+          connector === undefined ||
+          registered.directory !== directory ||
+          registered.credential !== connector.authorization ||
+          registered.url !== connector.url
+        );
+      });
+      const removedStale = yield* Effect.forEach(stale, (registered) => removeMcp(registered), {
+        concurrency: 8,
+      });
+      for (const [index, registered] of stale.entries()) {
+        if (removedStale[index] === true) state.connectorMcps.delete(registered.name);
+      }
+      const missing = wantedConnectors.filter(
+        (connector) => !state.connectorMcps.has(connector.serverName),
+      );
+      yield* Effect.forEach(
+        missing,
+        (connector) =>
+          client.mcp
+            .add({
+              server: connector.serverName,
+              location: { directory },
+              config: new Mcp.RemoteConfig({
+                type: "remote",
+                url: connector.url,
+                headers: { Authorization: connector.authorization },
+                oauth: false,
+              }),
+            })
+            .pipe(
+              Effect.timeout(INVENTORY_TIMEOUT),
+              Effect.as(true),
+              Effect.catchCause((cause) =>
+                Effect.logWarning("Could not add a connector MCP server to OpenCode.", {
+                  serverName: connector.serverName,
+                }).pipe(Effect.annotateLogs({ errorTag: causeErrorTag(cause) }), Effect.as(false)),
+              ),
+              Effect.tap((added) =>
+                Effect.sync(() => {
+                  if (added) {
+                    state.connectorMcps.set(connector.serverName, {
+                      name: connector.serverName,
+                      directory,
+                      credential: connector.authorization,
+                      url: connector.url,
+                    });
+                  }
+                }),
+              ),
+            ),
+        { concurrency: 8, discard: true },
+      );
       const instructions = [
         buildRuntimeInstructions({ harness: "OpenCode", model: turnInput.modelSelection.model }),
         dakOrchestrationSystemPrompt(state.mcp !== undefined),
@@ -4006,6 +4094,10 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
             threads.delete(child);
           }
           if (state.mcp !== undefined) yield* removeMcp(state.mcp);
+          yield* Effect.forEach([...state.connectorMcps.values()], removeMcp, {
+            concurrency: 8,
+            discard: true,
+          });
         }),
       respondToRuntimeRequest: (requestInput) =>
         Effect.gen(function* () {

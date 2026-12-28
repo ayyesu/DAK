@@ -30,6 +30,7 @@ import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as Crypto from "effect/Crypto";
 import * as DateTime from "effect/DateTime";
+import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import { FetchHttpClient, HttpClient } from "effect/http";
@@ -460,6 +461,9 @@ export const make: Effect.Effect<
     lastProbeAt: 0,
   });
   const refreshInFlight = yield* Ref.make(false);
+  const oauthRefreshInFlight = yield* Ref.make(
+    new Map<string, Deferred.Deferred<Option.Option<string>>>(),
+  );
   injection.setConnectedConnectors(injectionEntries(stored));
 
   /** Persists under the ref's semaphore; a disk failure keeps memory authoritative. */
@@ -513,7 +517,7 @@ export const make: Effect.Effect<
     ...(stored.clientSecret === undefined ? {} : { clientSecret: stored.clientSecret }),
   });
 
-  const refreshStoredOAuth = (connector: StoredConnector, force = false) =>
+  const refreshStoredOAuthOnce = (connector: StoredConnector, force = false) =>
     Effect.gen(function* () {
       const stored = connector.oauth;
       if (stored?.refreshToken === undefined) return Option.none<string>();
@@ -571,6 +575,64 @@ export const make: Effect.Effect<
       return Option.some(tokens.value.accessToken);
     });
 
+  /**
+   * Single-flight wrapper around the refresh: concurrent callers for one
+   * connector share one token-endpoint call, so a rotating refresh token is
+   * never presented twice (reuse detection may read that as theft and revoke
+   * the whole token family).
+   */
+  const refreshStoredOAuth = (connector: StoredConnector, force = false) =>
+    Effect.gen(function* () {
+      let current = connector;
+      let mustForce = force;
+      for (let attempt = 0; attempt < 3; attempt += 1) {
+        const stored = current.oauth;
+        if (stored?.refreshToken === undefined) return Option.none<string>();
+        if (!mustForce && stored.accessToken !== undefined) {
+          const nowMs = yield* Clock.currentTimeMillis;
+          if (stored.expiresAtMs === undefined || stored.expiresAtMs > nowMs + 30_000) {
+            return Option.some(stored.accessToken);
+          }
+        }
+        const deferred = yield* Deferred.make<Option.Option<string>>();
+        const existing = yield* Ref.modify(oauthRefreshInFlight, (inFlight) => {
+          const claimed = inFlight.get(current.connectorId);
+          if (claimed !== undefined) return [claimed, inFlight] as const;
+          return [undefined, new Map(inFlight).set(current.connectorId, deferred)] as const;
+        });
+        if (existing !== undefined) {
+          const joined = yield* Deferred.await(existing);
+          if (!force) return joined;
+          const fresh = (yield* SynchronizedRef.get(stateRef)).connectors.find(
+            (candidate) => candidate.connectorId === current.connectorId,
+          );
+          if (
+            fresh?.oauth?.accessToken === undefined ||
+            fresh.oauth.accessToken !== Option.getOrUndefined(joined)
+          ) {
+            return joined;
+          }
+          const nowMs = yield* Clock.currentTimeMillis;
+          if (fresh.oauth.expiresAtMs !== undefined && fresh.oauth.expiresAtMs > nowMs + 30_000) {
+            return joined;
+          }
+          current = fresh;
+          mustForce = true;
+          continue;
+        }
+        const settled = yield* refreshStoredOAuthOnce(current, mustForce).pipe(Effect.option);
+        const result = Option.getOrElse(settled, () => Option.none<string>());
+        yield* Deferred.succeed(deferred, result).pipe(Effect.ignore);
+        yield* Ref.update(oauthRefreshInFlight, (inFlight) => {
+          const next = new Map(inFlight);
+          if (next.get(current.connectorId) === deferred) next.delete(current.connectorId);
+          return next;
+        });
+        return result;
+      }
+      return Option.none<string>();
+    });
+
   /** The credential DAK sends for this connector right now, refreshing if needed. */
   const effectiveAccessToken = (connector: StoredConnector) =>
     Effect.gen(function* () {
@@ -587,6 +649,25 @@ export const make: Effect.Effect<
       return connector.authorizationToken === undefined
         ? Option.none<string>()
         : Option.some(connector.authorizationToken);
+    });
+
+  /**
+   * Probe, and when the answer is "needs sign-in" but a refresh token is
+   * stored, force one refresh and probe again before believing it. This
+   * covers access tokens the server rejected early (unknown expiry, revoked
+   * early) where the cached-token path would otherwise strand the connector
+   * in needs-sign-in with a perfectly good refresh token in hand.
+   */
+  const probeWithForcedRefresh = (connector: StoredConnector, token: string | undefined) =>
+    Effect.gen(function* () {
+      let outcome = yield* probe(connector.url, token);
+      if (outcome.kind === "needs-sign-in" && connector.oauth?.refreshToken !== undefined) {
+        const refreshed = Option.getOrUndefined(yield* refreshStoredOAuth(connector, true));
+        if (refreshed !== undefined && refreshed !== token) {
+          outcome = yield* probe(connector.url, refreshed);
+        }
+      }
+      return outcome;
     });
 
   const escapeHtml = (value: string): string =>
@@ -606,6 +687,7 @@ export const make: Effect.Effect<
         `<!doctype html><title>${title}</title><body style="font-family:system-ui;padding:2rem"><h1>${title}</h1><p>${body}</p></body>`,
       );
     };
+    let pendingConnectorId: string | undefined;
     try {
       const url = new URL(request.url ?? "/", "http://127.0.0.1");
       if (url.pathname !== "/mcp-connectors/oauth/callback") {
@@ -632,6 +714,7 @@ export const make: Effect.Effect<
         return;
       }
       const stored = connector.oauth;
+      pendingConnectorId = connector.connectorId;
       if (stored.pendingVerifier === undefined) {
         reply(
           400,
@@ -664,6 +747,24 @@ export const make: Effect.Effect<
             ] as const,
         );
       });
+      if (stored.pendingStartedAtMs !== undefined) {
+        const callbackNowMs = await Effect.runPromise(Clock.currentTimeMillis);
+        // The callback runs on a bare runtime while the flow was stamped by
+        // the service runtime's Clock; only a real-epoch stamp has a
+        // meaningful age (epoch-starting clocks, e.g. test clocks, do not).
+        if (
+          stored.pendingStartedAtMs > 1_000_000_000_000 &&
+          callbackNowMs - stored.pendingStartedAtMs > OAUTH_PENDING_TTL_MS
+        ) {
+          await Effect.runPromise(clearPending);
+          reply(
+            400,
+            "This sign-in link is no longer valid",
+            "Start the connection again from DAK Settings.",
+          );
+          return;
+        }
+      }
       if (code === null) {
         await Effect.runPromise(clearPending);
         reply(400, "Sign-in was cancelled", "You can try connecting again from DAK Settings.");
@@ -733,6 +834,29 @@ export const make: Effect.Effect<
         "You can close this tab and return to DAK. New agent sessions will receive its tools.",
       );
     } catch {
+      if (pendingConnectorId !== undefined) {
+        const targetId = pendingConnectorId;
+        await Effect.runPromise(
+          commit(
+            (connectors) =>
+              [
+                undefined,
+                connectors.map((candidate) => {
+                  if (candidate.connectorId !== targetId || candidate.oauth === undefined) {
+                    return candidate;
+                  }
+                  const {
+                    pendingState: _s,
+                    pendingVerifier: _v,
+                    pendingStartedAtMs: _t,
+                    ...rest
+                  } = candidate.oauth;
+                  return { ...candidate, oauth: rest };
+                }),
+              ] as const,
+          ).pipe(Effect.ignore),
+        ).catch(() => undefined);
+      }
       reply(
         500,
         "Sign-in could not be finished",
@@ -791,6 +915,38 @@ export const make: Effect.Effect<
     Effect.gen(function* () {
       const callback = yield* ensureCallbackServer;
       const existingOAuth = input.existing?.oauth;
+      if (
+        existingOAuth?.pendingState !== undefined &&
+        existingOAuth.pendingVerifier !== undefined &&
+        existingOAuth.pendingStartedAtMs !== undefined &&
+        existingOAuth.redirectUri === callback.redirectUri &&
+        input.existing !== undefined
+      ) {
+        const nowMs = yield* Clock.currentTimeMillis;
+        if (nowMs - existingOAuth.pendingStartedAtMs <= OAUTH_PENDING_TTL_MS) {
+          const current = (yield* SynchronizedRef.get(stateRef)).connectors.find(
+            (candidate) => candidate.connectorId === input.existing?.connectorId,
+          );
+          if (current?.oauth?.pendingState === existingOAuth.pendingState) {
+            const digest = yield* crypto
+              .digest("SHA-256", new TextEncoder().encode(existingOAuth.pendingVerifier))
+              .pipe(Effect.orDie);
+            const authorizationUrl = oauth.buildAuthorizationUrl({
+              discovery: {
+                authorizationEndpoint: existingOAuth.authorizationEndpoint,
+                tokenEndpoint: existingOAuth.tokenEndpoint,
+              },
+              clientId: existingOAuth.clientId,
+              redirectUri: callback.redirectUri,
+              state: existingOAuth.pendingState,
+              codeChallenge: Buffer.from(digest).toString("base64url"),
+              resource: input.url,
+              ...(existingOAuth.scope === undefined ? {} : { scope: existingOAuth.scope }),
+            });
+            return { connector: toWireConnector(current), authorizationUrl };
+          }
+        }
+      }
       let base: StoredOAuth;
       if (
         existingOAuth !== undefined &&
@@ -1159,14 +1315,23 @@ export const make: Effect.Effect<
     if (!claimed) return;
     const applyResults = Effect.gen(function* () {
       const snapshot = (yield* SynchronizedRef.get(stateRef)).connectors;
-      const statuses = new Map(
+      const snapshotUpdatedAt = new Map(
+        snapshot.map((connector) => [connector.connectorId, connector.updatedAt] as const),
+      );
+      const results = new Map(
         yield* Effect.forEach(
           snapshot,
           (connector) =>
             Effect.gen(function* () {
               const token = Option.getOrUndefined(yield* effectiveAccessToken(connector));
-              const outcome = yield* probe(connector.url, token);
-              return [connector.connectorId, probeStatus(outcome)] as const;
+              const outcome = yield* probeWithForcedRefresh(connector, token);
+              return [
+                connector.connectorId,
+                {
+                  status: probeStatus(outcome),
+                  tools: outcome.kind === "open" ? outcome.tools : null,
+                },
+              ] as const;
             }),
           { concurrency: 4 },
         ),
@@ -1175,10 +1340,28 @@ export const make: Effect.Effect<
       yield* SynchronizedRef.modifyEffect(stateRef, (state) =>
         Effect.gen(function* () {
           const connectors = state.connectors.map((connector) => {
-            const status = statuses.get(connector.connectorId);
-            return status !== undefined && status !== connector.status
-              ? { ...connector, status, updatedAt: DateTime.formatIso(probed) }
-              : connector;
+            const result = results.get(connector.connectorId);
+            if (result === undefined) return connector;
+            // A connect/callback/disconnect that landed mid-probe wins over
+            // this stale result for the same row.
+            if (connector.updatedAt !== snapshotUpdatedAt.get(connector.connectorId)) {
+              return connector;
+            }
+            const tools = result.tools === null ? undefined : (result.tools ?? connector.tools);
+            const sameTools =
+              tools === connector.tools ||
+              (tools !== undefined &&
+                connector.tools !== undefined &&
+                tools.length === connector.tools.length &&
+                tools.every((tool, index) => tool === connector.tools?.[index]));
+            if (result.status === connector.status && sameTools) return connector;
+            const { tools: _staleTools, ...rest } = connector;
+            return {
+              ...rest,
+              status: result.status,
+              ...(tools === undefined ? {} : { tools }),
+              updatedAt: DateTime.formatIso(probed),
+            };
           });
           const changed = connectors.some(
             (connector, index) => connector !== state.connectors[index],
@@ -1273,7 +1456,7 @@ export const make: Effect.Effect<
           ) ?? existing;
         const effectiveToken =
           authorizationToken ?? Option.getOrUndefined(yield* effectiveAccessToken(currentStored));
-        const outcome = yield* probe(existing.url, effectiveToken);
+        const outcome = yield* probeWithForcedRefresh(currentStored, effectiveToken);
         if (outcome.kind === "needs-sign-in") {
           const started = yield* startOAuthFlow({
             url: existing.url,
@@ -1294,7 +1477,25 @@ export const make: Effect.Effect<
           return { connector: started.connector, authorizationUrl: started.authorizationUrl };
         }
         const status = probeStatus(outcome);
-        yield* updateStatus(existing.connectorId, status);
+        const probedAt = DateTime.formatIso(yield* DateTime.now);
+        yield* commit(
+          (connectors) =>
+            [
+              undefined,
+              connectors.map((connector) => {
+                if (connector.connectorId !== existing.connectorId) return connector;
+                const { tools: _staleTools, ...rest } = connector;
+                const tools =
+                  outcome.kind === "open" ? (outcome.tools ?? connector.tools) : undefined;
+                return {
+                  ...rest,
+                  status,
+                  ...(tools === undefined ? {} : { tools }),
+                  updatedAt: probedAt,
+                };
+              }),
+            ] as const,
+        );
         const current = (yield* SynchronizedRef.get(stateRef)).connectors.find(
           (connector) => connector.connectorId === existing.connectorId,
         );
@@ -1372,6 +1573,7 @@ export const make: Effect.Effect<
           origin: normalized.origin,
           auth: preset?.auth ?? "none",
           status: "connected",
+          ...(outcome.tools === undefined ? {} : { tools: outcome.tools }),
           createdAt: DateTime.formatIso(now),
           updatedAt: DateTime.formatIso(now),
         };

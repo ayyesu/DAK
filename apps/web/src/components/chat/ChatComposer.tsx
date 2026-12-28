@@ -128,6 +128,7 @@ import {
 } from "../../promptStashStore";
 import { ComposerStashBadge } from "./ComposerStashBadge";
 import { ComposerStashMenu } from "./ComposerStashMenu";
+import { McpConnectorsControls } from "~/components/connectors/McpConnectorsControls";
 import { useComposerMenuState } from "./useComposerMenuState";
 import { useComposerTriggerState } from "./useComposerTriggerState";
 import { useComposerFocusState } from "./useComposerFocusState";
@@ -525,7 +526,7 @@ function useComposerRestingTransition(
         element.dataset.modelOnlyStrip === "true";
       const controls = nextIsCollapsed
         ? restingControlsRef.current
-        : element.querySelector<HTMLElement>('[data-chat-composer-controls="left"]');
+        : element.querySelector<HTMLElement>('[data-chat-composer-controls="right"]');
 
       const shell = element.closest<HTMLElement>('[data-slot="composer-shell"]');
       const modelStrip = shell?.querySelector<HTMLElement>('[data-composer-model-strip="true"]');
@@ -786,7 +787,7 @@ function useComposerRestingTransition(
           // and fade in once the geometry has mostly settled.
           const arrivingControls = nextIsCollapsed
             ? restingControlsRef.current
-            : element.querySelector<HTMLElement>('[data-chat-composer-controls="left"]');
+            : element.querySelector<HTMLElement>('[data-chat-composer-controls="right"]');
           if (arrivingControls && !continuousControls) {
             const drift = nextIsCollapsed
               ? -COMPOSER_RESTING_CONTROLS_ARRIVAL_DRIFT_PX
@@ -939,7 +940,7 @@ function useComposerRestingTransition(
       const controlsRect = (
         isCollapsedRef.current
           ? restingControlsRef.current
-          : visibleTransitionElement('[data-chat-composer-controls="left"]')
+          : visibleTransitionElement('[data-chat-composer-controls="right"]')
       )?.getBoundingClientRect();
       previousHeightRef.current = elementRect.height;
       previousContentOffsetsRef.current = {
@@ -1079,9 +1080,12 @@ import { toastManager } from "../ui/toast";
 import { Textarea } from "../ui/textarea";
 import {
   FileIcon,
+  ChevronDownIcon,
   CircleAlertIcon,
+  GitBranchIcon,
   PaperclipIcon,
   PlayIcon,
+  PlugIcon,
   ShieldIcon,
   TargetIcon,
   XIcon,
@@ -1593,6 +1597,16 @@ export interface ChatComposerProps {
   terminalOpen: boolean;
   gitCwd: string | null;
   /**
+   * The checkout target in the footer rail: branch label, dirty marker, and
+   * the picker owned by the view. Null hides the chip.
+   */
+  composerTarget?: {
+    label: string;
+    dirty: boolean;
+    disabled?: boolean;
+    onOpen: () => void;
+  } | null;
+  /**
    * Prompts the slash menu offers beside the built-in commands. A new thread
    * fills this with its starting points; anywhere else it stays empty.
    */
@@ -1745,6 +1759,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     keybindings,
     terminalOpen,
     gitCwd,
+    composerTarget,
     startingPoints,
     pullRequestProjectId,
     pullRequestRepository,
@@ -2430,6 +2445,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   const [isComposerFooterCompact, setIsComposerFooterCompact] = useState(false);
   const [isComposerPrimaryActionsCompact, setIsComposerPrimaryActionsCompact] = useState(false);
   const [isComposerModelPickerOpen, setIsComposerModelPickerOpen] = useState(false);
+  const [isMcpPanelOpen, setIsMcpPanelOpen] = useState(false);
   // The resting footer overlays the input row, so the row must reserve exactly
   // the width those actions take. A fixed reserve goes stale the moment an
   // action is added (the plan toggle, a badge, a wider meter) and the prompt
@@ -2712,6 +2728,13 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
               },
             ] as const)
           : []),
+        {
+          id: "slash:mcp",
+          type: "slash-command",
+          command: "mcp",
+          label: "/mcp",
+          description: "Manage connected MCP servers for this environment",
+        },
       ] satisfies ReadonlyArray<Extract<ComposerCommandItem, { type: "slash-command" }>>;
       const slashMenuSkills = getProviderSkillsForSlashMenu(
         selectedProviderSkills,
@@ -2730,10 +2753,10 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       }));
       // A starting point is a whole prompt rather than a mode: it is listed
       // after the built-ins and inserts its instruction into the composer.
-      const startingPointItems = startingPointsWithoutProviderCommands(
-        startingPoints,
-        providerSlashCommandItems.map((item) => item.command.name),
-      ).map((point) => ({
+      const startingPointItems = startingPointsWithoutProviderCommands(startingPoints, [
+        ...providerSlashCommandItems.map((item) => item.command.name),
+        "mcp",
+      ]).map((point) => ({
         id: `starting-point:${point.command}`,
         type: "starting-point" as const,
         command: point.command,
@@ -2754,10 +2777,12 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
           (skill.scope ? `${skill.scope} skill` : ""),
       }));
       // DAK's own `/goal` (typing `/goal ` in the composer) replaces the
-      // provider's native goal command, so the provider's never appears.
+      // provider's native goal command, so the provider's never appears. The
+      // built-in `/mcp` connector panel claims its name the same way.
       const visibleProviderSlashCommandItems = providerSlashCommandItems.filter(
         (item) =>
           item.command.name.trim().toLowerCase() !== "goal" &&
+          item.command.name.trim().toLowerCase() !== "mcp" &&
           (item.command.name !== "compact" || compactSlashCommandAvailable),
       );
       const slashCommandItems = slashCommandItemsForPromptPosition(
@@ -4014,6 +4039,17 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
           if (applied) {
             setComposerHighlightedItemId(null);
             setIsComposerModelPickerOpen(true);
+          }
+          return;
+        }
+        if (item.command === "mcp") {
+          const applied = applyPromptReplacement(trigger.rangeStart, trigger.rangeEnd, "", {
+            expectedText: snapshot.value.slice(trigger.rangeStart, trigger.rangeEnd),
+            focusEditorAfterReplace: false,
+          });
+          if (applied) {
+            setComposerHighlightedItemId(null);
+            setIsMcpPanelOpen(true);
           }
           return;
         }
@@ -7363,6 +7399,21 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                     </DialogPopup>
                   </Dialog>
                 ) : null}
+                <Dialog open={isMcpPanelOpen} onOpenChange={setIsMcpPanelOpen}>
+                  <DialogPopup
+                    {...composerFloatingLayerProps}
+                    className="max-w-3xl overflow-hidden"
+                  >
+                    <DialogTitle className="sr-only">MCP connectors</DialogTitle>
+                    <div className="max-h-[70vh] overflow-y-auto p-4">
+                      <McpConnectorsControls key={environmentId} environmentId={environmentId} />
+                      <p className="mt-3 text-xs text-muted-foreground">
+                        Changes apply on the next message. Providers that load MCP only when a
+                        session opens may need a new session.
+                      </p>
+                    </div>
+                  </DialogPopup>
+                </Dialog>
                 <ComposerContextActionsContext value={composerContextActions}>
                   <ComposerPromptEditor
                     ariaLabel="Message"
@@ -7425,7 +7476,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                                   ? DISCONNECTED_COMPOSER_PLACEHOLDER
                                   : slashGoalActive || props.goalModeOpen
                                     ? "Describe your goal…"
-                                    : "Ask anything, @tag files/folders, $use skills, or / for commands"
+                                    : "Message the agent"
                     }
                     disabled={
                       isConnecting ||
@@ -7549,7 +7600,6 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                 )}
               >
                 <div
-                  ref={expandedControlsLayout.attachControls}
                   data-chat-composer-controls="left"
                   data-chat-composer-footer-controls="true"
                   className={cn(
@@ -7608,6 +7658,23 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                       </Tooltip>
                     </>
                   ) : null}
+                  <Tooltip>
+                    <TooltipTrigger
+                      render={
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="icon-sm"
+                          onPointerDown={(event) => event.preventDefault()}
+                          onClick={() => setIsMcpPanelOpen(true)}
+                          aria-label="MCP connectors"
+                        />
+                      }
+                    >
+                      <PlugIcon />
+                    </TooltipTrigger>
+                    <TooltipPopup>MCP connectors</TooltipPopup>
+                  </Tooltip>
                   <ComposerFooterPrimaryActions
                     compact={isComposerResting || isComposerPrimaryActionsCompact}
                     canOperateThread={canOperateThread}
