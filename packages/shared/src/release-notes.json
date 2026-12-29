@@ -1,5 +1,30 @@
 [
   {
+    "version": "0.20.1",
+    "highlights": [
+      {
+        "kind": "fix",
+        "title": "Google Workspace connectors really sign you in now",
+        "description": "Gmail, Drive, Docs, Sheets, Slides, Calendar, Chat, Tasks, and Contacts could show as Connected without any sign-in and then fail on first use. They now run a real Google sign-in: Settings → Connectors walks you through creating a free personal Google OAuth client, and DAK keeps the session refreshed instead of asking again every hour."
+      },
+      {
+        "kind": "feature",
+        "title": "Bring your own OAuth app for GitHub, Atlassian, and Render",
+        "description": "These services do not offer automatic OAuth setup, so the connector panel now lets you paste the client ID and secret from an OAuth app you register with them — no environment variables or restarts. If sign-in cannot start, the error now names the exact redirect URI to register."
+      },
+      {
+        "kind": "fix",
+        "title": "Supabase and Atlassian sign-in fixed",
+        "description": "Supabase only issues private OAuth clients and Atlassian publishes no discovery metadata at its API host; both sign-in flows failed before reaching the browser. They now register the client type each server requires and find Atlassian's authorization server correctly."
+      },
+      {
+        "kind": "improvement",
+        "title": "Connector logos in their brand colors",
+        "description": "Service icons in the connector panel now render in each vendor's own colors on a matching tinted tile, so Gmail, Slack, Stripe, and friends are recognizable at a glance instead of identical gray marks."
+      }
+    ]
+  },
+  {
     "version": "0.20.0",
     "highlights": [
       {
