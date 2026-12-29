@@ -73,7 +73,7 @@ const makeOAuthHttpClient = (seen: Array<string>, style: OAuthServerStyle = "leg
  * `standard` mirrors a server that publishes only RFC 8414 metadata (as DAK's own
  * `/mcp` does) and names scopes on the resource; `legacy` is the OIDC-only server.
  */
-type OAuthServerStyle = "legacy" | "standard";
+type OAuthServerStyle = "legacy" | "standard" | "open" | "secret-only" | "cimd";
 
 const routeOAuthRequest = (
   request: HttpClientRequest.HttpClientRequest,
@@ -87,6 +87,10 @@ const routeOAuthRequest = (
       status,
       headers: { "content-type": "application/json", ...extraHeaders },
     });
+  if (url.pathname === "/mcp" && style === "open") {
+    // Google-style MCP endpoint: handshake is public, tool calls still need OAuth.
+    return json({ jsonrpc: "2.0", id: 1, result: { protocolVersion: "2025-06-18" } });
+  }
   if (url.pathname === "/mcp") {
     return request.headers.authorization === "Bearer access-1"
       ? json({ jsonrpc: "2.0", id: 1, result: { protocolVersion: "2025-06-18" } })
@@ -114,16 +118,33 @@ const routeOAuthRequest = (
       token_endpoint_auth_methods_supported: ["none"],
     });
   }
-  if (style === "legacy" && url.pathname === "/as/.well-known/openid-configuration") {
+  if (style !== "standard" && url.pathname === "/as/.well-known/openid-configuration") {
     return json({
       authorization_endpoint: "http://127.0.0.1:9/as/authorize",
       token_endpoint: "http://127.0.0.1:9/as/token",
-      registration_endpoint: "http://127.0.0.1:9/as/register",
-      token_endpoint_auth_methods_supported: ["none"],
+      ...(style === "cimd" ? {} : { registration_endpoint: "http://127.0.0.1:9/as/register" }),
+      ...(style === "cimd" ? { client_id_metadata_document_supported: true } : {}),
+      token_endpoint_auth_methods_supported:
+        style === "secret-only" ? ["client_secret_basic"] : ["none"],
     });
   }
-  if (url.pathname === "/as/register") return json({ client_id: "dak-client" });
+  if (url.pathname === "/as/register") {
+    return style === "secret-only"
+      ? json({
+          client_id: "dak-client",
+          client_secret: "secret-1",
+          token_endpoint_auth_method: "client_secret_basic",
+        })
+      : json({ client_id: "dak-client" });
+  }
   if (url.pathname === "/as/token") {
+    if (
+      style === "secret-only" &&
+      request.headers.authorization !==
+        `Basic ${Buffer.from("dak-client:secret-1").toString("base64")}`
+    ) {
+      return json({ error: "invalid_client" }, 401);
+    }
     return json({ access_token: "access-1", refresh_token: "refresh-1", expires_in: 3600 });
   }
   return new Response("", { status: 404 });
@@ -273,6 +294,251 @@ describe("McpConnectors", () => {
       }).pipe(Effect.provide(layerForOAuth(seen)));
       assert.isTrue(seen.includes("POST /as/register"));
       assert.isTrue(seen.includes("POST /as/token"));
+    }),
+  );
+
+  it.effect(
+    "starts sign-in for an OAuth preset even when initialize succeeds unauthenticated",
+    () =>
+      Effect.gen(function* () {
+        const seen: Array<string> = [];
+        yield* Effect.gen(function* () {
+          const connectors = yield* McpConnectors.McpConnectors;
+          const started = yield* connectors.connect({ presetId: "github", url: LOCAL });
+          assert.strictEqual(started.connector.status, "needs-sign-in");
+          assert.ok(started.authorizationUrl);
+          const listed = yield* connectors.list;
+          assert.strictEqual(listed.connectors[0]?.status, "needs-sign-in");
+        }).pipe(Effect.provide(layerForOAuth(seen, "open")));
+      }),
+  );
+
+  it.effect(
+    "uses a pre-registered OAuth client instead of dynamic registration when configured",
+    () =>
+      Effect.gen(function* () {
+        const seen: Array<string> = [];
+        const key = "DAK_MCP_OAUTH_CLIENT_ID_GOOGLE_GMAIL";
+        const original = process.env[key];
+        process.env[key] = "pre-registered-client";
+        yield* Effect.gen(function* () {
+          const connectors = yield* McpConnectors.McpConnectors;
+          const started = yield* connectors.connect({ presetId: "google-gmail", url: LOCAL });
+          assert.strictEqual(started.connector.status, "needs-sign-in");
+          const authorize = new URL(started.authorizationUrl ?? "http://invalid");
+          assert.strictEqual(authorize.searchParams.get("client_id"), "pre-registered-client");
+          assert.strictEqual(
+            authorize.searchParams.get("scope"),
+            "https://www.googleapis.com/auth/gmail.modify https://www.googleapis.com/auth/gmail.settings.basic",
+          );
+        }).pipe(
+          Effect.provide(layerForOAuth(seen, "open")),
+          Effect.ensuring(
+            Effect.sync(() => {
+              if (original === undefined) delete process.env[key];
+              else process.env[key] = original;
+            }),
+          ),
+        );
+        assert.isFalse(seen.includes("POST /as/register"));
+      }),
+  );
+
+  it.effect("saves a Google Workspace OAuth client and uses it for Google presets", () =>
+    Effect.gen(function* () {
+      const seen: Array<string> = [];
+      yield* Effect.gen(function* () {
+        const connectors = yield* McpConnectors.McpConnectors;
+        assert.isFalse((yield* connectors.list).googleSetup?.configured);
+        const saved = yield* connectors.googleSetupSave({
+          clientId: "google-client-id",
+          clientSecret: "google-client-secret",
+        });
+        assert.isTrue(saved.configured);
+        assert.match(
+          saved.callbackUri,
+          /^http:\/\/127\.0\.0\.1:\d+\/mcp-connectors\/oauth\/callback$/u,
+        );
+
+        const started = yield* connectors.connect({ presetId: "google-gmail", url: LOCAL });
+        assert.strictEqual(started.connector.status, "needs-sign-in");
+        const authorize = new URL(started.authorizationUrl ?? "http://invalid");
+        assert.strictEqual(authorize.searchParams.get("client_id"), "google-client-id");
+        assert.strictEqual(authorize.searchParams.get("access_type"), "offline");
+        assert.isFalse(authorize.searchParams.has("client_secret"));
+
+        const callbackStatus = yield* Effect.promise(
+          () =>
+            new Promise<number>((resolve, reject) => {
+              const state = authorize.searchParams.get("state");
+              const redirectUri = authorize.searchParams.get("redirect_uri");
+              NodeHttp.get(`${redirectUri}?code=code-1&state=${state}`, (response) => {
+                response.resume();
+                response.on("end", () => resolve(response.statusCode ?? 0));
+              }).on("error", reject);
+            }),
+        );
+        assert.strictEqual(callbackStatus, 200);
+        const row = (yield* connectors.list).connectors.find(
+          (connector) => connector.connectorId === started.connector.connectorId,
+        );
+        assert.strictEqual(row?.status, "connected");
+
+        const cleared = yield* connectors.googleSetupClear({});
+        assert.isFalse(cleared.configured);
+      }).pipe(Effect.provide(layerForOAuth(seen, "open")));
+      assert.isFalse(seen.includes("POST /as/register"));
+      assert.isTrue(seen.includes("POST /as/token"));
+    }),
+  );
+
+  it.effect("registers a confidential client when the server rejects public clients", () =>
+    Effect.gen(function* () {
+      const seen: Array<string> = [];
+      yield* Effect.gen(function* () {
+        const connectors = yield* McpConnectors.McpConnectors;
+        const started = yield* connectors.connect({ presetId: "supabase", url: LOCAL });
+        assert.strictEqual(started.connector.status, "needs-sign-in");
+        const authorize = new URL(started.authorizationUrl ?? "http://invalid");
+        assert.strictEqual(authorize.searchParams.get("client_id"), "dak-client");
+        const state = authorize.searchParams.get("state");
+        const redirectUri = authorize.searchParams.get("redirect_uri");
+        assert.ok(state);
+        assert.ok(redirectUri);
+        if (state === null || redirectUri === null) return;
+        const callbackStatus = yield* Effect.promise(
+          () =>
+            new Promise<number>((resolve, reject) => {
+              NodeHttp.get(`${redirectUri}?code=code-1&state=${state}`, (response) => {
+                response.resume();
+                response.on("end", () => resolve(response.statusCode ?? 0));
+              }).on("error", reject);
+            }),
+        );
+        assert.strictEqual(callbackStatus, 200);
+        const row = (yield* connectors.list).connectors.find(
+          (connector) => connector.connectorId === started.connector.connectorId,
+        );
+        assert.strictEqual(row?.status, "connected");
+      }).pipe(Effect.provide(layerForOAuth(seen, "secret-only")));
+      assert.isTrue(seen.includes("POST /as/register"));
+      assert.isTrue(seen.includes("POST /as/token"));
+    }),
+  );
+
+  it.effect(
+    "discovers an authorization server from an issuer hint when the resource publishes none",
+    () =>
+      Effect.gen(function* () {
+        const fake = HttpClient.make((request) => {
+          const url = new URL(String(request.url));
+          const json = (body: unknown, status = 200) =>
+            HttpClientResponse.fromWeb(
+              request,
+              new Response(JSON.stringify(body), {
+                status,
+                headers: { "content-type": "application/json" },
+              }),
+            );
+          if (url.pathname === "/mcp")
+            return Effect.succeed(
+              HttpClientResponse.fromWeb(request, new Response("", { status: 401 })),
+            );
+          if (url.pathname === "/as/.well-known/openid-configuration") {
+            return Effect.succeed(
+              json({
+                authorization_endpoint: "http://127.0.0.1:9/as/authorize",
+                token_endpoint: "http://127.0.0.1:9/as/token",
+                registration_endpoint: "http://127.0.0.1:9/as/register",
+                token_endpoint_auth_methods_supported: ["client_secret_post"],
+              }),
+            );
+          }
+          return Effect.succeed(
+            HttpClientResponse.fromWeb(request, new Response("", { status: 404 })),
+          );
+        });
+        const discovery = yield* oauth
+          .discoverAuthorizationServer(LOCAL, "http://127.0.0.1:9/as")
+          .pipe(Effect.provideService(HttpClient.HttpClient, fake));
+        assert.strictEqual(discovery.authorizationEndpoint, "http://127.0.0.1:9/as/authorize");
+        assert.strictEqual(discovery.registrationEndpoint, "http://127.0.0.1:9/as/register");
+        assert.strictEqual(
+          oauth.pickTokenEndpointAuthMethod(discovery.tokenEndpointAuthMethods),
+          "client_secret_post",
+        );
+        assert.strictEqual(
+          oauth.pickTokenEndpointAuthMethod(["none", "client_secret_basic"]),
+          "none",
+        );
+        assert.strictEqual(oauth.pickTokenEndpointAuthMethod(undefined), "none");
+        assert.strictEqual(
+          oauth.pickTokenEndpointAuthMethod(["client_secret_basic", "client_secret_post"]),
+          "client_secret_post",
+        );
+        const overridden = yield* oauth
+          .discoverAuthorizationServer(
+            LOCAL,
+            undefined,
+            "http://127.0.0.1:9/as/.well-known/openid-configuration",
+          )
+          .pipe(Effect.provideService(HttpClient.HttpClient, fake));
+        assert.strictEqual(overridden.tokenEndpoint, "http://127.0.0.1:9/as/token");
+      }),
+  );
+
+  it.effect("uses a stored per-preset OAuth client without dynamic registration", () =>
+    Effect.gen(function* () {
+      const seen: Array<string> = [];
+      yield* Effect.gen(function* () {
+        const connectors = yield* McpConnectors.McpConnectors;
+        const saved = yield* connectors.oauthClientSave({
+          presetId: "github",
+          clientId: "stored-github-client",
+          clientSecret: "stored-secret",
+        });
+        assert.isTrue(saved.configured);
+        const listed = yield* connectors.list;
+        assert.isTrue(
+          listed.oauthClients?.find((client) => client.presetId === "github")?.configured,
+        );
+
+        const started = yield* connectors.connect({ presetId: "github", url: LOCAL });
+        const authorize = new URL(started.authorizationUrl ?? "http://invalid");
+        assert.strictEqual(authorize.searchParams.get("client_id"), "stored-github-client");
+
+        const cleared = yield* connectors.oauthClientClear({ presetId: "github" });
+        assert.isFalse(cleared.configured);
+      }).pipe(Effect.provide(layerForOAuth(seen, "open")));
+      assert.isFalse(seen.includes("POST /as/register"));
+    }),
+  );
+
+  it.effect("uses a CIMD metadata URL as the client id when the server advertises support", () =>
+    Effect.gen(function* () {
+      const seen: Array<string> = [];
+      const key = "DAK_MCP_OAUTH_CLIENT_METADATA_URL_GITHUB";
+      const original = process.env[key];
+      process.env[key] = "https://example.com/.well-known/oauth-client-metadata";
+      yield* Effect.gen(function* () {
+        const connectors = yield* McpConnectors.McpConnectors;
+        const started = yield* connectors.connect({ presetId: "github", url: LOCAL });
+        assert.strictEqual(started.connector.status, "needs-sign-in");
+        const authorize = new URL(started.authorizationUrl ?? "http://invalid");
+        assert.strictEqual(
+          authorize.searchParams.get("client_id"),
+          "https://example.com/.well-known/oauth-client-metadata",
+        );
+      }).pipe(
+        Effect.provide(layerForOAuth(seen, "cimd")),
+        Effect.ensuring(
+          Effect.sync(() => {
+            if (original === undefined) delete process.env[key];
+            else process.env[key] = original;
+          }),
+        ),
+      );
+      assert.isFalse(seen.includes("POST /as/register"));
     }),
   );
 

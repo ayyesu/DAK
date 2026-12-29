@@ -59,6 +59,42 @@ export const McpGatewayService = Schema.Struct({
 });
 export type McpGatewayService = typeof McpGatewayService.Type;
 
+export const McpConnectorGoogleSetupStatus = Schema.Struct({
+  configured: Schema.Boolean,
+  /** Exact loopback redirect URI to register in Google Cloud Console. */
+  callbackUri: TrimmedNonEmptyString,
+});
+export type McpConnectorGoogleSetupStatus = typeof McpConnectorGoogleSetupStatus.Type;
+
+export const McpConnectorGoogleSetupSaveInput = Schema.Struct({
+  clientId: TrimmedNonEmptyString.check(Schema.isMaxLength(4096)),
+  clientSecret: TrimmedNonEmptyString.check(Schema.isMaxLength(4096)),
+});
+export type McpConnectorGoogleSetupSaveInput = typeof McpConnectorGoogleSetupSaveInput.Type;
+
+export const McpConnectorGoogleSetupClearInput = Schema.Struct({});
+export type McpConnectorGoogleSetupClearInput = typeof McpConnectorGoogleSetupClearInput.Type;
+
+/** A user-registered OAuth client for one preset whose server has no dynamic registration. */
+export const McpConnectorOauthClientStatus = Schema.Struct({
+  presetId: TrimmedNonEmptyString,
+  configured: Schema.Boolean,
+});
+export type McpConnectorOauthClientStatus = typeof McpConnectorOauthClientStatus.Type;
+
+export const McpConnectorOauthClientSaveInput = Schema.Struct({
+  presetId: TrimmedNonEmptyString,
+  clientId: TrimmedNonEmptyString.check(Schema.isMaxLength(4096)),
+  /** Omit for public clients (PKCE with no secret). */
+  clientSecret: Schema.optionalKey(TrimmedNonEmptyString.check(Schema.isMaxLength(4096))),
+});
+export type McpConnectorOauthClientSaveInput = typeof McpConnectorOauthClientSaveInput.Type;
+
+export const McpConnectorOauthClientClearInput = Schema.Struct({
+  presetId: TrimmedNonEmptyString,
+});
+export type McpConnectorOauthClientClearInput = typeof McpConnectorOauthClientClearInput.Type;
+
 export const McpConnectorsListInput = Schema.Struct({});
 
 export const McpConnectorsListResult = Schema.Struct({
@@ -73,6 +109,10 @@ export const McpConnectorsListResult = Schema.Struct({
    * Clients re-read until it clears rather than showing a stale label as fact.
    */
   checking: Schema.Boolean,
+  /** User-supplied Google Workspace OAuth client shared by all Google presets. */
+  googleSetup: Schema.optional(McpConnectorGoogleSetupStatus),
+  /** User-registered OAuth clients for presets without dynamic registration. */
+  oauthClients: Schema.optional(Schema.Array(McpConnectorOauthClientStatus)),
 });
 export type McpConnectorsListResult = typeof McpConnectorsListResult.Type;
 

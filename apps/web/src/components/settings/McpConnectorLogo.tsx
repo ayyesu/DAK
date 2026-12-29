@@ -52,11 +52,27 @@ const PRESET_ICONS: Readonly<Record<string, SimpleIcon>> = {
   vercel: siVercel,
 };
 
+/** Brand colors for letter-tile fallbacks whose vendor has no simple-icons entry. */
+const FALLBACK_TILE_COLORS: Readonly<Record<string, string>> = {
+  context7: "#4f5bd5",
+  neon: "#00a97c",
+};
+
+/** sRGB relative luminance; near-black brand marks would vanish in dark themes. */
+const relativeLuminance = (hex: string): number => {
+  const channel = (start: number) => {
+    const value = Number.parseInt(hex.slice(start, start + 2), 16) / 255;
+    return value <= 0.03928 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
+  };
+  return 0.2126 * channel(0) + 0.7152 * channel(2) + 0.0722 * channel(4);
+};
+
 /**
- * Brand mark for a connector. Known vendors render their real logo glyph
- * (currentColor, so the mark stays legible in both themes); anything else,
- * including Context7 and Neon which have no simple-icons entry at the pinned
- * version, gets a letter tile.
+ * Brand mark for a connector. Known vendors render their real logo glyph in
+ * the vendor's brand color on a matching translucent tile; near-black brands
+ * (GitHub, Notion, Vercel, Render) fall back to the theme foreground, which is
+ * how those marks actually ship in light/dark themes. Anything else gets a
+ * tinted letter tile.
  */
 export function McpConnectorLogo({
   presetId,
@@ -76,23 +92,34 @@ export function McpConnectorLogo({
       .trim()
       .match(/[a-z0-9]/i)?.[0]
       ?.toUpperCase() ?? "M";
+  const brandHex =
+    icon !== undefined ? icon.hex : key === null ? undefined : FALLBACK_TILE_COLORS[key];
+  const colored = brandHex !== undefined && relativeLuminance(brandHex) > 0.12;
+  const tileStyle = colored
+    ? { backgroundColor: `color-mix(in srgb, #${brandHex} 16%, transparent)` }
+    : undefined;
   return (
     <span
       aria-hidden="true"
+      style={tileStyle}
       className={cn(
-        "grid shrink-0 place-items-center rounded-md bg-muted/50 text-foreground",
+        "grid shrink-0 place-items-center rounded-md",
+        colored ? undefined : "bg-muted/50 text-foreground",
         size === "sm" ? "size-5" : "size-8",
       )}
     >
       {icon === undefined ? (
-        <span className={size === "sm" ? "text-3xs font-semibold" : "text-xs font-semibold"}>
+        <span
+          style={colored ? { color: `#${brandHex}` } : undefined}
+          className={size === "sm" ? "text-3xs font-semibold" : "text-xs font-semibold"}
+        >
           {initial}
         </span>
       ) : (
         <svg
           viewBox="0 0 24 24"
           className={size === "sm" ? "size-3" : "size-4"}
-          fill="currentColor"
+          fill={colored ? `#${brandHex}` : "currentColor"}
         >
           <path d={icon.path} />
         </svg>

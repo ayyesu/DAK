@@ -20,6 +20,8 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import { FetchHttpClient } from "effect/http";
 
+import { MCP_CONNECTOR_PRESETS } from "@dak/shared/mcpConnectors";
+
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import * as McpConnectors from "./McpConnectors.ts";
 
@@ -100,4 +102,78 @@ describe.runIf(enabled)("McpConnectors live baseline", () => {
       assert.include(toolsText, '"name"');
     }).pipe(Effect.provide(liveLayer)),
   );
+});
+
+/**
+ * Classification of every preset against its live endpoint, from the Dec 2026
+ * audit. `connected` needs no sign-in (Context7). `oauth-url` servers accept
+ * dynamic client registration, so connect returns a browser authorization URL
+ * (public PKCE, or confidential where the server requires a secret, e.g.
+ * Supabase). `sign-in-required` servers have no registration endpoint
+ * (GitHub, Render, Atlassian, Google Workspace): connect must fail with an
+ * actionable detail naming the redirect URI to register, unless a static
+ * client is configured via `DAK_MCP_OAUTH_CLIENT_ID_<PRESET>` / the Google
+ * Workspace setup. Runs only with no static-client env vars set.
+ */
+const EXPECTED_PRESET_OUTCOMES: Readonly<
+  Record<string, "connected" | "oauth-url" | "sign-in-required">
+> = {
+  context7: "connected",
+  supabase: "oauth-url",
+  sentry: "oauth-url",
+  clickhouse: "oauth-url",
+  stripe: "oauth-url",
+  cloudflare: "oauth-url",
+  linear: "oauth-url",
+  vercel: "oauth-url",
+  neon: "oauth-url",
+  notion: "oauth-url",
+  github: "sign-in-required",
+  atlassian: "sign-in-required",
+  render: "sign-in-required",
+  "google-gmail": "sign-in-required",
+  "google-calendar": "sign-in-required",
+  "google-drive": "sign-in-required",
+  "google-docs": "sign-in-required",
+  "google-sheets": "sign-in-required",
+  "google-slides": "sign-in-required",
+  "google-chat": "sign-in-required",
+  "google-tasks": "sign-in-required",
+  "google-contacts": "sign-in-required",
+  "google-classroom": "sign-in-required",
+  "google-workspace": "sign-in-required",
+};
+
+describe.runIf(enabled)("McpConnectors live preset audit", () => {
+  for (const preset of MCP_CONNECTOR_PRESETS) {
+    const expected = EXPECTED_PRESET_OUTCOMES[preset.presetId];
+    it.effect(`preset ${preset.presetId} (${preset.name})`, () =>
+      Effect.gen(function* () {
+        const connectors = yield* McpConnectors.McpConnectors;
+        const outcome = yield* connectors
+          .connect({ presetId: preset.presetId, url: preset.url })
+          .pipe(Effect.catchTag("McpConnectorError", (error) => Effect.succeed({ error })));
+        if (expected === "sign-in-required") {
+          assert.isTrue("error" in outcome);
+          if (!("error" in outcome)) return;
+          assert.strictEqual(outcome.error.reason, "sign-in-required");
+          assert.include(outcome.error.detail ?? "", "/mcp-connectors/oauth/callback");
+          return;
+        }
+        if ("error" in outcome) {
+          assert.isTrue(
+            false,
+            `expected ${expected}, got error ${outcome.error.reason}: ${outcome.error.detail ?? ""}`,
+          );
+          return;
+        }
+        if (expected === "connected") {
+          assert.strictEqual(outcome.connector.status, "connected");
+        } else {
+          assert.strictEqual(outcome.connector.status, "needs-sign-in");
+          assert.ok(outcome.authorizationUrl);
+        }
+      }).pipe(Effect.provide(liveLayer)),
+    );
+  }
 });

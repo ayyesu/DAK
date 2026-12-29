@@ -32,6 +32,30 @@ export function createMcpConnectorEnvironmentAtoms<R, E>(
       scheduler: commandScheduler,
       concurrency: { mode: "serial", key: ({ environmentId }) => environmentId },
     }),
+    googleSetupSave: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:mcp-connectors:google-setup-save",
+      tag: WS_METHODS.mcpConnectorsGoogleSetupSave,
+      scheduler: commandScheduler,
+      concurrency: { mode: "serial", key: ({ environmentId }) => environmentId },
+    }),
+    googleSetupClear: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:mcp-connectors:google-setup-clear",
+      tag: WS_METHODS.mcpConnectorsGoogleSetupClear,
+      scheduler: commandScheduler,
+      concurrency: { mode: "serial", key: ({ environmentId }) => environmentId },
+    }),
+    oauthClientSave: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:mcp-connectors:oauth-client-save",
+      tag: WS_METHODS.mcpConnectorsOauthClientSave,
+      scheduler: commandScheduler,
+      concurrency: { mode: "serial", key: ({ environmentId }) => environmentId },
+    }),
+    oauthClientClear: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:mcp-connectors:oauth-client-clear",
+      tag: WS_METHODS.mcpConnectorsOauthClientClear,
+      scheduler: commandScheduler,
+      concurrency: { mode: "serial", key: ({ environmentId }) => environmentId },
+    }),
     ensureLocalGateway: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:mcp-connectors:ensure-local-gateway",
       tag: WS_METHODS.mcpConnectorsEnsureLocalGateway,

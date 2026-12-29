@@ -10,6 +10,12 @@ import { Button } from "~/components/ui/button";
 import { Input } from "~/components/ui/input";
 import { McpConnectorLogo } from "~/components/settings/McpConnectorLogo";
 import {
+  GoogleWorkspaceSetup,
+  PresetOAuthClientSetup,
+} from "~/components/connectors/GoogleWorkspaceSetup";
+
+const NO_DCR_PRESET_IDS = new Set(["github", "atlassian", "render"]);
+import {
   CONNECTOR_POLL_INTERVAL_MS,
   checkCustomUrl,
   connectFailureMessage,
@@ -420,8 +426,31 @@ export function ConnectorRequestCard(props: {
             </div>
             {disconnectButton(selectedConnector)}
           </div>
+        ) : selectedMatch?.id.startsWith("google-") && data?.googleSetup?.configured === false ? (
+          <GoogleWorkspaceSetup
+            environmentId={environmentId}
+            status={data.googleSetup}
+            disabled={busy || !canConfigure}
+            compact
+            onSaved={() => refresh()}
+          />
         ) : selectedMatch ? (
           <div className="flex flex-col gap-2">
+            {NO_DCR_PRESET_IDS.has(selectedMatch.id) &&
+            data?.googleSetup &&
+            (data.oauthClients?.find((client) => client.presetId === selectedMatch.id)
+              ?.configured ?? false) === false ? (
+              <PresetOAuthClientSetup
+                environmentId={environmentId}
+                presetId={selectedMatch.id}
+                presetName={selectedMatch.name}
+                callbackUri={data.googleSetup.callbackUri}
+                configured={false}
+                disabled={busy || !canConfigure}
+                compact
+                onSaved={() => refresh()}
+              />
+            ) : null}
             {selectedMatch.authKind === "bearer" || selectedMatch.authKind === "automatic" ? (
               <Input
                 value={token}
