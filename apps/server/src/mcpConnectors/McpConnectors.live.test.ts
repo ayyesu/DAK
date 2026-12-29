@@ -145,14 +145,22 @@ const EXPECTED_PRESET_OUTCOMES: Readonly<
 };
 
 describe.runIf(enabled)("McpConnectors live preset audit", () => {
-  for (const preset of MCP_CONNECTOR_PRESETS) {
-    const expected = EXPECTED_PRESET_OUTCOMES[preset.presetId];
-    it.effect(`preset ${preset.presetId} (${preset.name})`, () =>
+  it.effect.each(MCP_CONNECTOR_PRESETS.map((preset) => preset.presetId))(
+    "preset %s classification matches its live endpoint",
+    (presetId) =>
       Effect.gen(function* () {
+        const preset = MCP_CONNECTOR_PRESETS.find((entry) => entry.presetId === presetId);
+        assert.ok(preset);
+        if (preset === undefined) return;
+        const expected = EXPECTED_PRESET_OUTCOMES[preset.presetId];
         const connectors = yield* McpConnectors.McpConnectors;
         const outcome = yield* connectors
           .connect({ presetId: preset.presetId, url: preset.url })
-          .pipe(Effect.catchTag("McpConnectorError", (error) => Effect.succeed({ error })));
+          .pipe(
+            Effect.catchTags({
+              McpConnectorError: (error) => Effect.succeed({ error }),
+            }),
+          );
         if (expected === "sign-in-required") {
           assert.isTrue("error" in outcome);
           if (!("error" in outcome)) return;
@@ -174,6 +182,5 @@ describe.runIf(enabled)("McpConnectors live preset audit", () => {
           assert.ok(outcome.authorizationUrl);
         }
       }).pipe(Effect.provide(liveLayer)),
-    );
-  }
+  );
 });
