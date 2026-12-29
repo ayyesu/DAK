@@ -509,7 +509,7 @@ const PRESET_AUTHORIZATION_SERVER_HINTS: Readonly<Record<string, string>> = {
 const presetEnvKey = (presetId: string) => presetId.toUpperCase().replaceAll(/[^A-Z0-9]/g, "_");
 
 /** Per-preset authorization-server metadata URL override (Claude Code's `authServerMetadataUrl`). */
-export const oauthMetadataUrlOverrideFor = (
+const oauthMetadataUrlOverrideFor = (
   presetId: string | null,
   env: Readonly<Record<string, string | undefined>> = process.env,
 ): string | undefined => {
@@ -523,7 +523,7 @@ export const oauthMetadataUrlOverrideFor = (
  * Used only when the authorization server advertises CIMD support; the document
  * is the `client_id` and must list DAK's callback redirect URI.
  */
-export const oauthClientMetadataUrlFor = (
+const oauthClientMetadataUrlFor = (
   presetId: string | null,
   env: Readonly<Record<string, string | undefined>> = process.env,
 ): string | undefined => {
@@ -546,7 +546,7 @@ export const oauthClientMetadataUrlFor = (
   return undefined;
 };
 
-export const staticOAuthClientFor = (
+const staticOAuthClientFor = (
   presetId: string | null,
   env: Readonly<Record<string, string | undefined>> = process.env,
 ) => {
