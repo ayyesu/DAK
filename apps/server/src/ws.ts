@@ -2450,6 +2450,12 @@ const layerWsRpc = (
         [WS_METHODS.mcpConnectorsList]: (_input) => mcpConnectors.list,
         [WS_METHODS.mcpConnectorsConnect]: (input) => mcpConnectors.connect(input),
         [WS_METHODS.mcpConnectorsDisconnect]: (input) => mcpConnectors.disconnect(input),
+        [WS_METHODS.mcpConnectorsGoogleSetupSave]: (input) => mcpConnectors.googleSetupSave(input),
+        [WS_METHODS.mcpConnectorsGoogleSetupClear]: (input) =>
+          mcpConnectors.googleSetupClear(input),
+        [WS_METHODS.mcpConnectorsOauthClientSave]: (input) => mcpConnectors.oauthClientSave(input),
+        [WS_METHODS.mcpConnectorsOauthClientClear]: (input) =>
+          mcpConnectors.oauthClientClear(input),
         [WS_METHODS.mcpConnectorsEnsureLocalGateway]: (input) =>
           mcpConnectors.ensureLocalGateway(input),
         [WS_METHODS.serverGetTraceDiagnostics]: (_input) =>

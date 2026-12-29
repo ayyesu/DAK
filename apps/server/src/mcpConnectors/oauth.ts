@@ -23,6 +23,8 @@ export interface OAuthDiscovery {
   readonly tokenEndpoint: string;
   readonly registrationEndpoint?: string;
   readonly scopesSupported?: ReadonlyArray<string>;
+  readonly tokenEndpointAuthMethods?: ReadonlyArray<string>;
+  readonly clientIdMetadataDocumentSupported?: boolean;
   /** Scope to request: the server's own hint, never invented by DAK. */
   readonly scope?: string;
 }
@@ -132,13 +134,62 @@ const protectedResourceMetadataUrls = (mcpUrl: string, challenge?: string): stri
   return [...new Set(candidates.filter((url): url is string => url !== null))];
 };
 
+const stringArrayField = (record: Record<string, unknown>, field: string) => {
+  const value = record[field];
+  return Array.isArray(value)
+    ? value.filter((entry): entry is string => typeof entry === "string")
+    : undefined;
+};
+
+const discoveryFromConfiguration = (
+  configuration: Record<string, unknown>,
+  resourceScope: string | undefined,
+): Effect.Effect<OAuthDiscovery, McpConnectorOAuthError> =>
+  Effect.gen(function* () {
+    const authorizationEndpoint = stringField(configuration, "authorization_endpoint");
+    const tokenEndpoint = stringField(configuration, "token_endpoint");
+    if (authorizationEndpoint === undefined || tokenEndpoint === undefined) {
+      return yield* Effect.fail(fail("authorization server metadata is incomplete"));
+    }
+    const registrationEndpoint = stringField(configuration, "registration_endpoint");
+    const scopesSupported = stringArrayField(configuration, "scopes_supported");
+    const tokenEndpointAuthMethods = stringArrayField(
+      configuration,
+      "token_endpoint_auth_methods_supported",
+    );
+    const scope = resourceScope ?? scopesSupported?.join(" ");
+    return {
+      authorizationEndpoint,
+      tokenEndpoint,
+      ...(registrationEndpoint === undefined ? {} : { registrationEndpoint }),
+      ...(scope === undefined || scope.length === 0 ? {} : { scope }),
+      ...(scopesSupported === undefined ? {} : { scopesSupported }),
+      ...(tokenEndpointAuthMethods === undefined ? {} : { tokenEndpointAuthMethods }),
+      ...(configuration.client_id_metadata_document_supported === true
+        ? { clientIdMetadataDocumentSupported: true }
+        : {}),
+    } satisfies OAuthDiscovery;
+  });
+
 /**
  * Finds the authorization server for an MCP endpoint: an unauthenticated
  * initialize tells us where its protected-resource metadata lives, then OIDC
- * discovery on that authorization server gives the endpoints.
+ * discovery on that authorization server gives the endpoints. Some servers
+ * (Atlassian) publish no protected-resource metadata and no challenge hint;
+ * `issuerHint` is the last-resort issuer for those known presets.
  */
-export const discoverAuthorizationServer = (mcpUrl: string) =>
+export const discoverAuthorizationServer = (
+  mcpUrl: string,
+  issuerHint?: string,
+  metadataUrlOverride?: string,
+) =>
   Effect.gen(function* () {
+    if (metadataUrlOverride !== undefined) {
+      const { json } = yield* fetchJson(metadataUrlOverride);
+      if (!isRecord(json))
+        return yield* Effect.fail(fail("authorization server metadata is incomplete"));
+      return yield* discoveryFromConfiguration(json, undefined);
+    }
     const challengeResponse = yield* outboundFetch({
       url: mcpUrl,
       method: "POST",
@@ -181,6 +232,7 @@ export const discoverAuthorizationServer = (mcpUrl: string) =>
         }
       }
     }
+    if (authorizationServer === undefined) authorizationServer = issuerHint;
     if (authorizationServer === undefined) {
       return yield* Effect.fail(fail("no authorization server metadata found"));
     }
@@ -200,27 +252,29 @@ export const discoverAuthorizationServer = (mcpUrl: string) =>
     if (configuration === undefined) {
       return yield* Effect.fail(fail("authorization server metadata could not be found"));
     }
-    const authorizationEndpoint = stringField(configuration, "authorization_endpoint");
-    const tokenEndpoint = stringField(configuration, "token_endpoint");
-    if (authorizationEndpoint === undefined || tokenEndpoint === undefined) {
-      return yield* Effect.fail(fail("authorization server metadata is incomplete"));
-    }
-    const scopes = configuration.scopes_supported;
-    const registrationEndpoint = stringField(configuration, "registration_endpoint");
-    return {
-      authorizationEndpoint,
-      tokenEndpoint,
-      ...(registrationEndpoint === undefined ? {} : { registrationEndpoint }),
-      ...(resourceScope === undefined ? {} : { scope: resourceScope }),
-      ...(Array.isArray(scopes)
-        ? { scopesSupported: scopes.filter((value): value is string => typeof value === "string") }
-        : {}),
-    } satisfies OAuthDiscovery;
+    return yield* discoveryFromConfiguration(configuration, resourceScope);
   });
 
-/** Registers DAK as a public OAuth client (PKCE, no secret) where supported. */
+const IMPLEMENTABLE_TOKEN_AUTH_METHODS = ["none", "client_secret_post", "client_secret_basic"];
+
+/**
+ * Picks the token-endpoint auth method to register with. Prefer a public
+ * PKCE client (`none`); some authorization servers (Supabase) reject that
+ * and only issue confidential clients, in which case we register for a
+ * secret and authenticate with it at the token endpoint. Order matches
+ * mcp-remote: `none`, then `client_secret_post`, then `client_secret_basic`.
+ */
+export const pickTokenEndpointAuthMethod = (methods: ReadonlyArray<string> | undefined): string => {
+  if (methods === undefined) return "none";
+  for (const preferred of IMPLEMENTABLE_TOKEN_AUTH_METHODS) {
+    if (methods.includes(preferred)) return preferred;
+  }
+  return methods[0] ?? "none";
+};
+
+/** Registers DAK as an OAuth client, public (PKCE) where the server allows it. */
 export const registerOAuthClient = (discovery: OAuthDiscovery, redirectUri: string) => {
-  const authMethod = "none";
+  const authMethod = pickTokenEndpointAuthMethod(discovery.tokenEndpointAuthMethods);
   const body = encodeJson({
     client_name: "DAK",
     redirect_uris: [redirectUri],
@@ -241,10 +295,14 @@ export const registerOAuthClient = (discovery: OAuthDiscovery, redirectUri: stri
     if (clientId === undefined)
       return yield* Effect.fail(fail("registration returned no client id"));
     const clientSecret = stringField(json, "client_secret");
+    const grantedMethod = stringField(json, "token_endpoint_auth_method");
     return {
       clientId,
       ...(clientSecret === undefined ? {} : { clientSecret }),
-      authMethod,
+      authMethod:
+        grantedMethod !== undefined && IMPLEMENTABLE_TOKEN_AUTH_METHODS.includes(grantedMethod)
+          ? grantedMethod
+          : authMethod,
     } satisfies OAuthClientRegistration;
   });
 };
@@ -257,6 +315,8 @@ export function buildAuthorizationUrl(input: {
   readonly codeChallenge: string;
   readonly resource: string;
   readonly scope?: string;
+  /** Google Web application clients require `access_type=offline` for refresh tokens. */
+  readonly accessType?: "offline";
 }): string {
   const url = new URL(input.discovery.authorizationEndpoint);
   url.searchParams.set("client_id", input.clientId);
@@ -268,6 +328,9 @@ export function buildAuthorizationUrl(input: {
   url.searchParams.set("resource", input.resource);
   if (input.scope !== undefined && input.scope.length > 0) {
     url.searchParams.set("scope", input.scope);
+  }
+  if (input.accessType !== undefined) {
+    url.searchParams.set("access_type", input.accessType);
   }
   return url.toString();
 }

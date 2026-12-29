@@ -38,11 +38,18 @@ import {
   shouldPollConnectors,
 } from "~/components/settings/McpConnectorsSettings.logic";
 import { McpConnectorLogo } from "~/components/settings/McpConnectorLogo";
+import {
+  GoogleWorkspaceSetup,
+  PresetOAuthClientSetup,
+} from "~/components/connectors/GoogleWorkspaceSetup";
 import { SettingsRow } from "~/components/settings/settingsLayout";
 
 /** Outcome of one connect attempt: stored-and-usable, stored-but-awaiting
  * vendor sign-in, or not stored (caller keeps the user's inputs for retry). */
 type ConnectOutcome = "connected" | "pending" | "failed";
+
+/** Presets whose authorization server has no dynamic client registration. */
+const NO_DCR_PRESET_IDS = new Set(["github", "atlassian", "render"]);
 
 const CUSTOM_TARGET = "custom";
 const OPENCONNECTOR_TARGET = "open-connector";
@@ -67,6 +74,7 @@ export function McpConnectorsControls({ environmentId }: { environmentId: Enviro
   const [gatewayBusy, setGatewayBusy] = useState<"local" | "tunnel" | null>(null);
   const [gatewayNotice, setGatewayNotice] = useState<string | null>(null);
   const [pendingAuth, setPendingAuth] = useState<{ target: string; url: string } | null>(null);
+  const googleSetupRef = useRef<HTMLDivElement | null>(null);
 
   const { data, refresh, dataUpdatedAt, error } = query;
   const polling = shouldPollConnectors(data);
@@ -107,6 +115,11 @@ export function McpConnectorsControls({ environmentId }: { environmentId: Enviro
     label: string,
   ): Promise<ConnectOutcome> => {
     if (!readEnvironmentScope(environmentId, AuthSettingsWriteScope)) return "failed";
+    if (input.presetId?.startsWith("google-") && data?.googleSetup?.configured === false) {
+      setNotice({ target, message: "Finish Google Workspace setup first, then connect." });
+      googleSetupRef.current?.scrollIntoView({ behavior: "smooth", block: "center" });
+      return "failed";
+    }
     setPending(target);
     setNotice(null);
     try {
@@ -574,6 +587,23 @@ export function McpConnectorsControls({ environmentId }: { environmentId: Enviro
                 </div>
               }
             >
+              {connector.status === "needs-sign-in" &&
+              connector.presetId !== null &&
+              NO_DCR_PRESET_IDS.has(connector.presetId) &&
+              data?.googleSetup ? (
+                <PresetOAuthClientSetup
+                  environmentId={environmentId}
+                  presetId={connector.presetId}
+                  presetName={connector.name}
+                  callbackUri={data.googleSetup.callbackUri}
+                  configured={
+                    data.oauthClients?.find((client) => client.presetId === connector.presetId)
+                      ?.configured ?? false
+                  }
+                  disabled={disabled}
+                  onSaved={() => refresh()}
+                />
+              ) : null}
               {authLinkFor(`retry:${connector.connectorId}`)}
               {noticeFor(`retry:${connector.connectorId}`) ??
                 noticeFor(`remove:${connector.connectorId}`)}
@@ -581,6 +611,22 @@ export function McpConnectorsControls({ environmentId }: { environmentId: Enviro
           );
         })
       )}
+
+      {data?.googleSetup ? (
+        <div ref={googleSetupRef}>
+          <SettingsRow
+            title="Google Workspace"
+            description="One Google OAuth client unlocks every Google service in this environment."
+          >
+            <GoogleWorkspaceSetup
+              environmentId={environmentId}
+              status={data.googleSetup}
+              disabled={disabled}
+              onSaved={() => refresh()}
+            />
+          </SettingsRow>
+        </div>
+      ) : null}
 
       <SettingsRow
         title="Add a connector"
@@ -633,6 +679,20 @@ export function McpConnectorsControls({ environmentId }: { environmentId: Enviro
             </Button>
           }
         >
+          {NO_DCR_PRESET_IDS.has(preset.presetId) && data?.googleSetup ? (
+            <PresetOAuthClientSetup
+              environmentId={environmentId}
+              presetId={preset.presetId}
+              presetName={preset.name}
+              callbackUri={data.googleSetup.callbackUri}
+              configured={
+                data.oauthClients?.find((client) => client.presetId === preset.presetId)
+                  ?.configured ?? false
+              }
+              disabled={disabled}
+              onSaved={() => refresh()}
+            />
+          ) : null}
           {authLinkFor(`preset:${preset.presetId}`)}
           {noticeFor(`preset:${preset.presetId}`)}
         </SettingsRow>

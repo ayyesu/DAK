@@ -6,6 +6,12 @@ import type {
   McpConnectorConnectResult,
   McpConnectorDisconnectInput,
   McpConnectorDisconnectResult,
+  McpConnectorGoogleSetupClearInput,
+  McpConnectorGoogleSetupSaveInput,
+  McpConnectorGoogleSetupStatus,
+  McpConnectorOauthClientClearInput,
+  McpConnectorOauthClientSaveInput,
+  McpConnectorOauthClientStatus,
   McpConnectorStatus,
   McpConnectorsListResult,
   McpGatewayService,
@@ -50,6 +56,71 @@ import * as proxy from "./proxy.ts";
 /** Secret-store slot holding the whole connector document. */
 const STORE_NAME = "mcp-connectors";
 
+/** Secret-store slot holding the user's Google Workspace OAuth client. */
+const GOOGLE_OAUTH_CLIENT_SLOT = "mcp-google-oauth-client";
+
+/** Secret-store slot holding user-registered OAuth clients keyed by preset id. */
+const OAUTH_CLIENTS_SLOT = "mcp-oauth-clients";
+
+interface StoredPresetOAuthClient {
+  readonly clientId: string;
+  readonly clientSecret?: string;
+}
+
+type StoredPresetOAuthClients = Readonly<Record<string, StoredPresetOAuthClient>>;
+
+const decodeOauthClientsJson = Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Unknown));
+const encodeOauthClientsJson = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown));
+
+const decodeOauthClients = (bytes: Uint8Array): StoredPresetOAuthClients => {
+  try {
+    const parsed: unknown = decodeOauthClientsJson(new TextDecoder().decode(bytes));
+    if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) return {};
+    const clients: Record<string, StoredPresetOAuthClient> = {};
+    for (const [presetId, value] of Object.entries(parsed)) {
+      if (typeof value !== "object" || value === null || Array.isArray(value)) continue;
+      const record = value as Record<string, unknown>;
+      if (typeof record.clientId !== "string" || record.clientId.trim().length === 0) continue;
+      clients[presetId] = {
+        clientId: record.clientId.trim(),
+        ...(typeof record.clientSecret === "string" && record.clientSecret.trim().length > 0
+          ? { clientSecret: record.clientSecret.trim() }
+          : {}),
+      };
+    }
+    return clients;
+  } catch {
+    return {};
+  }
+};
+
+interface StoredGoogleOAuthClient {
+  readonly clientId: string;
+  readonly clientSecret: string;
+}
+
+const decodeGoogleOAuthClientJson = Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Unknown));
+const encodeGoogleOAuthClientJson = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown));
+
+const decodeGoogleOAuthClient = (bytes: Uint8Array): StoredGoogleOAuthClient | undefined => {
+  try {
+    const parsed: unknown = decodeGoogleOAuthClientJson(new TextDecoder().decode(bytes));
+    if (typeof parsed !== "object" || parsed === null) return undefined;
+    const record = parsed as Record<string, unknown>;
+    if (
+      typeof record.clientId === "string" &&
+      record.clientId.trim().length > 0 &&
+      typeof record.clientSecret === "string" &&
+      record.clientSecret.trim().length > 0
+    ) {
+      return { clientId: record.clientId.trim(), clientSecret: record.clientSecret.trim() };
+    }
+    return undefined;
+  } catch {
+    return undefined;
+  }
+};
+
 /**
  * Longest `list` waits for a health pass. A dead host can take the full probe
  * timeout, and a settings page must not hang on it: slower probes finish in the
@@ -71,6 +142,8 @@ interface StoredOAuth {
   readonly redirectUri: string;
   /** Scope the server asked for when DAK registered, reused on every re-sign-in. */
   readonly scope?: string;
+  /** Google Web application clients need `access_type=offline` to issue refresh tokens. */
+  readonly accessType?: "offline";
   readonly accessToken?: string;
   readonly refreshToken?: string;
   readonly expiresAtMs?: number;
@@ -134,6 +207,7 @@ const sanitizeStoredOAuth = (value: unknown, nowMs: number): StoredOAuth | undef
     authorizationEndpoint,
     redirectUri,
     ...(scope === undefined ? {} : { scope }),
+    ...(record.accessType === "offline" ? { accessType: "offline" as const } : {}),
     ...(accessToken === undefined ? {} : { accessToken }),
     ...(refreshToken === undefined ? {} : { refreshToken }),
     ...(typeof record.expiresAtMs === "number" ? { expiresAtMs: record.expiresAtMs } : {}),
@@ -178,6 +252,18 @@ export interface McpConnectorsShape {
   readonly disconnect: (
     input: McpConnectorDisconnectInput,
   ) => Effect.Effect<McpConnectorDisconnectResult, McpConnectorError>;
+  readonly googleSetupSave: (
+    input: McpConnectorGoogleSetupSaveInput,
+  ) => Effect.Effect<McpConnectorGoogleSetupStatus, McpConnectorError>;
+  readonly googleSetupClear: (
+    input: McpConnectorGoogleSetupClearInput,
+  ) => Effect.Effect<McpConnectorGoogleSetupStatus>;
+  readonly oauthClientSave: (
+    input: McpConnectorOauthClientSaveInput,
+  ) => Effect.Effect<McpConnectorOauthClientStatus, McpConnectorError>;
+  readonly oauthClientClear: (
+    input: McpConnectorOauthClientClearInput,
+  ) => Effect.Effect<McpConnectorOauthClientStatus, McpConnectorError>;
   readonly forward: (
     input: ConnectorForwardInput,
   ) => Effect.Effect<ConnectorForwardResult, McpConnectorError>;
@@ -373,6 +459,110 @@ const probeStatus = (outcome: proxy.ProbeOutcome): McpConnectorStatus =>
       ? "needs-sign-in"
       : "unreachable";
 
+/**
+ * Some OAuth MCP servers (notably Google Workspace) answer `initialize` and
+ * `tools/list` openly and only reject `tools/call` without a token. A 200 probe
+ * therefore proves reachability, not sign-in; without credentials an OAuth
+ * connector must stay held back from provider sessions.
+ */
+const statusForOutcome = (
+  auth: McpConnector["auth"],
+  token: string | undefined,
+  outcome: proxy.ProbeOutcome,
+): McpConnectorStatus =>
+  auth === "oauth" && token === undefined ? "needs-sign-in" : probeStatus(outcome);
+
+/**
+ * Presets whose authorization server has no dynamic client registration can use
+ * a pre-registered client from the environment:
+ * `DAK_MCP_OAUTH_CLIENT_ID_<PRESET_ID>`, plus optional `_SECRET` and `_SCOPE`.
+ * The client ID and scope are public; the secret stays on the server only.
+ */
+const PRESET_OAUTH_SCOPES: Readonly<Record<string, string>> = {
+  "google-gmail":
+    "https://www.googleapis.com/auth/gmail.modify https://www.googleapis.com/auth/gmail.settings.basic",
+  "google-drive":
+    "https://www.googleapis.com/auth/drive.readonly https://www.googleapis.com/auth/drive.file",
+  "google-docs":
+    "https://www.googleapis.com/auth/drive.readonly https://www.googleapis.com/auth/drive.file https://www.googleapis.com/auth/documents",
+  "google-sheets": "https://www.googleapis.com/auth/spreadsheets",
+  "google-slides":
+    "https://www.googleapis.com/auth/drive.readonly https://www.googleapis.com/auth/drive.file https://www.googleapis.com/auth/presentations",
+  "google-calendar":
+    "https://www.googleapis.com/auth/calendar.calendarlist.readonly https://www.googleapis.com/auth/calendar.events",
+  "google-chat":
+    "https://www.googleapis.com/auth/chat.spaces.readonly https://www.googleapis.com/auth/chat.messages.readonly https://www.googleapis.com/auth/chat.messages.create",
+  "google-tasks": "https://www.googleapis.com/auth/tasks",
+  "google-contacts":
+    "https://www.googleapis.com/auth/userinfo.profile https://www.googleapis.com/auth/contacts.readonly",
+};
+
+/**
+ * Presets whose MCP endpoint publishes no protected-resource metadata and no
+ * `resource_metadata` challenge, so discovery needs their known issuer.
+ * Atlassian's authorization server is stable and documented.
+ */
+const PRESET_AUTHORIZATION_SERVER_HINTS: Readonly<Record<string, string>> = {
+  atlassian: "https://auth.atlassian.com",
+};
+
+const presetEnvKey = (presetId: string) => presetId.toUpperCase().replaceAll(/[^A-Z0-9]/g, "_");
+
+/** Per-preset authorization-server metadata URL override (Claude Code's `authServerMetadataUrl`). */
+const oauthMetadataUrlOverrideFor = (
+  presetId: string | null,
+  env: Readonly<Record<string, string | undefined>> = process.env,
+): string | undefined => {
+  if (presetId === null) return undefined;
+  const value = env[`DAK_MCP_OAUTH_METADATA_URL_${presetEnvKey(presetId)}`]?.trim();
+  return value === undefined || value.length === 0 ? undefined : value;
+};
+
+/**
+ * Hosted Client ID Metadata Document URL (SEP-991 CIMD), per preset or global.
+ * Used only when the authorization server advertises CIMD support; the document
+ * is the `client_id` and must list DAK's callback redirect URI.
+ */
+const oauthClientMetadataUrlFor = (
+  presetId: string | null,
+  env: Readonly<Record<string, string | undefined>> = process.env,
+): string | undefined => {
+  const candidates = [
+    presetId === null
+      ? undefined
+      : env[`DAK_MCP_OAUTH_CLIENT_METADATA_URL_${presetEnvKey(presetId)}`],
+    env.DAK_MCP_OAUTH_CLIENT_METADATA_URL,
+  ];
+  for (const candidate of candidates) {
+    const value = candidate?.trim();
+    if (value === undefined || value.length === 0) continue;
+    try {
+      const url = new URL(value);
+      if (url.protocol === "https:" && url.pathname.length > 1) return value;
+    } catch {
+      // Invalid candidate: keep looking rather than failing sign-in setup.
+    }
+  }
+  return undefined;
+};
+
+const staticOAuthClientFor = (
+  presetId: string | null,
+  env: Readonly<Record<string, string | undefined>> = process.env,
+) => {
+  if (presetId === null) return undefined;
+  const key = presetEnvKey(presetId);
+  const clientId = env[`DAK_MCP_OAUTH_CLIENT_ID_${key}`]?.trim();
+  if (clientId === undefined || clientId.length === 0) return undefined;
+  const clientSecret = env[`DAK_MCP_OAUTH_CLIENT_SECRET_${key}`]?.trim();
+  const scope = env[`DAK_MCP_OAUTH_SCOPE_${key}`]?.trim() ?? PRESET_OAUTH_SCOPES[presetId];
+  return {
+    clientId,
+    ...(clientSecret === undefined || clientSecret.length === 0 ? {} : { clientSecret }),
+    ...(scope === undefined || scope.length === 0 ? {} : { scope }),
+  };
+};
+
 const displayNameFor = (
   input: McpConnectorConnectInput,
   presetName: string | undefined,
@@ -455,6 +645,52 @@ export const make: Effect.Effect<
       ),
     ),
   );
+
+  const readGoogleOAuthClient = (): Effect.Effect<StoredGoogleOAuthClient | undefined> =>
+    Effect.gen(function* () {
+      const bytes = yield* secrets.get(GOOGLE_OAUTH_CLIENT_SLOT);
+      return Option.match(bytes, {
+        onSome: decodeGoogleOAuthClient,
+        onNone: () => undefined as StoredGoogleOAuthClient | undefined,
+      });
+    }).pipe(
+      Effect.catchCause((cause) =>
+        Effect.logWarning("Failed to read Google OAuth client; starting unconfigured", {
+          cause,
+        }).pipe(Effect.as(undefined as StoredGoogleOAuthClient | undefined)),
+      ),
+    );
+
+  const readOauthClients = (): Effect.Effect<StoredPresetOAuthClients> =>
+    Effect.gen(function* () {
+      const bytes = yield* secrets.get(OAUTH_CLIENTS_SLOT);
+      return Option.match(bytes, {
+        onSome: decodeOauthClients,
+        onNone: () => ({}) as StoredPresetOAuthClients,
+      });
+    }).pipe(
+      Effect.catchCause((cause) =>
+        Effect.logWarning("Failed to read stored OAuth clients; starting empty", { cause }).pipe(
+          Effect.as({} as StoredPresetOAuthClients),
+        ),
+      ),
+    );
+
+  const persistOauthClients = (clients: StoredPresetOAuthClients) =>
+    secrets.set(OAUTH_CLIENTS_SLOT, new TextEncoder().encode(encodeOauthClientsJson(clients))).pipe(
+      Effect.catchCause((cause) =>
+        Effect.logWarning("Failed to persist OAuth clients", { cause }).pipe(
+          Effect.andThen(
+            Effect.fail(
+              new McpConnectorError({
+                reason: "invalid-input",
+                detail: "The OAuth client could not be saved.",
+              }),
+            ),
+          ),
+        ),
+      ),
+    );
 
   const stateRef = yield* SynchronizedRef.make<ConnectorsState>({
     connectors: stored,
@@ -865,6 +1101,13 @@ export const make: Effect.Effect<
     }
   };
 
+  // A fixed loopback port can be registered verbatim by providers whose
+  // OAuth client setup does not allow dynamic ports (e.g. Google Workspace).
+  const configuredCallbackPort = () => {
+    const parsed = Number.parseInt(process.env.DAK_MCP_OAUTH_CALLBACK_PORT ?? "", 10);
+    return Number.isInteger(parsed) && parsed > 0 && parsed <= 65535 ? parsed : 0;
+  };
+
   let callbackServerState: { readonly redirectUri: string } | null = null;
   let callbackHttpServer: NodeHttp.Server | null = null;
   const ensureCallbackServer = Effect.gen(function* () {
@@ -872,11 +1115,12 @@ export const make: Effect.Effect<
     const server = NodeHttp.createServer((request, response) => {
       void handleOAuthCallback(request, response);
     });
+    const port = configuredCallbackPort();
     yield* Effect.tryPromise({
       try: () =>
         new Promise<void>((resolve, reject) => {
           server.once("error", reject);
-          server.listen(0, "127.0.0.1", () => resolve());
+          server.listen(port, "127.0.0.1", () => resolve());
         }),
       catch: () => "callback-listen-failed" as const,
     }).pipe(
@@ -942,6 +1186,9 @@ export const make: Effect.Effect<
               codeChallenge: Buffer.from(digest).toString("base64url"),
               resource: input.url,
               ...(existingOAuth.scope === undefined ? {} : { scope: existingOAuth.scope }),
+              ...(existingOAuth.accessType === undefined
+                ? {}
+                : { accessType: existingOAuth.accessType }),
             });
             return { connector: toWireConnector(current), authorizationUrl };
           }
@@ -955,12 +1202,75 @@ export const make: Effect.Effect<
       ) {
         base = existingOAuth;
       } else {
-        const discovery = yield* oauth
-          .discoverAuthorizationServer(input.url)
-          .pipe(Effect.provideService(HttpClient.HttpClient, httpClient));
-        const registration = yield* oauth
-          .registerOAuthClient(discovery, callback.redirectUri)
-          .pipe(Effect.provideService(HttpClient.HttpClient, httpClient));
+        const setup = yield* Effect.gen(function* () {
+          const discovery = yield* oauth
+            .discoverAuthorizationServer(
+              input.url,
+              input.presetId === null
+                ? undefined
+                : PRESET_AUTHORIZATION_SERVER_HINTS[input.presetId],
+              oauthMetadataUrlOverrideFor(input.presetId),
+            )
+            .pipe(Effect.provideService(HttpClient.HttpClient, httpClient));
+          const envClient = staticOAuthClientFor(input.presetId);
+          const isGoogle = input.presetId?.startsWith("google-") ?? false;
+          const storedGoogleClient = isGoogle ? yield* readGoogleOAuthClient() : undefined;
+          const storedPresetClient =
+            input.presetId === null ? undefined : (yield* readOauthClients())[input.presetId];
+          const staticClient =
+            storedPresetClient !== undefined
+              ? {
+                  clientId: storedPresetClient.clientId,
+                  ...(storedPresetClient.clientSecret === undefined
+                    ? {}
+                    : { clientSecret: storedPresetClient.clientSecret }),
+                  scope: input.presetId === null ? undefined : PRESET_OAUTH_SCOPES[input.presetId],
+                }
+              : storedGoogleClient === undefined
+                ? envClient
+                : { ...envClient, ...storedGoogleClient };
+          const clientMetadataUrl =
+            staticClient === undefined && discovery.clientIdMetadataDocumentSupported === true
+              ? oauthClientMetadataUrlFor(input.presetId)
+              : undefined;
+          const registration =
+            staticClient !== undefined
+              ? {
+                  clientId: staticClient.clientId,
+                  ...(staticClient.clientSecret === undefined
+                    ? {}
+                    : { clientSecret: staticClient.clientSecret }),
+                  authMethod:
+                    staticClient.clientSecret === undefined
+                      ? oauth.pickTokenEndpointAuthMethod(discovery.tokenEndpointAuthMethods)
+                      : discovery.tokenEndpointAuthMethods?.includes("client_secret_basic") ===
+                            false &&
+                          discovery.tokenEndpointAuthMethods?.includes("client_secret_post")
+                        ? "client_secret_post"
+                        : "client_secret_basic",
+                }
+              : clientMetadataUrl !== undefined
+                ? { clientId: clientMetadataUrl, authMethod: "none" }
+                : yield* oauth
+                    .registerOAuthClient(discovery, callback.redirectUri)
+                    .pipe(Effect.provideService(HttpClient.HttpClient, httpClient));
+          return { discovery, staticClient, registration, isGoogle };
+        }).pipe(
+          Effect.catchTags({
+            McpConnectorOAuthError: (error) =>
+              Effect.fail(
+                new oauth.McpConnectorOAuthError({
+                  detail: `${error.detail}. Register an OAuth app with redirect URI ${callback.redirectUri}${
+                    input.presetId === null
+                      ? " at the provider"
+                      : ` and save its client ID in Settings → Connectors (or set DAK_MCP_OAUTH_CLIENT_ID_${presetEnvKey(input.presetId)} plus its secret as DAK_MCP_OAUTH_CLIENT_SECRET_*, then restart DAK)`
+                  }, or host a client-metadata document (CIMD) listing that redirect URI and set DAK_MCP_OAUTH_CLIENT_METADATA_URL.`,
+                }),
+              ),
+          }),
+        );
+        const { discovery, staticClient, registration, isGoogle } = setup;
+        const scope = staticClient?.scope ?? discovery.scope;
         base = {
           clientId: registration.clientId,
           ...(registration.clientSecret === undefined
@@ -970,7 +1280,8 @@ export const make: Effect.Effect<
           tokenEndpoint: discovery.tokenEndpoint,
           authorizationEndpoint: discovery.authorizationEndpoint,
           redirectUri: callback.redirectUri,
-          ...(discovery.scope === undefined ? {} : { scope: discovery.scope }),
+          ...(scope === undefined ? {} : { scope }),
+          ...(staticClient !== undefined && isGoogle ? { accessType: "offline" as const } : {}),
         };
       }
       const randomToken = Effect.gen(function* () {
@@ -1002,6 +1313,7 @@ export const make: Effect.Effect<
         codeChallenge: challenge,
         resource: input.url,
         ...(base.scope === undefined ? {} : { scope: base.scope }),
+        ...(base.accessType === undefined ? {} : { accessType: base.accessType }),
       });
       const uuid = (yield* crypto.randomUUIDv4.pipe(Effect.orDie)).replaceAll("-", "");
       const updatedAt = DateTime.formatIso(yield* DateTime.now);
@@ -1328,7 +1640,7 @@ export const make: Effect.Effect<
               return [
                 connector.connectorId,
                 {
-                  status: probeStatus(outcome),
+                  status: statusForOutcome(connector.auth, token, outcome),
                   tools: outcome.kind === "open" ? outcome.tools : null,
                 },
               ] as const;
@@ -1380,6 +1692,96 @@ export const make: Effect.Effect<
     );
   });
 
+  const googleSetupStatus: Effect.Effect<McpConnectorGoogleSetupStatus> = Effect.gen(function* () {
+    const stored = yield* readGoogleOAuthClient();
+    const callback = yield* ensureCallbackServer.pipe(Effect.option);
+    const callbackUri =
+      callback._tag === "Some"
+        ? callback.value.redirectUri
+        : `http://127.0.0.1:${configuredCallbackPort()}/mcp-connectors/oauth/callback`;
+    return { configured: stored !== undefined, callbackUri };
+  });
+
+  const googleSetupSave: McpConnectorsShape["googleSetupSave"] = (input) =>
+    Effect.gen(function* () {
+      const clientId = input.clientId.trim();
+      const clientSecret = input.clientSecret.trim();
+      if (clientId.length === 0 || clientSecret.length === 0) {
+        return yield* Effect.fail(new McpConnectorError({ reason: "invalid-input" }));
+      }
+      yield* secrets
+        .set(
+          GOOGLE_OAUTH_CLIENT_SLOT,
+          new TextEncoder().encode(encodeGoogleOAuthClientJson({ clientId, clientSecret })),
+        )
+        .pipe(
+          Effect.catchCause((cause) =>
+            Effect.logWarning("Failed to save Google OAuth client", { cause }).pipe(
+              Effect.as(undefined),
+              Effect.andThen(
+                Effect.fail(
+                  new McpConnectorError({
+                    reason: "invalid-input",
+                    detail: "The Google OAuth client could not be saved.",
+                  }),
+                ),
+              ),
+            ),
+          ),
+        );
+      return yield* googleSetupStatus;
+    });
+
+  const googleSetupClear: McpConnectorsShape["googleSetupClear"] = () =>
+    Effect.gen(function* () {
+      yield* secrets.remove(GOOGLE_OAUTH_CLIENT_SLOT).pipe(Effect.ignore);
+      return yield* googleSetupStatus;
+    });
+
+  const presetOauthClientStatus = (
+    presetId: string,
+    clients: StoredPresetOAuthClients,
+    googleConfigured: boolean,
+  ): McpConnectorOauthClientStatus => ({
+    presetId,
+    configured:
+      clients[presetId] !== undefined ||
+      staticOAuthClientFor(presetId) !== undefined ||
+      (presetId.startsWith("google-") && googleConfigured),
+  });
+
+  const oauthClientSave: McpConnectorsShape["oauthClientSave"] = (input) =>
+    Effect.gen(function* () {
+      const preset = MCP_CONNECTOR_PRESETS.find((entry) => entry.presetId === input.presetId);
+      const clientId = input.clientId.trim();
+      if (preset === undefined || clientId.length === 0) {
+        return yield* Effect.fail(new McpConnectorError({ reason: "invalid-input" }));
+      }
+      const clientSecret = input.clientSecret?.trim();
+      const clients = yield* readOauthClients();
+      yield* persistOauthClients({
+        ...clients,
+        [preset.presetId]: {
+          clientId,
+          ...(clientSecret === undefined || clientSecret.length === 0 ? {} : { clientSecret }),
+        },
+      });
+      return { presetId: preset.presetId, configured: true } as const;
+    });
+
+  const oauthClientClear: McpConnectorsShape["oauthClientClear"] = (input) =>
+    Effect.gen(function* () {
+      const preset = MCP_CONNECTOR_PRESETS.find((entry) => entry.presetId === input.presetId);
+      if (preset === undefined) {
+        return yield* Effect.fail(new McpConnectorError({ reason: "invalid-input" }));
+      }
+      const clients = yield* readOauthClients();
+      const { [preset.presetId]: _removed, ...rest } = clients;
+      yield* persistOauthClients(rest);
+      const googleConfigured = (yield* readGoogleOAuthClient()) !== undefined;
+      return presetOauthClientStatus(preset.presetId, rest, googleConfigured);
+    });
+
   const list: McpConnectorsShape["list"] = Effect.gen(function* () {
     const pass = yield* Effect.forkIn(refreshIfStale, scope);
     yield* Fiber.join(pass).pipe(Effect.timeoutOption(LIST_REFRESH_WAIT));
@@ -1391,6 +1793,14 @@ export const make: Effect.Effect<
       presets: [...MCP_CONNECTOR_PRESETS],
       remaining: Math.max(0, MCP_CONNECTOR_MAX_COUNT - state.connectors.length),
       checking: yield* Ref.get(refreshInFlight),
+      googleSetup: yield* googleSetupStatus,
+      oauthClients: yield* Effect.gen(function* () {
+        const clients = yield* readOauthClients();
+        const googleConfigured = (yield* readGoogleOAuthClient()) !== undefined;
+        return MCP_CONNECTOR_PRESETS.filter((preset) => preset.auth === "oauth").map((preset) =>
+          presetOauthClientStatus(preset.presetId, clients, googleConfigured),
+        );
+      }),
     };
   });
 
@@ -1457,7 +1867,10 @@ export const make: Effect.Effect<
         const effectiveToken =
           authorizationToken ?? Option.getOrUndefined(yield* effectiveAccessToken(currentStored));
         const outcome = yield* probeWithForcedRefresh(currentStored, effectiveToken);
-        if (outcome.kind === "needs-sign-in") {
+        const needsOAuth =
+          (currentStored.auth === "oauth" || preset?.auth === "oauth") &&
+          effectiveToken === undefined;
+        if (outcome.kind === "needs-sign-in" || needsOAuth) {
           const started = yield* startOAuthFlow({
             url: existing.url,
             displayName: existing.name,
@@ -1465,18 +1878,18 @@ export const make: Effect.Effect<
             existing: currentStored,
           }).pipe(
             Effect.catchTags({
-              McpConnectorOAuthError: () =>
+              McpConnectorOAuthError: (error) =>
                 Effect.fail(
                   new McpConnectorError({
                     reason: "sign-in-required",
-                    detail: `${existing.name} requires a sign-in that could not be started yet.`,
+                    detail: `${existing.name} requires a sign-in that could not be started yet: ${error.detail}`,
                   }),
                 ),
             }),
           );
           return { connector: started.connector, authorizationUrl: started.authorizationUrl };
         }
-        const status = probeStatus(outcome);
+        const status = statusForOutcome(currentStored.auth, effectiveToken, outcome);
         const probedAt = DateTime.formatIso(yield* DateTime.now);
         yield* commit(
           (connectors) =>
@@ -1511,24 +1924,6 @@ export const make: Effect.Effect<
       }
 
       const outcome = yield* probe(normalized.url, authorizationToken);
-      if (outcome.kind === "needs-sign-in") {
-        const started = yield* startOAuthFlow({
-          url: normalized.url,
-          displayName,
-          presetId: preset?.presetId ?? null,
-        }).pipe(
-          Effect.catchTags({
-            McpConnectorOAuthError: () =>
-              Effect.fail(
-                new McpConnectorError({
-                  reason: "sign-in-required",
-                  detail: `${displayName} requires a sign-in that could not be started yet.`,
-                }),
-              ),
-          }),
-        );
-        return { connector: started.connector, authorizationUrl: started.authorizationUrl };
-      }
       if (outcome.kind === "unreachable") {
         return yield* Effect.fail(
           new McpConnectorError({ reason: "unreachable", detail: outcome.detail }),
@@ -1536,6 +1931,27 @@ export const make: Effect.Effect<
       }
       if (outcome.kind === "invalid") {
         return yield* Effect.fail(new McpConnectorError({ reason: "probe-failed" }));
+      }
+      if (
+        outcome.kind === "needs-sign-in" ||
+        (preset?.auth === "oauth" && authorizationToken === undefined)
+      ) {
+        const started = yield* startOAuthFlow({
+          url: normalized.url,
+          displayName,
+          presetId: preset?.presetId ?? null,
+        }).pipe(
+          Effect.catchTags({
+            McpConnectorOAuthError: (error) =>
+              Effect.fail(
+                new McpConnectorError({
+                  reason: "sign-in-required",
+                  detail: `${displayName} requires a sign-in that could not be started yet: ${error.detail}`,
+                }),
+              ),
+          }),
+        );
+        return { connector: started.connector, authorizationUrl: started.authorizationUrl };
       }
 
       const uuid = (yield* crypto.randomUUIDv4.pipe(Effect.orDie)).replaceAll("-", "");
@@ -1657,7 +2073,17 @@ export const make: Effect.Effect<
       }
     });
 
-  return { list, connect, disconnect, forward, ensureLocalGateway } satisfies McpConnectorsShape;
+  return {
+    list,
+    connect,
+    disconnect,
+    googleSetupSave,
+    googleSetupClear,
+    oauthClientSave,
+    oauthClientClear,
+    forward,
+    ensureLocalGateway,
+  } satisfies McpConnectorsShape;
 });
 
 /**

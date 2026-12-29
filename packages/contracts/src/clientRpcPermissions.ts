@@ -66,6 +66,10 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   [WS_METHODS.mcpConnectorsConnect]: AuthSettingsWriteScope,
   [WS_METHODS.mcpConnectorsEnsureLocalGateway]: AuthSettingsWriteScope,
   [WS_METHODS.mcpConnectorsDisconnect]: AuthSettingsWriteScope,
+  [WS_METHODS.mcpConnectorsGoogleSetupSave]: AuthSettingsWriteScope,
+  [WS_METHODS.mcpConnectorsGoogleSetupClear]: AuthSettingsWriteScope,
+  [WS_METHODS.mcpConnectorsOauthClientSave]: AuthSettingsWriteScope,
+  [WS_METHODS.mcpConnectorsOauthClientClear]: AuthSettingsWriteScope,
 
   [WS_METHODS.canvasCopyAssets]: AuthFilesystemWriteScope,
   [WS_METHODS.canvasImportImage]: AuthFilesystemWriteScope,

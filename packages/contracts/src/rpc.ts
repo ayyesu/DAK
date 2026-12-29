@@ -357,6 +357,12 @@ import {
   McpConnectorDisconnectInput,
   McpConnectorDisconnectResult,
   McpConnectorError,
+  McpConnectorGoogleSetupClearInput,
+  McpConnectorGoogleSetupSaveInput,
+  McpConnectorGoogleSetupStatus,
+  McpConnectorOauthClientClearInput,
+  McpConnectorOauthClientSaveInput,
+  McpConnectorOauthClientStatus,
   McpConnectorsListInput,
   McpConnectorsListResult,
 } from "./mcpConnectors.ts";
@@ -619,6 +625,10 @@ export const WS_METHODS = {
   mcpConnectorsList: "mcpConnectors.list",
   mcpConnectorsConnect: "mcpConnectors.connect",
   mcpConnectorsDisconnect: "mcpConnectors.disconnect",
+  mcpConnectorsGoogleSetupSave: "mcpConnectors.googleSetupSave",
+  mcpConnectorsGoogleSetupClear: "mcpConnectors.googleSetupClear",
+  mcpConnectorsOauthClientSave: "mcpConnectors.oauthClientSave",
+  mcpConnectorsOauthClientClear: "mcpConnectors.oauthClientClear",
   mcpConnectorsEnsureLocalGateway: "mcpConnectors.ensureLocalGateway",
 
   // Goals
@@ -2097,6 +2107,30 @@ const WsMcpConnectorsDisconnectRpc = Rpc.make(WS_METHODS.mcpConnectorsDisconnect
   error: Schema.Union([McpConnectorError, EnvironmentAuthorizationError]),
 });
 
+const WsMcpConnectorsGoogleSetupSaveRpc = Rpc.make(WS_METHODS.mcpConnectorsGoogleSetupSave, {
+  payload: McpConnectorGoogleSetupSaveInput,
+  success: McpConnectorGoogleSetupStatus,
+  error: Schema.Union([McpConnectorError, EnvironmentAuthorizationError]),
+});
+
+const WsMcpConnectorsGoogleSetupClearRpc = Rpc.make(WS_METHODS.mcpConnectorsGoogleSetupClear, {
+  payload: McpConnectorGoogleSetupClearInput,
+  success: McpConnectorGoogleSetupStatus,
+  error: Schema.Union([McpConnectorError, EnvironmentAuthorizationError]),
+});
+
+const WsMcpConnectorsOauthClientSaveRpc = Rpc.make(WS_METHODS.mcpConnectorsOauthClientSave, {
+  payload: McpConnectorOauthClientSaveInput,
+  success: McpConnectorOauthClientStatus,
+  error: Schema.Union([McpConnectorError, EnvironmentAuthorizationError]),
+});
+
+const WsMcpConnectorsOauthClientClearRpc = Rpc.make(WS_METHODS.mcpConnectorsOauthClientClear, {
+  payload: McpConnectorOauthClientClearInput,
+  success: McpConnectorOauthClientStatus,
+  error: Schema.Union([McpConnectorError, EnvironmentAuthorizationError]),
+});
+
 const WsMcpConnectorsEnsureLocalGatewayRpc = Rpc.make(WS_METHODS.mcpConnectorsEnsureLocalGateway, {
   payload: McpLocalGatewayEnsureInput,
   success: McpLocalGatewayEnsureResult,
@@ -2341,6 +2375,10 @@ export const WsRpcGroup = RpcGroup.make(
   WsMcpConnectorsListRpc,
   WsMcpConnectorsConnectRpc,
   WsMcpConnectorsDisconnectRpc,
+  WsMcpConnectorsGoogleSetupSaveRpc,
+  WsMcpConnectorsGoogleSetupClearRpc,
+  WsMcpConnectorsOauthClientSaveRpc,
+  WsMcpConnectorsOauthClientClearRpc,
   WsMcpConnectorsEnsureLocalGatewayRpc,
   WsServerReportClientActivityRpc,
   WsServerReportHostPowerStateRpc,
