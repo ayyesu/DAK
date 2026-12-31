@@ -89,7 +89,17 @@ const routeOAuthRequest = (
     });
   if (url.pathname === "/mcp" && style === "open") {
     // Google-style MCP endpoint: handshake is public, tool calls still need OAuth.
-    return json({ jsonrpc: "2.0", id: 1, result: { protocolVersion: "2025-06-18" } });
+    return json({
+      jsonrpc: "2.0",
+      id: 1,
+      result: {
+        protocolVersion: "2025-06-18",
+        serverInfo: {
+          name: "Open MCP",
+          icons: [{ src: "/icon.png", mimeType: "image/png" }],
+        },
+      },
+    });
   }
   if (url.pathname === "/mcp") {
     return request.headers.authorization === "Bearer access-1"
@@ -183,9 +193,12 @@ describe("McpConnectors", () => {
         yield* connectors.connect({ url: LOCAL, name: "Local" });
       }).pipe(Effect.provide(layerFor(200, undefined, seenContentType)));
       // Real MCP servers answer 415 to an octet-stream body; the mock above
-      // accepted anything, which is how this shipped.
+      // accepted anything, which is how this shipped. OAuth metadata discovery
+      // adds header-less GETs, so only defined content types are asserted.
       assert.isTrue(seenContentType.length > 0);
-      assert.isTrue(seenContentType.every((value) => value === "application/json"));
+      assert.isTrue(
+        seenContentType.every((value) => value === undefined || value === "application/json"),
+      );
     }),
   );
 
@@ -311,6 +324,48 @@ describe("McpConnectors", () => {
           assert.strictEqual(listed.connectors[0]?.status, "needs-sign-in");
         }).pipe(Effect.provide(layerForOAuth(seen, "open")));
       }),
+  );
+
+  it.effect(
+    "requires sign-in for a custom open-initialize server that publishes OAuth metadata",
+    () =>
+      Effect.gen(function* () {
+        const seen: Array<string> = [];
+        yield* Effect.gen(function* () {
+          const connectors = yield* McpConnectors.McpConnectors;
+          const started = yield* connectors.connect({ url: LOCAL });
+          assert.strictEqual(started.connector.auth, "oauth");
+          assert.strictEqual(started.connector.status, "needs-sign-in");
+          assert.ok(started.authorizationUrl);
+          // The server-reported name and icon are captured for the connector row.
+          assert.strictEqual(started.connector.name, "Open MCP");
+          assert.strictEqual(started.connector.logoUrl, "http://127.0.0.1:9/icon.png");
+          const listed = yield* connectors.list;
+          assert.strictEqual(listed.connectors[0]?.status, "needs-sign-in");
+        }).pipe(Effect.provide(layerForOAuth(seen, "open")));
+        // Discovery found the authorization server; no bearer-only row was saved.
+        assert.isTrue(
+          seen.some((entry) => entry.includes("/.well-known/oauth-protected-resource")),
+        );
+      }),
+  );
+
+  it.effect("uses supplied custom OAuth client credentials instead of dynamic registration", () =>
+    Effect.gen(function* () {
+      const seen: Array<string> = [];
+      yield* Effect.gen(function* () {
+        const connectors = yield* McpConnectors.McpConnectors;
+        const started = yield* connectors.connect({
+          url: LOCAL,
+          oauthClientId: "custom-client",
+          oauthClientSecret: "custom-secret",
+        });
+        assert.strictEqual(started.connector.status, "needs-sign-in");
+        const authorize = new URL(started.authorizationUrl ?? "http://invalid");
+        assert.strictEqual(authorize.searchParams.get("client_id"), "custom-client");
+      }).pipe(Effect.provide(layerForOAuth(seen, "open")));
+      assert.isFalse(seen.includes("POST /as/register"));
+    }),
   );
 
   it.effect(

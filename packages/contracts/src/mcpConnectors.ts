@@ -46,6 +46,8 @@ export const McpConnector = Schema.Struct({
   status: McpConnectorStatus,
   /** Tool names last seen during a successful health probe; absent until probed. */
   tools: Schema.optional(Schema.Array(TrimmedNonEmptyString).check(Schema.isMaxLength(200))),
+  /** Absolute URL of the server's own logo, detected from its MCP initialize result. */
+  logoUrl: Schema.optional(TrimmedNonEmptyString.check(Schema.isMaxLength(2048))),
   createdAt: Schema.String,
   updatedAt: Schema.String,
 });
@@ -127,6 +129,9 @@ export const McpConnectorConnectInput = Schema.Struct({
   url: Schema.optional(TrimmedNonEmptyString),
   name: Schema.optional(TrimmedNonEmptyString),
   authorizationToken: Schema.optionalKey(TrimmedNonEmptyString),
+  /** Pre-registered OAuth client for custom servers without dynamic registration. */
+  oauthClientId: Schema.optional(TrimmedNonEmptyString.check(Schema.isMaxLength(4096))),
+  oauthClientSecret: Schema.optionalKey(TrimmedNonEmptyString.check(Schema.isMaxLength(4096))),
 });
 export type McpConnectorConnectInput = typeof McpConnectorConnectInput.Type;
 

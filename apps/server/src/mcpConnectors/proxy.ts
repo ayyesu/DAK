@@ -153,7 +153,14 @@ export const providerForwardHeaders = (
 };
 
 export type ProbeOutcome =
-  | { readonly kind: "open"; readonly tools?: ReadonlyArray<string> }
+  | {
+      readonly kind: "open";
+      readonly tools?: ReadonlyArray<string>;
+      /** The server's self-reported name from its initialize result. */
+      readonly serverName?: string;
+      /** Absolute http(s) URL of the server's declared icon, when usable. */
+      readonly logoUrl?: string;
+    }
   | { readonly kind: "needs-sign-in" }
   | { readonly kind: "unreachable"; readonly detail: string }
   | { readonly kind: "invalid"; readonly detail: string };
@@ -265,6 +272,49 @@ const initializeSucceeded = (status: number, contentType: string, body: Uint8Arr
   }
 };
 
+/** The `result` of the initialize response, across JSON and buffered SSE. */
+const readInitializeResult = (
+  body: Uint8Array,
+  contentType: string,
+): Record<string, unknown> | undefined => {
+  const message = contentType.includes("text/event-stream")
+    ? parseSseData(body).find((candidate) => isRecord(candidate) && candidate.id === 1)
+    : (() => {
+        try {
+          const parsed: unknown = JSON.parse(utf8(body));
+          return isRecord(parsed) && parsed.id === 1 ? parsed : undefined;
+        } catch {
+          return undefined;
+        }
+      })();
+  return message !== undefined && isRecord(message.result) ? message.result : undefined;
+};
+
+/**
+ * Picks a usable absolute icon URL from MCP `serverInfo.icons`. Data URIs are
+ * skipped so a connector document cannot grow unbounded; relative paths resolve
+ * against the MCP endpoint.
+ */
+const detectServerLogoUrl = (
+  serverInfo: Record<string, unknown> | undefined,
+  mcpUrl: string,
+): string | undefined => {
+  const icons = serverInfo?.icons;
+  if (!Array.isArray(icons)) return undefined;
+  for (const icon of icons) {
+    if (!isRecord(icon) || typeof icon.src !== "string" || icon.src.trim().length === 0) continue;
+    const src = icon.src.trim();
+    if (src.startsWith("data:")) continue;
+    try {
+      const absolute = new URL(src, mcpUrl);
+      if (absolute.protocol === "http:" || absolute.protocol === "https:") return absolute.href;
+    } catch {
+      // Try the next declared icon.
+    }
+  }
+  return undefined;
+};
+
 /**
  * One `initialize` round trip: does this URL speak MCP, does it demand a
  * sign-in this environment cannot perform yet, or is it simply not there.
@@ -321,6 +371,16 @@ export const probe: (
         detail: `unexpected content type (${contentType || "none"})`,
       } as const;
     }
+    const initializeResult = readInitializeResult(response.body, contentType);
+    const serverInfo =
+      initializeResult !== undefined && isRecord(initializeResult.serverInfo)
+        ? initializeResult.serverInfo
+        : undefined;
+    const detectedServerName =
+      typeof serverInfo?.name === "string" && serverInfo.name.trim().length > 0
+        ? serverInfo.name.trim().slice(0, 120)
+        : undefined;
+    const detectedLogoUrl = detectServerLogoUrl(serverInfo, url);
     // Best-effort tools/list gives the UI something real to show; failure must
     // not turn a working connector into an error. Stateless servers never
     // assign a session id, so the notification and listing run with or
@@ -392,7 +452,12 @@ export const probe: (
         maxResponseBytes: MCP_CONNECTOR_MAX_RESPONSE_BYTES,
       }).pipe(Effect.ignore);
     }
-    return { kind: "open", ...(tools === undefined ? {} : { tools }) } as const;
+    return {
+      kind: "open",
+      ...(tools === undefined ? {} : { tools }),
+      ...(detectedServerName === undefined ? {} : { serverName: detectedServerName }),
+      ...(detectedLogoUrl === undefined ? {} : { logoUrl: detectedLogoUrl }),
+    } as const;
   },
 );
 

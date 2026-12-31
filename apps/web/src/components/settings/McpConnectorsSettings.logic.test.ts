@@ -5,6 +5,7 @@ import {
   checkCustomUrl,
   connectFailureMessage,
   connectorDisplayUrl,
+  connectorImageUrl,
   connectorLogoKey,
   connectorStatusPresentation,
   describeConnectorProviders,
@@ -71,6 +72,28 @@ describe("checkCustomUrl", () => {
   it("accepts https and loopback http", () => {
     expect(checkCustomUrl("https://mcp.example.com/mcp")).toMatchObject({ kind: "valid" });
     expect(checkCustomUrl("http://localhost:8787/mcp")).toMatchObject({ kind: "valid" });
+  });
+});
+
+describe("connectorImageUrl", () => {
+  it("prefers the server-declared http(s) logo", () => {
+    expect(
+      connectorImageUrl("https://mcp.example.com/mcp", "https://cdn.example.com/icon.png"),
+    ).toBe("https://cdn.example.com/icon.png");
+  });
+
+  it("ignores non-http declared logos and falls back to the origin favicon", () => {
+    expect(connectorImageUrl("https://mcp.example.com/mcp", "data:image/png;base64,xxx")).toBe(
+      "https://mcp.example.com/favicon.ico",
+    );
+    expect(connectorImageUrl("https://mcp.example.com/mcp")).toBe(
+      "https://mcp.example.com/favicon.ico",
+    );
+  });
+
+  it("keeps loopback http origins and returns undefined for unusable URLs", () => {
+    expect(connectorImageUrl("http://127.0.0.1:9/mcp")).toBe("http://127.0.0.1:9/favicon.ico");
+    expect(connectorImageUrl("not a url")).toBeUndefined();
   });
 });
 
