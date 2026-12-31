@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
+import rawReleaseNotesManifest from "./release-notes.json" with { type: "json" };
 import {
   mergeReleaseNotes,
   parseReleaseEntries,
@@ -9,8 +10,21 @@ import {
   validateReleaseNotes,
 } from "./releaseNotes.ts";
 
-describe("RELEASE_NOTES manifest", () => {
-  it("is valid: unique versions, newest first, every entry readable", () => {
+describe("release-notes.json manifest", () => {
+  it("the raw shipped JSON is valid: unique versions, newest first, every entry readable", () => {
+    // Validate the raw file, not the filtered RELEASE_NOTES export. The runtime
+    // parser drops malformed entries, so validating only the filtered list let
+    // over-long descriptions ship invisible to users while CI stayed green.
+    expect(validateReleaseNotes(rawReleaseNotesManifest)).toEqual([]);
+  });
+
+  it("the bundled export keeps every raw entry", () => {
+    expect(RELEASE_NOTES.map((entry) => entry.version)).toEqual(
+      rawReleaseNotesManifest.map((entry) => entry.version),
+    );
+  });
+
+  it("the filtered export is itself valid", () => {
     expect(validateReleaseNotes(RELEASE_NOTES)).toEqual([]);
   });
 });
@@ -79,6 +93,8 @@ describe("parseReleaseEntries + mergeReleaseNotes", () => {
     const merged = mergeReleaseNotes(remote);
     expect(merged.map((entry) => entry.version)).toEqual([
       "0.20.2",
+      "0.20.1",
+      "0.20.0",
       "0.19.3",
       "0.19.2",
       "0.19.1",
