@@ -111,10 +111,7 @@ export function ComposerDictationBanner(props: ComposerDictationBannerProps) {
   const { phase, progress, error, stream } = props;
   const isError = phase === "error";
   const downloading =
-    phase === "preparing" &&
-    progress &&
-    progress.phase === "download" &&
-    !progress.cached
+    phase === "preparing" && progress && progress.phase === "download" && !progress.cached
       ? formatModelDownloadProgress(progress.loaded, progress.total)
       : null;
   const statusLabel = isError
@@ -128,13 +125,7 @@ export function ComposerDictationBanner(props: ComposerDictationBannerProps) {
   return (
     <ComposerBanner.Row>
       <ComposerBanner.Icon>
-        {isError ? (
-          <CircleAlertIcon />
-        ) : phase === "recording" ? (
-          <MicIcon />
-        ) : (
-          <Spinner />
-        )}
+        {isError ? <CircleAlertIcon /> : phase === "recording" ? <MicIcon /> : <Spinner />}
       </ComposerBanner.Icon>
       <ComposerBanner.Content>
         {phase === "recording" && stream ? (

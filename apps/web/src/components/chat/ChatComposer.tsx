@@ -4014,16 +4014,13 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     dictationPhase === "recording" ||
     dictationPhase === "finishing";
 
-  const cleanupDictationRun = useCallback(
-    (run: DictationRun) => {
-      for (const unsubscribe of run.unsubscribers) unsubscribe();
-      run.unsubscribers.length = 0;
-      if (run.limitTimer !== null) window.clearTimeout(run.limitTimer);
-      run.stream?.getTracks().forEach((track) => track.stop());
-      run.stream = null;
-    },
-    [],
-  );
+  const cleanupDictationRun = useCallback((run: DictationRun) => {
+    for (const unsubscribe of run.unsubscribers) unsubscribe();
+    run.unsubscribers.length = 0;
+    if (run.limitTimer !== null) window.clearTimeout(run.limitTimer);
+    run.stream?.getTracks().forEach((track) => track.stop());
+    run.stream = null;
+  }, []);
 
   // Replaces the dictated range in the draft. `expectedText` is what the
   // range currently holds (the original selection, then the last interim
@@ -4153,9 +4150,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       const draftContext = promptRef.current.trim();
       const session = engine.asr.stream({
         language: resolved.language,
-        ...(draftContext
-          ? { context: { description: draftContext.slice(0, 1000) } }
-          : {}),
+        ...(draftContext ? { context: { description: draftContext.slice(0, 1000) } } : {}),
       });
       run.session = session;
       run.unsubscribers.push(
@@ -4182,9 +4177,12 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
         return;
       }
       setDictationPhase("recording");
-      run.limitTimer = window.setTimeout(() => {
-        void stopDictationRef.current();
-      }, 5 * 60 * 1000);
+      run.limitTimer = window.setTimeout(
+        () => {
+          void stopDictationRef.current();
+        },
+        5 * 60 * 1000,
+      );
     } catch (error) {
       if (generation !== dictationGenerationRef.current) return;
       cleanupDictationRun(run);
@@ -4222,9 +4220,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
         dictationRef.current = null;
         setDictationStream(null);
         setDictationProgress(null);
-        setDictationError(
-          "The draft changed while dictating, so the transcript was not added.",
-        );
+        setDictationError("The draft changed while dictating, so the transcript was not added.");
         setDictationPhase("error");
         return;
       }
