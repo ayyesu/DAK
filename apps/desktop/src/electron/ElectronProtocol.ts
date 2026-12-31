@@ -69,10 +69,14 @@ export class ElectronProtocol extends Context.Service<
 >()("@dak/desktop/electron/ElectronProtocol") {}
 
 export function makeDesktopContentSecurityPolicy(input: DesktopProtocolRegistrationInput): string {
+  // The dictation engine loads its AudioWorklet from a blob: URL. Worklet
+  // modules are checked against script-src, not worker-src, so blob: has to
+  // be allowed here even though worker-src already lists it.
   const scriptSources = [
     "'self'",
     "'unsafe-inline'",
     "'wasm-unsafe-eval'",
+    "blob:",
     "https://challenges.cloudflare.com",
   ];
 
