@@ -159,6 +159,21 @@ Stashes containing uploaded files must be restored in their original environment
 Those files are retained for 24 hours. After an upload expires, restore the prompt
 and use **Attach again** or remove the missing file before sending.
 
+## Voice input on web and desktop
+
+On web and desktop, use the composer's microphone button to dictate instead of
+typing. Words appear in the draft as you speak, at your cursor, ready to edit
+before you send — dictation never sends a message by itself. Tap the microphone
+again (or press `Enter`) to finish, or cancel from the dictation bar above the
+composer to discard what was dictated and keep the text you had typed. While
+dictation runs, sending finishes dictation rather than dispatching half-spoken
+words. A recording stops by itself after five minutes.
+
+The first use downloads a speech model of about 35 MB for your language; the
+banner above the composer shows the progress. After that, recognition runs
+entirely on your device, including offline, and your audio never leaves it.
+If you edit the draft while dictating, dictation stops and keeps your edits.
+
 ## Voice input on iPhone
 
 On supported iPhones with iOS 26 or later, use the composer's microphone to record,
