@@ -63,9 +63,7 @@ export function loadDictationEngine(
   promise.catch(() => {
     if (active?.promise === promise) active = null;
   });
-  void previous?.promise
-    .then((engine) => engine.asr.dispose())
-    .catch(() => undefined);
+  void previous?.promise.then((engine) => engine.asr.dispose()).catch(() => undefined);
   return promise;
 }
 

@@ -9,9 +9,9 @@ import {
 
 const PACKS = {
   "en-es-it-pt": { languages: ["en", "es", "it", "pt"] },
-  "zh": { languages: ["zh-Hans", "zh-Hant"] },
+  zh: { languages: ["zh-Hans", "zh-Hant"] },
   "bg-sr-hr": { languages: ["bg", "sr", "sr_latn", "hr"] },
-  "ku": { languages: ["ku-Kurmanji", "ku-Sorani"] },
+  ku: { languages: ["ku-Kurmanji", "ku-Sorani"] },
   "hi-mr-ur": { languages: ["hi", "hi-Deva", "mr", "mr-Deva", "ur"] },
 } as const;
 
