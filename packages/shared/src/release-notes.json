@@ -1,5 +1,25 @@
 [
   {
+    "version": "0.20.2",
+    "highlights": [
+      {
+        "kind": "feature",
+        "title": "Dictate prompts with on-device voice input",
+        "description": "The web and desktop composer has a microphone. Speak and words stream into the draft at your cursor, transcribed on your device by TinyASR. Review and edit before sending. First use downloads a ~35 MB model; then dictation works offline."
+      },
+      {
+        "kind": "feature",
+        "title": "Dozens of languages in a small on-device model",
+        "description": "Quantized TinyASR models are about 30 to 38 MB and run in the browser with WebGPU acceleration and a WASM fallback. DAK picks the right pack for your language automatically, including regional and script variants like Traditional Chinese."
+      },
+      {
+        "kind": "improvement",
+        "title": "Voice text stays a draft until you send it",
+        "description": "Dictation inserts at your cursor and never sends by itself. Press Enter or the check to finish, cancel to restore the replaced text, or keep typing to stop safely. Recordings are capped at five minutes."
+      }
+    ]
+  },
+  {
     "version": "0.20.1",
     "highlights": [
       {
