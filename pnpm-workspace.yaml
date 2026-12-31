@@ -168,6 +168,7 @@ minimumReleaseAgeExclude:
   - "@opencode/client@2.0.23"
   - "@opencode/protocol@2.0.23"
   - "@opencode/schema@2.0.23"
+  - tinyasr-webgpu@0.1.1
 
 overrides:
   # Keep jsdom's optional peer consistent so Vite+ has one test-runner instance.

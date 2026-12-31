@@ -67,6 +67,7 @@
     "remark-gfm": "^4.0.1",
     "simple-icons": "catalog:",
     "tailwind-merge": "^3.4.0",
+    "tinyasr-webgpu": "^0.1.1",
     "unbash": "^5.0.0",
     "zustand": "^5.0.11"
   },

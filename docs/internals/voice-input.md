@@ -2,8 +2,22 @@
 
 Transcription edits a composer draft. It does not submit an agent turn. Audio is
 temporary client input, and only normal message submission sends the resulting
-text. The current implementation transcribes locally on supported iOS devices;
-environment-backed transcription is not implemented.
+text. Mobile transcribes locally on supported iOS devices; web and desktop
+dictate with [TinyASR](https://github.com/dkaraush/tinyasr) in the browser.
+Environment-backed transcription is not implemented on either surface.
+
+On web and desktop the recognizer is `tinyasr-webgpu`, code-split behind a
+dynamic import in the composer's dictation block
+([`dictationEngine.ts`](../../apps/web/src/components/chat/dictationEngine.ts)):
+the worker and WASM build load on first use, then the language pack for the
+browser locale downloads from the published model files into Cache Storage.
+WebGPU runs the encoder where available (desktop CSP already allows
+`'wasm-unsafe-eval'` and blob workers); otherwise recognition falls back to
+the WASM build. Streaming is live rather than record-then-transcribe: interim
+words replace the selection captured at dictation start through a guarded
+range replacement, so an edit made while speaking stops dictation instead of
+being overwritten, and cancelling restores the replaced selection. Enter
+while recording finishes dictation instead of submitting interim text.
 
 The [shared controller](../../packages/client-runtime/src/voice-input/controller.ts)
 owns the operation while the client supplies capture and transcription. Preparation

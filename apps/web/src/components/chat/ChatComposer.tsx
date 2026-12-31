@@ -141,6 +141,15 @@ import {
   type ComposerTasksProgress,
 } from "./ComposerTasksBadge";
 import { ComposerActivityRow } from "./ComposerActivityStatus";
+import { ComposerDictationBanner, type ComposerDictationPhase } from "./ComposerDictationBanner";
+import { dictationInsertionPrefix } from "./ComposerDictation";
+import {
+  dictationErrorMessage,
+  loadDictationEngine,
+  resolveDictationPackForLocale,
+} from "./dictationEngine";
+import type { DictationProgress } from "./dictationTypes";
+import type { StreamingSession } from "tinyasr-webgpu";
 import {
   reconcileAttachmentContextReferences,
   type RetainedAttachmentContextPayloads,
@@ -1083,6 +1092,7 @@ import {
   ChevronDownIcon,
   CircleAlertIcon,
   GitBranchIcon,
+  MicIcon,
   PaperclipIcon,
   PlayIcon,
   PlugIcon,
@@ -3971,6 +3981,299 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     ],
   );
 
+  // ------------------------------------------------------------------
+  // Voice dictation (TinyASR, on-device)
+  //
+  // Dictation edits the draft like typing does: interim words replace the
+  // captured selection live, and finishing leaves the final text in place
+  // for review. It never submits. If the draft changes under a running
+  // session, the guarded replacement fails and dictation stops instead of
+  // overwriting what the user typed.
+  // ------------------------------------------------------------------
+  const [dictationPhase, setDictationPhase] = useState<ComposerDictationPhase | "idle">("idle");
+  const [dictationProgress, setDictationProgress] = useState<DictationProgress | null>(null);
+  const [dictationError, setDictationError] = useState<string | null>(null);
+  const [dictationStream, setDictationStream] = useState<MediaStream | null>(null);
+  type DictationRun = {
+    generation: number;
+    abortController: AbortController;
+    session: StreamingSession | null;
+    stream: MediaStream | null;
+    anchorStart: number;
+    originalText: string;
+    insertedText: string;
+    prefix: string;
+    unsubscribers: Array<() => void>;
+    limitTimer: number | null;
+  };
+  const dictationRef = useRef<DictationRun | null>(null);
+  const dictationGenerationRef = useRef(0);
+  const stopDictationRef = useRef<() => Promise<void>>(async () => undefined);
+  const dictationBusy =
+    dictationPhase === "preparing" ||
+    dictationPhase === "recording" ||
+    dictationPhase === "finishing";
+
+  const cleanupDictationRun = useCallback(
+    (run: DictationRun) => {
+      for (const unsubscribe of run.unsubscribers) unsubscribe();
+      run.unsubscribers.length = 0;
+      if (run.limitTimer !== null) window.clearTimeout(run.limitTimer);
+      run.stream?.getTracks().forEach((track) => track.stop());
+      run.stream = null;
+    },
+    [],
+  );
+
+  // Replaces the dictated range in the draft. `expectedText` is what the
+  // range currently holds (the original selection, then the last interim
+  // insert); a mismatch means the user edited the draft, so nothing is
+  // overwritten. No trigger detection and no focus theft: interim updates
+  // arrive many times a second while the user is speaking, not typing.
+  const applyDictationText = useCallback(
+    (run: DictationRun, nextText: string): boolean => {
+      const current = promptRef.current;
+      const rangeEnd = run.anchorStart + run.insertedText.length;
+      if (current.slice(run.anchorStart, rangeEnd) !== run.insertedText) return false;
+      const replaced = replaceTextRange(current, run.anchorStart, rangeEnd, nextText);
+      promptRef.current = replaced.text;
+      setPrompt(replaced.text);
+      setComposerCursor(collapseExpandedComposerCursor(replaced.text, replaced.cursor));
+      run.insertedText = nextText;
+      return true;
+    },
+    [promptRef, setComposerCursor, setPrompt],
+  );
+
+  const failDictation = useCallback(
+    (run: DictationRun, message: string) => {
+      if (dictationRef.current !== run) return;
+      dictationGenerationRef.current += 1;
+      run.abortController.abort();
+      void run.session?.abort().catch(() => undefined);
+      cleanupDictationRun(run);
+      dictationRef.current = null;
+      setDictationStream(null);
+      setDictationProgress(null);
+      setDictationError(message);
+      setDictationPhase("error");
+    },
+    [cleanupDictationRun],
+  );
+
+  const startDictation = useCallback(async () => {
+    if (dictationPhase !== "idle" && dictationPhase !== "error") return;
+    // Synchronous guard: two clicks in separate tasks can both see the idle
+    // phase closure before the first run's state flushes.
+    if (dictationRef.current) return;
+    if (
+      isConnecting ||
+      isComposerApprovalState ||
+      pendingUserInputs.length > 0 ||
+      projectSelectionRequired
+    ) {
+      return;
+    }
+    // getUserMedia only exists in secure contexts. A plain-HTTP LAN or
+    // Tailscale address is not one; localhost, HTTPS, and the desktop's
+    // privileged dak:// scheme are.
+    if (!window.isSecureContext || !navigator.mediaDevices?.getUserMedia) {
+      setDictationError(
+        "Microphone dictation needs a secure connection. Open DAK on localhost, over HTTPS, or in the desktop app.",
+      );
+      setDictationPhase("error");
+      return;
+    }
+    const selection = composerEditorRef.current?.readSelectionRange() ?? {
+      start: promptRef.current.length,
+      end: promptRef.current.length,
+    };
+    const generation = ++dictationGenerationRef.current;
+    const run: DictationRun = {
+      generation,
+      abortController: new AbortController(),
+      session: null,
+      stream: null,
+      anchorStart: selection.start,
+      originalText: promptRef.current.slice(selection.start, selection.end),
+      insertedText: promptRef.current.slice(selection.start, selection.end),
+      prefix: dictationInsertionPrefix(promptRef.current, selection),
+      unsubscribers: [],
+      limitTimer: null,
+    };
+    dictationRef.current = run;
+    setDictationError(null);
+    setDictationProgress(null);
+    // Streamed text needs the expanded, wrapping editor, not the resting
+    // one-line clip. Same expansion the model picker triggers.
+    setIsComposerFocused(true);
+    setIsComposerScrollCollapsed(false);
+    setDictationPhase("preparing");
+
+    try {
+      const resolved = await resolveDictationPackForLocale(navigator.language ?? "en");
+      if (generation !== dictationGenerationRef.current) return;
+      if (!resolved) {
+        throw new Error("Voice input is not available for this language.");
+      }
+      const stream = await navigator.mediaDevices.getUserMedia({
+        audio: {
+          channelCount: 1,
+          echoCancellation: false,
+          noiseSuppression: false,
+          autoGainControl: false,
+        },
+      });
+      if (generation !== dictationGenerationRef.current) {
+        stream.getTracks().forEach((track) => track.stop());
+        return;
+      }
+      run.stream = stream;
+      setDictationStream(stream);
+      const engine = await loadDictationEngine(resolved.model, {
+        signal: run.abortController.signal,
+        onProgress: (progress) => {
+          if (generation === dictationGenerationRef.current) {
+            setDictationProgress({
+              phase: progress.phase,
+              loaded: progress.loaded,
+              total: progress.total,
+              cached: progress.cached,
+            });
+          }
+        },
+      });
+      if (generation !== dictationGenerationRef.current) {
+        cleanupDictationRun(run);
+        setDictationStream(null);
+        return;
+      }
+      // Bias decoding toward words already in the draft (project names,
+      // identifiers the user typed) without sending anything anywhere.
+      const draftContext = promptRef.current.trim();
+      const session = engine.asr.stream({
+        language: resolved.language,
+        ...(draftContext
+          ? { context: { description: draftContext.slice(0, 1000) } }
+          : {}),
+      });
+      run.session = session;
+      run.unsubscribers.push(
+        session.on("update", () => {
+          if (dictationRef.current !== run) return;
+          const text = engine.wordsToText([...session.committed, ...session.interim]);
+          if (!text) return;
+          if (!applyDictationText(run, run.prefix + text)) {
+            failDictation(
+              run,
+              "The draft changed while dictating, so voice input stopped. Your text was kept.",
+            );
+          }
+        }),
+        session.on("error", (error) => {
+          failDictation(run, dictationErrorMessage(error));
+        }),
+      );
+      await session.startMicrophone({ stream });
+      if (generation !== dictationGenerationRef.current) {
+        void session.abort().catch(() => undefined);
+        cleanupDictationRun(run);
+        setDictationStream(null);
+        return;
+      }
+      setDictationPhase("recording");
+      run.limitTimer = window.setTimeout(() => {
+        void stopDictationRef.current();
+      }, 5 * 60 * 1000);
+    } catch (error) {
+      if (generation !== dictationGenerationRef.current) return;
+      cleanupDictationRun(run);
+      dictationRef.current = null;
+      setDictationStream(null);
+      setDictationProgress(null);
+      setDictationError(dictationErrorMessage(error));
+      setDictationPhase("error");
+    }
+  }, [
+    applyDictationText,
+    cleanupDictationRun,
+    dictationPhase,
+    failDictation,
+    isComposerApprovalState,
+    isConnecting,
+    pendingUserInputs.length,
+    projectSelectionRequired,
+    promptRef,
+  ]);
+
+  const stopDictation = useCallback(async () => {
+    const run = dictationRef.current;
+    if (!run?.session || dictationPhase !== "recording") return;
+    setDictationPhase("finishing");
+    try {
+      const { text } = await run.session.finish();
+      // A thread switch (or cancel) can abort and clear the run while the
+      // final pass was finishing; its restore already owns the draft.
+      if (dictationRef.current !== run || run.abortController.signal.aborted) return;
+      const finalText = text.trim();
+      const nextText = finalText ? run.prefix + finalText : run.originalText;
+      if (!applyDictationText(run, nextText)) {
+        cleanupDictationRun(run);
+        dictationRef.current = null;
+        setDictationStream(null);
+        setDictationProgress(null);
+        setDictationError(
+          "The draft changed while dictating, so the transcript was not added.",
+        );
+        setDictationPhase("error");
+        return;
+      }
+      const endCursor = run.anchorStart + nextText.length;
+      cleanupDictationRun(run);
+      dictationRef.current = null;
+      setDictationStream(null);
+      setDictationProgress(null);
+      setDictationPhase("idle");
+      composerEditorRef.current?.focusAt(
+        collapseExpandedComposerCursor(promptRef.current, endCursor),
+      );
+    } catch (error) {
+      if (dictationRef.current !== run) return;
+      cleanupDictationRun(run);
+      dictationRef.current = null;
+      setDictationStream(null);
+      setDictationProgress(null);
+      setDictationError(dictationErrorMessage(error));
+      setDictationPhase("error");
+    }
+  }, [applyDictationText, cleanupDictationRun, dictationPhase, promptRef]);
+  useEffect(() => {
+    stopDictationRef.current = stopDictation;
+  }, [stopDictation]);
+
+  const cancelDictation = useCallback(() => {
+    const run = dictationRef.current;
+    dictationGenerationRef.current += 1;
+    setDictationPhase("idle");
+    setDictationError(null);
+    setDictationProgress(null);
+    setDictationStream(null);
+    if (!run) return;
+    run.abortController.abort();
+    void run.session?.abort().catch(() => undefined);
+    // Restore the selection dictation replaced; if the user edited the
+    // draft meanwhile the guard fails and their text stands.
+    applyDictationText(run, run.originalText);
+    cleanupDictationRun(run);
+    dictationRef.current = null;
+  }, [applyDictationText, cleanupDictationRun]);
+
+  // A late transcript belongs to the draft it started in: leaving the thread
+  // (or the composer) cancels dictation instead of inserting elsewhere.
+  useEffect(() => {
+    return cancelDictation;
+  }, [activeThreadId, cancelDictation]);
+
   const readComposerSnapshot = useCallback((): {
     value: string;
     cursor: number;
@@ -4298,6 +4601,16 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
         });
         return;
       }
+      // Sending while dictation runs would dispatch interim words. Enter
+      // (or the send button) finishes dictation instead; the final text
+      // lands in the draft for a normal send right after.
+      if (dictationBusy) {
+        event?.preventDefault();
+        if (dictationPhase === "recording") {
+          void stopDictationRef.current();
+        }
+        return;
+      }
       const submission = submitComposerDraft({
         prompt: promptRef.current,
         submissionTarget: activePendingProgress ? "pending-user-input" : "provider-turn",
@@ -4330,6 +4643,8 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       activePendingProgress,
       attachmentTargetKey,
       blurMobileComposerAfterSend,
+      dictationBusy,
+      dictationPhase,
       environmentId,
       isSendDisabled,
       noProviderAvailable,
@@ -5619,9 +5934,38 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
         content: activityStackContent,
       }
     : null;
-  const bannerStackItems = activityStackItem
-    ? [activityStackItem, ...props.bannerItems]
-    : props.bannerItems;
+  const dictationStackItem: ComposerBannerStackContent | null =
+    dictationPhase !== "idle"
+      ? {
+          id: "composer-dictation",
+          variant: dictationPhase === "error" ? "error" : "default",
+          priority: "activity",
+          content: (
+            <ComposerDictationBanner
+              phase={dictationPhase}
+              progress={dictationProgress}
+              error={dictationError}
+              stream={dictationStream}
+              onFinish={() => {
+                void stopDictation();
+              }}
+              onCancel={cancelDictation}
+              onRetry={() => {
+                void startDictation();
+              }}
+              onDismissError={() => {
+                setDictationError(null);
+                setDictationPhase("idle");
+              }}
+            />
+          ),
+        }
+      : null;
+  const bannerStackItems = [
+    ...(dictationStackItem ? [dictationStackItem] : []),
+    ...(activityStackItem ? [activityStackItem] : []),
+    ...props.bannerItems,
+  ];
   useEffect(() => {
     if (activeTasksProgress === null || activeTaskSteps === null) {
       setIsTasksDrawerOpen(false);
@@ -7621,6 +7965,43 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                   className="flex shrink-0 flex-nowrap items-center justify-end gap-2"
                 >
                   {props.planEntryButton ?? null}
+                  {!isComposerApprovalState && pendingUserInputs.length === 0 ? (
+                    <Tooltip>
+                      <TooltipTrigger
+                        render={
+                          <Button
+                            type="button"
+                            variant={dictationPhase === "recording" ? "destructive" : "ghost"}
+                            size="icon-sm"
+                            onPointerDown={(event) => event.preventDefault()}
+                            onClick={() => {
+                              if (dictationPhase === "recording") {
+                                void stopDictation();
+                              } else if (dictationPhase === "idle" || dictationPhase === "error") {
+                                void startDictation();
+                              }
+                            }}
+                            disabled={
+                              !canOperateThread ||
+                              isConnecting ||
+                              projectSelectionRequired ||
+                              dictationPhase === "preparing" ||
+                              dictationPhase === "finishing"
+                            }
+                            aria-pressed={dictationPhase === "recording"}
+                            aria-label={
+                              dictationPhase === "recording" ? "Stop dictation" : "Start dictation"
+                            }
+                          />
+                        }
+                      >
+                        <MicIcon />
+                      </TooltipTrigger>
+                      <TooltipPopup>
+                        {dictationPhase === "recording" ? "Stop dictation" : "Dictate"}
+                      </TooltipPopup>
+                    </Tooltip>
+                  ) : null}
                   {showComposerAttachAction ? (
                     <>
                       <input
