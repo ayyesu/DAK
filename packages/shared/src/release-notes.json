@@ -1,5 +1,20 @@
 [
   {
+    "version": "0.20.4",
+    "highlights": [
+      {
+        "kind": "feature",
+        "title": "Custom connectors with a name, icon, and automatic sign-in",
+        "description": "Add any remote MCP server by name and URL. DAK detects its icon, starts OAuth automatically when required, and no longer marks an OAuth-only server connected before sign-in. Token and OAuth client fields sit under advanced settings."
+      },
+      {
+        "kind": "fix",
+        "title": "OAuth servers no longer look connected before sign-in",
+        "description": "Servers that answer the handshake anonymously but protect their tools with OAuth now show Needs sign-in with a browser link; their tools reach agents only after you authorize."
+      }
+    ]
+  },
+  {
     "version": "0.20.2",
     "highlights": [
       {
