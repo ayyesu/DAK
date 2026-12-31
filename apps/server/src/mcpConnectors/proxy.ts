@@ -277,17 +277,21 @@ const readInitializeResult = (
   body: Uint8Array,
   contentType: string,
 ): Record<string, unknown> | undefined => {
-  const message = contentType.includes("text/event-stream")
-    ? parseSseData(body).find((candidate) => isRecord(candidate) && candidate.id === 1)
-    : (() => {
-        try {
-          const parsed: unknown = JSON.parse(utf8(body));
-          return isRecord(parsed) && parsed.id === 1 ? parsed : undefined;
-        } catch {
-          return undefined;
-        }
-      })();
-  return message !== undefined && isRecord(message.result) ? message.result : undefined;
+  let message: unknown;
+  if (contentType.includes("text/event-stream")) {
+    message = parseSseData(body).find(
+      (candidate): candidate is Record<string, unknown> =>
+        isRecord(candidate) && candidate.id === 1,
+    );
+  } else {
+    try {
+      const parsed: unknown = JSON.parse(utf8(body));
+      message = isRecord(parsed) && parsed.id === 1 ? parsed : undefined;
+    } catch {
+      message = undefined;
+    }
+  }
+  return isRecord(message) && isRecord(message.result) ? message.result : undefined;
 };
 
 /**
