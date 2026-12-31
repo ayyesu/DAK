@@ -1,3 +1,5 @@
+import { useEffect, useState } from "react";
+
 import {
   siAtlassian,
   siClickhouse,
@@ -25,7 +27,7 @@ import {
 } from "simple-icons";
 
 import { cn } from "../../lib/utils";
-import { connectorLogoKey } from "./McpConnectorsSettings.logic";
+import { connectorImageUrl, connectorLogoKey } from "./McpConnectorsSettings.logic";
 
 const PRESET_ICONS: Readonly<Record<string, SimpleIcon>> = {
   atlassian: siAtlassian,
@@ -78,15 +80,23 @@ export function McpConnectorLogo({
   presetId,
   url,
   name,
+  logoUrl,
   size = "md",
 }: {
   readonly presetId: string | null;
   readonly url: string;
   readonly name: string;
+  /** Server-declared icon URL; used only when there is no catalog brand glyph. */
+  readonly logoUrl?: string | null | undefined;
   readonly size?: "sm" | "md";
 }) {
   const key = connectorLogoKey(presetId, url);
   const icon = key === null ? undefined : PRESET_ICONS[key];
+  const imageUrl = icon === undefined ? connectorImageUrl(url, logoUrl) : undefined;
+  const [imageFailed, setImageFailed] = useState(false);
+  useEffect(() => {
+    setImageFailed(false);
+  }, [imageUrl]);
   const initial =
     name
       .trim()
@@ -98,24 +108,18 @@ export function McpConnectorLogo({
   const tileStyle = colored
     ? { backgroundColor: `color-mix(in srgb, #${brandHex} 16%, transparent)` }
     : undefined;
+  const showImage = imageUrl !== undefined && !imageFailed;
   return (
     <span
       aria-hidden="true"
       style={tileStyle}
       className={cn(
-        "grid shrink-0 place-items-center rounded-md",
-        colored ? undefined : "bg-muted/50 text-foreground",
+        "grid shrink-0 place-items-center overflow-hidden rounded-md",
+        colored || showImage ? undefined : "bg-muted/50 text-foreground",
         size === "sm" ? "size-5" : "size-8",
       )}
     >
-      {icon === undefined ? (
-        <span
-          style={colored ? { color: `#${brandHex}` } : undefined}
-          className={size === "sm" ? "text-3xs font-semibold" : "text-xs font-semibold"}
-        >
-          {initial}
-        </span>
-      ) : (
+      {icon !== undefined ? (
         <svg
           viewBox="0 0 24 24"
           className={size === "sm" ? "size-3" : "size-4"}
@@ -123,6 +127,21 @@ export function McpConnectorLogo({
         >
           <path d={icon.path} />
         </svg>
+      ) : showImage ? (
+        <img
+          src={imageUrl}
+          alt=""
+          loading="lazy"
+          onError={() => setImageFailed(true)}
+          className={cn("size-full object-contain", size === "sm" ? "p-0.5" : "p-1")}
+        />
+      ) : (
+        <span
+          style={colored ? { color: `#${brandHex}` } : undefined}
+          className={size === "sm" ? "text-3xs font-semibold" : "text-xs font-semibold"}
+        >
+          {initial}
+        </span>
       )}
     </span>
   );

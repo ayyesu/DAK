@@ -631,6 +631,19 @@ export const make: Effect.Effect<
   const forwardViaClient = (input: proxy.ForwardRequest) =>
     proxy.forward(input).pipe(Effect.provideService(HttpClient.HttpClient, httpClient));
 
+  /**
+   * RFC 9728/AS metadata discovery for a custom URL. A public server without
+   * OAuth metadata fails discovery and yields false; an OAuth-protected server
+   * whose anonymous initialize still succeeds (Google-style) yields true so the
+   * connect flow can require sign-in instead of saving a false "connected" row.
+   */
+  const customServerAdvertisesOAuth = (url: string) =>
+    oauth.discoverAuthorizationServer(url, undefined, undefined).pipe(
+      Effect.provideService(HttpClient.HttpClient, httpClient),
+      Effect.option,
+      Effect.map((discovery) => Option.isSome(discovery)),
+    );
+
   const storedNowMs = yield* Clock.currentTimeMillis;
   const stored = yield* secrets.get(STORE_NAME).pipe(
     Effect.map(
@@ -1155,6 +1168,10 @@ export const make: Effect.Effect<
     readonly displayName: string;
     readonly presetId: string | null;
     readonly existing?: StoredConnector;
+    /** Pre-registered OAuth client for a custom server without dynamic registration. */
+    readonly client?: { readonly clientId: string; readonly clientSecret?: string };
+    /** Logo detected from the server's initialize result, saved on the new row. */
+    readonly logoUrl?: string;
   }) =>
     Effect.gen(function* () {
       const callback = yield* ensureCallbackServer;
@@ -1218,17 +1235,25 @@ export const make: Effect.Effect<
           const storedPresetClient =
             input.presetId === null ? undefined : (yield* readOauthClients())[input.presetId];
           const staticClient =
-            storedPresetClient !== undefined
+            input.client !== undefined
               ? {
-                  clientId: storedPresetClient.clientId,
-                  ...(storedPresetClient.clientSecret === undefined
+                  clientId: input.client.clientId,
+                  ...(input.client.clientSecret === undefined
                     ? {}
-                    : { clientSecret: storedPresetClient.clientSecret }),
-                  scope: input.presetId === null ? undefined : PRESET_OAUTH_SCOPES[input.presetId],
+                    : { clientSecret: input.client.clientSecret }),
                 }
-              : storedGoogleClient === undefined
-                ? envClient
-                : { ...envClient, ...storedGoogleClient };
+              : storedPresetClient !== undefined
+                ? {
+                    clientId: storedPresetClient.clientId,
+                    ...(storedPresetClient.clientSecret === undefined
+                      ? {}
+                      : { clientSecret: storedPresetClient.clientSecret }),
+                    scope:
+                      input.presetId === null ? undefined : PRESET_OAUTH_SCOPES[input.presetId],
+                  }
+                : storedGoogleClient === undefined
+                  ? envClient
+                  : { ...envClient, ...storedGoogleClient };
           const clientMetadataUrl =
             staticClient === undefined && discovery.clientIdMetadataDocumentSupported === true
               ? oauthClientMetadataUrlFor(input.presetId)
@@ -1329,6 +1354,7 @@ export const make: Effect.Effect<
                   oauth: pendingOAuth,
                   auth: "oauth" as const,
                   status: "needs-sign-in" as McpConnectorStatus,
+                  ...(input.logoUrl === undefined ? {} : { logoUrl: input.logoUrl }),
                   updatedAt,
                 }
               : candidate,
@@ -1367,6 +1393,7 @@ export const make: Effect.Effect<
           auth: "oauth",
           status: "needs-sign-in",
           oauth: pendingOAuth,
+          ...(input.logoUrl === undefined ? {} : { logoUrl: input.logoUrl }),
           createdAt: updatedAt,
           updatedAt,
         };
@@ -1840,6 +1867,29 @@ export const make: Effect.Effect<
           new McpConnectorError({ reason: "invalid-input", detail: "Access token is too long." }),
         );
       }
+      const oauthClientId = input.oauthClientId?.trim();
+      const oauthClientSecret = input.oauthClientSecret?.trim();
+      if (
+        (oauthClientId === undefined || oauthClientId.length === 0) &&
+        oauthClientSecret !== undefined &&
+        oauthClientSecret.length > 0
+      ) {
+        return yield* Effect.fail(
+          new McpConnectorError({
+            reason: "invalid-input",
+            detail: "An OAuth client ID is required when a client secret is provided.",
+          }),
+        );
+      }
+      const customOAuthClient =
+        oauthClientId !== undefined && oauthClientId.length > 0
+          ? {
+              clientId: oauthClientId,
+              ...(oauthClientSecret !== undefined && oauthClientSecret.length > 0
+                ? { clientSecret: oauthClientSecret }
+                : {}),
+            }
+          : undefined;
 
       // Reconnecting an existing row retries its probe rather than duplicating it.
       const existing = (yield* SynchronizedRef.get(stateRef)).connectors.find(
@@ -1932,21 +1982,65 @@ export const make: Effect.Effect<
       if (outcome.kind === "invalid") {
         return yield* Effect.fail(new McpConnectorError({ reason: "probe-failed" }));
       }
+      // Prefer the name the server reports over the hostname when the user did
+      // not type one and no preset names it.
+      const resolvedDisplayName =
+        input.name?.trim() !== undefined && input.name.trim().length > 0
+          ? displayName
+          : preset?.name !== undefined
+            ? displayName
+            : outcome.kind === "open" && outcome.serverName !== undefined
+              ? outcome.serverName
+              : displayName;
+      const detectedLogoUrl = outcome.kind === "open" ? outcome.logoUrl : undefined;
       if (
         outcome.kind === "needs-sign-in" ||
         (preset?.auth === "oauth" && authorizationToken === undefined)
       ) {
         const started = yield* startOAuthFlow({
           url: normalized.url,
-          displayName,
+          displayName: resolvedDisplayName,
           presetId: preset?.presetId ?? null,
+          ...(preset === undefined && customOAuthClient !== undefined
+            ? { client: customOAuthClient }
+            : {}),
+          ...(detectedLogoUrl === undefined ? {} : { logoUrl: detectedLogoUrl }),
         }).pipe(
           Effect.catchTags({
             McpConnectorOAuthError: (error) =>
               Effect.fail(
                 new McpConnectorError({
                   reason: "sign-in-required",
-                  detail: `${displayName} requires a sign-in that could not be started yet: ${error.detail}`,
+                  detail: `${resolvedDisplayName} requires a sign-in that could not be started yet: ${error.detail}`,
+                }),
+              ),
+          }),
+        );
+        return { connector: started.connector, authorizationUrl: started.authorizationUrl };
+      }
+
+      // A custom server may answer initialize anonymously (Google-style) while
+      // its tools still require OAuth. When it publishes OAuth metadata, save it
+      // as a sign-in connector instead of a false "connected" row.
+      if (
+        preset === undefined &&
+        authorizationToken === undefined &&
+        outcome.kind === "open" &&
+        (yield* customServerAdvertisesOAuth(normalized.url))
+      ) {
+        const started = yield* startOAuthFlow({
+          url: normalized.url,
+          displayName: resolvedDisplayName,
+          presetId: null,
+          ...(customOAuthClient === undefined ? {} : { client: customOAuthClient }),
+          ...(detectedLogoUrl === undefined ? {} : { logoUrl: detectedLogoUrl }),
+        }).pipe(
+          Effect.catchTags({
+            McpConnectorOAuthError: (error) =>
+              Effect.fail(
+                new McpConnectorError({
+                  reason: "sign-in-required",
+                  detail: `${resolvedDisplayName} requires a sign-in that could not be started yet: ${error.detail}`,
                 }),
               ),
           }),
@@ -1972,15 +2066,16 @@ export const make: Effect.Effect<
         const taken = new Set(connectors.map((connector) => connector.serverName));
         const serverName =
           [
-            mcpConnectorServerName(displayName),
-            mcpConnectorServerName(displayName, uuid.slice(0, 4)),
-            mcpConnectorServerName(displayName, uuid.slice(0, 6)),
-          ].find((candidate) => !taken.has(candidate)) ?? mcpConnectorServerName(displayName, uuid);
+            mcpConnectorServerName(resolvedDisplayName),
+            mcpConnectorServerName(resolvedDisplayName, uuid.slice(0, 4)),
+            mcpConnectorServerName(resolvedDisplayName, uuid.slice(0, 6)),
+          ].find((candidate) => !taken.has(candidate)) ??
+          mcpConnectorServerName(resolvedDisplayName, uuid);
         const connector: StoredConnector = {
-          connectorId: `${mcpConnectorSlug(displayName)}-${uuid.slice(0, 12)}`,
+          connectorId: `${mcpConnectorSlug(resolvedDisplayName)}-${uuid.slice(0, 12)}`,
           presetId: preset?.presetId ?? null,
           ...(authorizationToken === undefined ? {} : { authorizationToken }),
-          name: displayName,
+          name: resolvedDisplayName,
           serverName,
           transport: mcpConnectorLoopbackHostname(new URL(normalized.url).hostname)
             ? "local-http"
@@ -1990,6 +2085,7 @@ export const make: Effect.Effect<
           auth: preset?.auth ?? "none",
           status: "connected",
           ...(outcome.tools === undefined ? {} : { tools: outcome.tools }),
+          ...(detectedLogoUrl === undefined ? {} : { logoUrl: detectedLogoUrl }),
           createdAt: DateTime.formatIso(now),
           updatedAt: DateTime.formatIso(now),
         };

@@ -170,6 +170,25 @@ export function connectorLogoKey(presetId: string | null, url: string): string |
   return null;
 }
 
+/**
+ * Image for a custom server the catalog has no brand glyph for: the icon the
+ * MCP server declared in its initialize result, otherwise its origin favicon.
+ * Returns undefined for non-http(s) URLs so callers fall back to a letter tile.
+ */
+export function connectorImageUrl(url: string, logoUrl?: string | null): string | undefined {
+  const declared = logoUrl?.trim();
+  if (declared !== undefined && /^https?:\/\//i.test(declared)) return declared;
+  try {
+    const parsed = new URL(url);
+    if (parsed.protocol === "http:" || parsed.protocol === "https:") {
+      return `${parsed.origin}/favicon.ico`;
+    }
+  } catch {
+    // The connector URL is validated upstream; a malformed value gets a tile.
+  }
+  return undefined;
+}
+
 const KNOWN_LOGO_KEYS: ReadonlySet<string> = new Set([
   "atlassian",
   "clickhouse",

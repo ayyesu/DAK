@@ -42,6 +42,10 @@ import {
   GoogleWorkspaceSetup,
   PresetOAuthClientSetup,
 } from "~/components/connectors/GoogleWorkspaceSetup";
+import {
+  CustomMcpServerDialog,
+  type CustomMcpServerValues,
+} from "~/components/connectors/CustomMcpServerDialog";
 import { SettingsRow } from "~/components/settings/settingsLayout";
 
 /** Outcome of one connect attempt: stored-and-usable, stored-but-awaiting
@@ -65,8 +69,7 @@ export function McpConnectorsControls({ environmentId }: { environmentId: Enviro
   const disconnect = useAtomCommand(mcpConnectorEnvironment.disconnect, { reportFailure: false });
   const [pending, setPending] = useState<string | null>(null);
   const [notice, setNotice] = useState<{ target: string; message: string } | null>(null);
-  const [customUrl, setCustomUrl] = useState("");
-  const [customToken, setCustomToken] = useState("");
+  const [customDialogOpen, setCustomDialogOpen] = useState(false);
   const [presetQuery, setPresetQuery] = useState("");
   const [openConnectorUrl, setOpenConnectorUrl] = useState(OPENCONNECTOR_DEFAULT_URL);
   const [openConnectorToken, setOpenConnectorToken] = useState("");
@@ -106,12 +109,18 @@ export function McpConnectorsControls({ environmentId }: { environmentId: Enviro
           return haystack.includes(presetQueryNormalized);
         });
   const atLimit = data !== null && data.remaining === 0;
-  const urlCheck = checkCustomUrl(customUrl);
   const hostedGatewayUrl = resolveHostedGatewayUrl();
 
   const runConnect = async (
     target: string,
-    input: { presetId?: string; url?: string; name?: string; authorizationToken?: string },
+    input: {
+      presetId?: string;
+      url?: string;
+      name?: string;
+      authorizationToken?: string;
+      oauthClientId?: string;
+      oauthClientSecret?: string;
+    },
     label: string,
   ): Promise<ConnectOutcome> => {
     if (!readEnvironmentScope(environmentId, AuthSettingsWriteScope)) return "failed";
@@ -183,25 +192,22 @@ export function McpConnectorsControls({ environmentId }: { environmentId: Enviro
     }
   };
 
-  const handleCustomSubmit = async (event: { preventDefault: () => void }) => {
-    event.preventDefault();
-    if (urlCheck.kind !== "valid" || disabled || atLimit) return;
-    const token = customToken.trim();
-    const outcome = await runConnect(
+  const handleCustomConnect = async (values: CustomMcpServerValues): Promise<ConnectOutcome> =>
+    runConnect(
       CUSTOM_TARGET,
       {
-        url: urlCheck.url,
-        ...(token.length > 0 ? { authorizationToken: token } : {}),
+        url: values.url,
+        ...(values.name.length > 0 ? { name: values.name } : {}),
+        ...(values.authorizationToken !== undefined
+          ? { authorizationToken: values.authorizationToken }
+          : {}),
+        ...(values.oauthClientId !== undefined ? { oauthClientId: values.oauthClientId } : {}),
+        ...(values.oauthClientSecret !== undefined
+          ? { oauthClientSecret: values.oauthClientSecret }
+          : {}),
       },
-      connectorDisplayUrl(urlCheck.url),
+      values.name.length > 0 ? values.name : connectorDisplayUrl(values.url),
     );
-    if (outcome === "connected") {
-      setCustomUrl("");
-      setCustomToken("");
-    } else if (outcome === "pending") {
-      setCustomToken("");
-    }
-  };
 
   const openConnectorCheck = checkCustomUrl(openConnectorUrl);
   const handleOpenConnectorSubmit = async (event: { preventDefault: () => void }) => {
@@ -534,6 +540,7 @@ export function McpConnectorsControls({ environmentId }: { environmentId: Enviro
                     presetId={connector.presetId}
                     url={connector.url}
                     name={connector.name}
+                    logoUrl={connector.logoUrl}
                   />
                   <span>{connector.name}</span>
                 </span>
@@ -703,44 +710,31 @@ export function McpConnectorsControls({ environmentId }: { environmentId: Enviro
         description={
           atLimit
             ? "This environment has reached its connector limit. Remove one to add another."
-            : "Paste the URL of a remote MCP server that speaks streamable HTTP."
+            : "Add any remote MCP server by URL. Its name, icon, and OAuth sign-in are detected automatically."
+        }
+        control={
+          <Button
+            size="xs"
+            variant="outline"
+            disabled={disabled || atLimit}
+            onClick={() => {
+              setNotice(null);
+              setCustomDialogOpen(true);
+            }}
+          >
+            Add server
+          </Button>
         }
       >
-        <form className="mt-3 flex flex-col gap-2 sm:flex-row" onSubmit={handleCustomSubmit}>
-          <Input
-            aria-label="Server URL"
-            aria-invalid={urlCheck.kind === "invalid"}
-            placeholder="https://mcp.example.com/mcp"
-            value={customUrl}
-            disabled={disabled || atLimit}
-            onChange={(event) => setCustomUrl(event.target.value)}
-            font="mono"
-            autoComplete="off"
-            spellCheck={false}
-          />
-          <Input
-            aria-label="Access token (optional)"
-            type="password"
-            placeholder="Access token (optional)"
-            className="sm:w-48"
-            value={customToken}
-            disabled={disabled || atLimit}
-            onChange={(event) => setCustomToken(event.target.value)}
-            autoComplete="off"
-          />
-          <Button
-            type="submit"
-            size="sm"
-            disabled={disabled || atLimit || urlCheck.kind !== "valid"}
-          >
-            {pending === CUSTOM_TARGET ? "Connecting…" : "Add"}
-          </Button>
-        </form>
-        {urlCheck.kind === "invalid" ? (
-          <p className="mt-1.5 text-xs text-muted-foreground">{urlCheck.message}</p>
-        ) : null}
         {noticeFor(CUSTOM_TARGET)}
         {authLinkFor(CUSTOM_TARGET)}
+        <CustomMcpServerDialog
+          open={customDialogOpen}
+          onOpenChange={setCustomDialogOpen}
+          connecting={pending === CUSTOM_TARGET}
+          errorMessage={notice?.target === CUSTOM_TARGET ? notice.message : null}
+          onSubmit={handleCustomConnect}
+        />
       </SettingsRow>
     </>
   );
