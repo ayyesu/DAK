@@ -3,8 +3,15 @@ import {
   ArrowLeftIcon,
   BellIcon,
   ChartNoAxesColumnIcon,
+  ChevronDownIcon,
+  Clock3Icon,
+  FolderIcon,
   FrameIcon,
+  HouseIcon,
+  MoonIcon,
+  PanelLeftIcon,
   SettingsIcon,
+  SunIcon,
   TriangleAlertIcon,
 } from "lucide-react";
 import type { ReactNode } from "react";
@@ -13,6 +20,7 @@ import { useLocation, useNavigate } from "@tanstack/react-router";
 import type { ServerProvider } from "@dak/contracts";
 
 import { useEnvironmentIdentificationMode } from "../../hooks/useSettings";
+import { useTheme } from "../../hooks/useTheme";
 import { undoLatestThreadAction, useThreadUndoNotice } from "../../hooks/showThreadUndoNotice";
 import { useDesktopUpdateState } from "../../state/desktopUpdate";
 import { primaryServerProvidersAtom } from "../../state/server";
@@ -23,7 +31,11 @@ import {
 import { getProviderUpdateSidebarPillView } from "../ProviderUpdateLaunchNotification.logic";
 import { Menu, MenuItem, MenuPopup, MenuTrigger } from "../ui/menu";
 import { cn } from "../../lib/utils";
-import { usePullRequestsSupported } from "../../state/environments";
+import {
+  useConnectedEnvironmentIds,
+  usePrimaryEnvironmentId,
+  usePullRequestsSupported,
+} from "../../state/environments";
 import {
   resolveEnvironmentIdentificationPillLabel,
   useEnvironmentStageLabel,
@@ -34,7 +46,6 @@ import {
   SidebarMenu,
   SidebarMenuButton,
   SidebarMenuItem,
-  SidebarTrigger,
   useSidebar,
 } from "../ui/sidebar";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
@@ -54,28 +65,158 @@ export const SidebarChromeHeader = memo(function SidebarChromeHeader({
     environmentIdentificationMode === "pill"
       ? resolveEnvironmentIdentificationPillLabel(stageLabel)
       : null;
+  const envLabel = pillLabel ?? stageLabel;
+  const { resolvedTheme, setAppearanceMode } = useTheme();
+  const { toggleSidebar, isMobile, setOpenMobile } = useSidebar();
 
   return (
-    // The titlebar row, not a padded SidebarHeader: it aligns to the window controls.
+    // Brand row: wordmark, environment pill, theme and collapse. The fixed
+    // window hamburger owns the far-left slot on desktop, hence the left inset.
     <div
       className={cn(
-        "relative flex h-[var(--workspace-topbar-height)] shrink-0 flex-row items-center gap-2 border-b border-border/60 px-3 md:pl-0",
+        "relative flex h-12 shrink-0 flex-row items-center gap-1.5 px-2 pr-1.5 pl-11",
         isElectron && "drag-region",
       )}
     >
-      <SidebarTrigger variant="ghost" className="relative top-auto z-10 translate-y-0 md:hidden" />
-      {/* One visible line: the pill wraps onto the clipped second line once it no longer fits.
-          The padding keeps the brand's focus ring inside the clip. */}
-      <div className="relative z-10 flex h-8 min-w-0 flex-1 flex-wrap content-start items-center gap-x-2 overflow-hidden py-0.5">
-        {pillLabel ? (
-          <div className="flex h-7 items-center">
-            <Badge data-environment-identification="pill" size="sm" variant="secondary">
-              {pillLabel}
-            </Badge>
-          </div>
-        ) : null}
-      </div>
+      <span className="text-xl leading-none font-extrabold tracking-tight text-sidebar-foreground select-none">
+        DAK
+      </span>
+      {envLabel ? (
+        <Badge data-environment-identification="pill" size="sm" variant="secondary">
+          {envLabel}
+        </Badge>
+      ) : null}
+      <span className="flex-1" />
+      <Tooltip>
+        <TooltipTrigger
+          render={
+            <button
+              type="button"
+              className="grid size-8 place-items-center rounded-lg text-sidebar-muted-foreground transition-colors hover:bg-sidebar-row-hover hover:text-sidebar-foreground"
+              aria-label={
+                resolvedTheme === "dark" ? "Switch to light theme" : "Switch to dark theme"
+              }
+              onClick={() => setAppearanceMode(resolvedTheme === "dark" ? "light" : "dark")}
+            >
+              {resolvedTheme === "dark" ? (
+                <SunIcon className="size-4" />
+              ) : (
+                <MoonIcon className="size-4" />
+              )}
+            </button>
+          }
+        />
+        <TooltipPopup side="bottom">
+          {resolvedTheme === "dark" ? "Light theme" : "Dark theme"}
+        </TooltipPopup>
+      </Tooltip>
+      <Tooltip>
+        <TooltipTrigger
+          render={
+            <button
+              type="button"
+              className="grid size-8 place-items-center rounded-lg text-sidebar-muted-foreground transition-colors hover:bg-sidebar-row-hover hover:text-sidebar-foreground"
+              aria-label="Collapse sidebar"
+              onClick={() => (isMobile ? setOpenMobile(false) : toggleSidebar())}
+            >
+              <PanelLeftIcon className="size-4" />
+            </button>
+          }
+        />
+        <TooltipPopup side="bottom">Collapse sidebar</TooltipPopup>
+      </Tooltip>
     </div>
+  );
+});
+
+type SidebarNavItem = {
+  key: string;
+  label: string;
+  to: string;
+  icon: ReactNode;
+  active: (pathname: string) => boolean;
+};
+
+const UTILITY_PREFIXES = ["/pull-requests", "/usage", "/design", "/settings"];
+
+/** Graphite primary navigation: six evenly spaced icon-and-label entries. */
+export const SidebarNavGrid = memo(function SidebarNavGrid() {
+  const navigate = useNavigate();
+  const pathname = useLocation({ select: (location) => location.pathname });
+  const { isMobile, setOpenMobile } = useSidebar();
+
+  const items: SidebarNavItem[] = [
+    {
+      key: "home",
+      label: "Home",
+      to: "/",
+      icon: <HouseIcon className="size-[18px]" />,
+      active: (path) => !UTILITY_PREFIXES.some((prefix) => path.startsWith(prefix)),
+    },
+    {
+      key: "prs",
+      label: "PRs",
+      to: "/pull-requests",
+      icon: <PullRequestGlyph.pullRequest />,
+      active: (path) => path.startsWith("/pull-requests"),
+    },
+    {
+      key: "scheduled",
+      label: "Sched.",
+      to: "/settings/scheduled-tasks",
+      icon: <Clock3Icon className="size-[18px]" />,
+      active: (path) => path.startsWith("/settings/scheduled-tasks"),
+    },
+    {
+      key: "usage",
+      label: "Usage",
+      to: "/usage",
+      icon: <ChartNoAxesColumnIcon className="size-[18px]" />,
+      active: (path) => path.startsWith("/usage"),
+    },
+    {
+      key: "design",
+      label: "Design",
+      to: "/design",
+      icon: <FrameIcon className="size-[18px]" />,
+      active: (path) => path.startsWith("/design"),
+    },
+    {
+      key: "projects",
+      label: "Projects",
+      to: "/settings/projects",
+      icon: <FolderIcon className="size-[18px]" />,
+      active: (path) => path.startsWith("/settings/projects"),
+    },
+  ];
+
+  return (
+    <nav className="grid grid-cols-6 gap-0.5 px-2 pb-1" aria-label="Main navigation">
+      {items.map((item) => {
+        const active = item.active(pathname);
+        return (
+          <button
+            key={item.key}
+            type="button"
+            data-active={active}
+            aria-current={active ? "page" : undefined}
+            onClick={() => {
+              if (isMobile) setOpenMobile(false);
+              if (item.key === "prs") {
+                void navigate({ to: item.to, search: readPullRequestListPreferences() });
+              } else {
+                void navigate({ to: item.to });
+              }
+            }}
+            className="relative flex min-w-0 flex-col items-center gap-1 rounded-lg py-1.5 text-3xs leading-none font-medium tracking-tight whitespace-nowrap text-sidebar-muted-foreground transition-colors hover:bg-sidebar-row-hover hover:text-sidebar-foreground data-[active=true]:text-primary"
+          >
+            <span className="grid size-5 place-items-center [&_svg]:size-[18px]">{item.icon}</span>
+            <span>{item.label}</span>
+            <span className="absolute -bottom-0.5 h-0.5 w-5 rounded-full bg-primary opacity-0 transition-opacity data-[active=true]:opacity-100" />
+          </button>
+        );
+      })}
+    </nav>
   );
 });
 
@@ -257,13 +398,72 @@ function SidebarNoticesButton() {
 
 const EMPTY_DISMISSED_KEYS: ReadonlySet<string> = new Set();
 
+function MachineChip() {
+  const stageLabel = useEnvironmentStageLabel();
+  const label = stageLabel ?? "This Mac";
+  const initial = label.trim().charAt(0).toUpperCase() || "D";
+  const navigate = useNavigate();
+  return (
+    <button
+      type="button"
+      onClick={() => void navigate({ to: "/settings/connections" })}
+      className="flex min-w-0 flex-1 items-center gap-2 rounded-lg px-1.5 py-1 text-left transition-colors hover:bg-sidebar-row-hover"
+      aria-label={`Environment: ${label}. Open connection settings`}
+    >
+      <span className="grid size-6 shrink-0 place-items-center rounded-full bg-primary text-2xs font-bold text-primary-foreground">
+        {initial}
+      </span>
+      <span className="min-w-0 flex-1 truncate text-xs font-medium text-sidebar-foreground">
+        {label}
+      </span>
+      <ChevronDownIcon className="size-3.5 shrink-0 text-sidebar-muted-foreground" />
+    </button>
+  );
+}
+
 export const SidebarChromeFooter = memo(function SidebarChromeFooter() {
-  // One compact line: utility icons and the update control stay; every
-  // transient notice opens from the bell instead of stacking rows.
+  const navigate = useNavigate();
+  const connectedEnvironmentIds = useConnectedEnvironmentIds();
+  const primaryEnvironmentId = usePrimaryEnvironmentId();
+  const connected =
+    primaryEnvironmentId === null || connectedEnvironmentIds.includes(primaryEnvironmentId);
+  // One compact line: Settings, the machine chip, notices and the update
+  // control. The other utility destinations live in the nav grid above.
   return (
     <SidebarFooter>
-      <div className="flex min-w-0 items-center justify-end">
-        <SidebarUtilityMenu />
+      <div className="flex min-w-0 items-center gap-0.5 border-t border-sidebar-border/60 pt-1.5">
+        <Tooltip>
+          <TooltipTrigger
+            render={
+              <button
+                type="button"
+                className="grid size-8 shrink-0 place-items-center rounded-lg text-sidebar-muted-foreground transition-colors hover:bg-sidebar-row-hover hover:text-sidebar-foreground"
+                aria-label="Settings"
+                onClick={() => void navigate({ to: "/settings/general" })}
+              >
+                <SettingsIcon className="size-[18px]" />
+              </button>
+            }
+          />
+          <TooltipPopup side="top">Settings</TooltipPopup>
+        </Tooltip>
+        <Tooltip>
+          <TooltipTrigger
+            render={
+              <span
+                className={cn(
+                  "size-2 shrink-0 rounded-full",
+                  connected ? "bg-success" : "bg-sidebar-muted-foreground/50",
+                )}
+                aria-label={connected ? "Connected to this environment" : "Not connected"}
+              />
+            }
+          />
+          <TooltipPopup side="top">{connected ? "Connected" : "Not connected"}</TooltipPopup>
+        </Tooltip>
+        <MachineChip />
+        <SidebarNoticesButton />
+        <SidebarUpdatePill />
       </div>
     </SidebarFooter>
   );

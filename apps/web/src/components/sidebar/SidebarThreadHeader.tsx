@@ -76,10 +76,10 @@ export function SidebarThreadHeader({
     : "New thread";
 
   return (
-    <div className="flex items-center gap-1.5">
+    <div className="flex flex-col gap-2">
       <div
         ref={searchFieldRef}
-        className="flex h-8 min-w-0 flex-1 items-center gap-2 rounded-lg border border-sidebar-border/70 bg-sidebar-control-surface/60 px-2 py-1.5 text-sm text-sidebar-muted-foreground transition-colors focus-within:border-primary/45 focus-within:bg-sidebar-control-surface/90 hover:border-sidebar-border"
+        className="flex h-9 min-w-0 items-center gap-2 rounded-lg border border-sidebar-border/70 bg-sidebar-control-surface/60 px-2.5 py-1.5 text-sm text-sidebar-muted-foreground transition-colors focus-within:border-primary/45 focus-within:bg-sidebar-control-surface/90 hover:border-sidebar-border"
       >
         <SearchIcon className="size-4 shrink-0 text-(--sidebar-icon-color)" />
         <SidebarInput
@@ -89,7 +89,7 @@ export function SidebarThreadHeader({
           value={searchQuery}
           onChange={(event) => onSearchQueryChange(event.currentTarget.value)}
           onKeyDown={onSearchKeyDown}
-          placeholder="Search threads"
+          placeholder="Search threads…"
           aria-label="Search threads"
           role="combobox"
           aria-autocomplete="list"
@@ -102,59 +102,62 @@ export function SidebarThreadHeader({
           }
           className="min-w-0 flex-1"
         />
-        {isSearching ? (
-          <Button
-            type="button"
-            size="icon-micro"
-            variant="ghost-muted"
-            className="shrink-0"
-            aria-label="Clear thread search"
-            onClick={() => {
-              onClearSearch();
-              searchInputRef.current?.focus();
-            }}
-          >
-            <XIcon className="size-3" />
-          </Button>
-        ) : null}
+        <span className="flex shrink-0 items-center gap-0.5">
+          {hasProjects ? projectScope : null}
+          {isSearching ? (
+            <Button
+              type="button"
+              size="icon-micro"
+              variant="ghost-muted"
+              aria-label="Clear thread search"
+              onClick={() => {
+                onClearSearch();
+                searchInputRef.current?.focus();
+              }}
+            >
+              <XIcon className="size-3" />
+            </Button>
+          ) : (
+            <kbd className="pointer-events-none hidden h-5 select-none items-center rounded border border-sidebar-border bg-sidebar px-1.5 font-sans text-2xs font-medium text-sidebar-muted-foreground group-focus-within:hidden md:inline-flex">
+              Ctrl K
+            </kbd>
+          )}
+        </span>
       </div>
-      {/* The new-thread action is the header's one labelled control, so the
-          scope picker shrinks to its icon beside it. Adding a project lives in
-          the command palette and the empty state's own button. It wears the
-          primary accent: the one thing to do from this row. */}
-      <div className="flex shrink-0 items-center gap-1">
-        {hasProjects ? projectScope : null}
-        <Tooltip>
-          <TooltipTrigger
-            render={
-              <Button
-                type="button"
-                size="sm"
-                variant="default"
-                aria-label="New thread"
-                disabled={newThreadDisabled}
-                onClick={onNewThread}
-              />
-            }
-          >
-            <PlusIcon className="size-3.5" />
-            New
-          </TooltipTrigger>
-          <TooltipPopup side="top">
-            {showNewThreadInProjectHint ? (
-              <span className="flex flex-col gap-0.5">
-                <span>{newThreadLabel}</span>
-                <span className="text-muted-foreground">
-                  New thread in current project: Shift+click
-                  {newThreadInProjectShortcutLabel ? ` (${newThreadInProjectShortcutLabel})` : ""}
-                </span>
+      {/* The primary action spans the sidebar width. Adding a project lives in
+          the command palette and the empty state's own button; the scope
+          picker stays reachable as the icon inside the search field. */}
+      <Tooltip>
+        <TooltipTrigger
+          render={
+            <Button
+              type="button"
+              size="sm"
+              variant="default"
+              aria-label="New thread"
+              disabled={newThreadDisabled}
+              onClick={onNewThread}
+              className="h-9 w-full"
+            />
+          }
+        >
+          <PlusIcon className="size-4" />
+          New thread
+        </TooltipTrigger>
+        <TooltipPopup side="top">
+          {showNewThreadInProjectHint ? (
+            <span className="flex flex-col gap-0.5">
+              <span>{newThreadLabel}</span>
+              <span className="text-muted-foreground">
+                New thread in current project: Shift+click
+                {newThreadInProjectShortcutLabel ? ` (${newThreadInProjectShortcutLabel})` : ""}
               </span>
-            ) : (
-              newThreadLabel
-            )}
-          </TooltipPopup>
-        </Tooltip>
-      </div>
+            </span>
+          ) : (
+            newThreadLabel
+          )}
+        </TooltipPopup>
+      </Tooltip>
     </div>
   );
 }
