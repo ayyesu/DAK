@@ -28,6 +28,7 @@ import type { ThreadPanelPresentation } from "./rightPanelLayout";
 import type { ChatFileAttachment } from "./types";
 
 const RIGHT_PANEL_KINDS = [
+  "overview",
   "diff",
   "files",
   "file",
@@ -49,6 +50,8 @@ export interface DeviceTabTarget {
 }
 
 export type RightPanelSurface =
+  /** Thread overview (goal/workspace/pull request/scripts/agents): one singleton tab. */
+  | { id: "overview"; kind: "overview" }
   | { id: `browser:${string}`; kind: "preview"; resourceId: string }
   | { id: "browser:new"; kind: "preview"; resourceId: null }
   | { id: "device" | `device:${string}`; kind: "device"; target?: DeviceTabTarget; title?: string }
@@ -128,7 +131,8 @@ const RIGHT_PANEL_STORAGE_KEY = "dak:right-panel-state:v2";
 // view resolves it to a quiet empty state if it is gone.
 // v16 re-adds the plan surface for thread plans, which render beside the chat instead of over
 // the composer.
-const RIGHT_PANEL_STORAGE_VERSION = 16;
+// v17 adds the overview surface aggregating goal, workspace, pull request, scripts and subagents.
+const RIGHT_PANEL_STORAGE_VERSION = 17;
 
 /** A fixed workspace-level ref: each PR surface carries its own real environment. */
 export const PULL_REQUESTS_PANEL_REF = scopeThreadRef(
@@ -264,6 +268,8 @@ const singletonSurface = (
   kind: Exclude<RightPanelKind, "file" | "preview" | "terminal" | "pull-request" | "canvas">,
 ): RightPanelSurface => {
   switch (kind) {
+    case "overview":
+      return { id: "overview", kind };
     case "diff":
       return { id: "diff", kind };
     case "files":

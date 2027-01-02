@@ -2242,6 +2242,7 @@ function PullRequestsRouteView() {
             }}
             onCloseAllSurfaces={closeAllSurfaces}
             onCopyFilePath={() => undefined}
+            onAddOverview={() => undefined}
             onAddBrowser={() => undefined}
             onAddBrowserInProfile={() => undefined}
             onAddTerminal={() => undefined}
@@ -2261,6 +2262,7 @@ function PullRequestsRouteView() {
             deviceAvailable={false}
             designAvailable={false}
             planAvailable={false}
+            overviewAvailable={false}
             pullRequestStatusSeeds={listedPullRequestTabStatuses}
           >
             <PullRequestDetailPanel

@@ -5804,6 +5804,8 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       size={composerControlsCollapsed ? "xs" : "sm"}
       hidden={composerControlsHidden}
       disabled={providerCatalogPending || isSendBusy}
+      triggerLabel={activeThreadModelDisplayName ?? undefined}
+      triggerAriaLabel="Turn settings"
       sections={[
         {
           id: "model",

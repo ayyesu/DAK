@@ -86,6 +86,7 @@ async function renderPanel(overrides: Partial<ComponentProps<typeof RightPanelTa
         onAddDevice={noop}
         onAddDesign={noop}
         onAddPlan={noop}
+        onAddOverview={noop}
         browserAvailable={false}
         terminalAvailable={false}
         diffAvailable={false}
@@ -94,6 +95,7 @@ async function renderPanel(overrides: Partial<ComponentProps<typeof RightPanelTa
         pullRequestsAvailable={false}
         deviceAvailable={false}
         designAvailable={false}
+        overviewAvailable={false}
         planAvailable={false}
         {...overrides}
       >
@@ -210,6 +212,7 @@ describe("right panel new-tab shortcut", () => {
     };
     await renderPanel(panel);
     await press("t", { metaKey: true });
+    await press("ArrowDown");
     await press("ArrowDown");
     await press("ArrowDown");
     await press("ArrowDown");
