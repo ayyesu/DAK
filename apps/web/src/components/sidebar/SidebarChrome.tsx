@@ -1,9 +1,28 @@
-import { ArrowLeftIcon, ChartNoAxesColumnIcon, FrameIcon, SettingsIcon } from "lucide-react";
+import { useAtomValue } from "@effect/atom-react";
+import {
+  ArrowLeftIcon,
+  BellIcon,
+  ChartNoAxesColumnIcon,
+  FrameIcon,
+  SettingsIcon,
+  TriangleAlertIcon,
+} from "lucide-react";
 import type { ReactNode } from "react";
-import { memo, useCallback } from "react";
+import { memo, useCallback, useEffect, useState } from "react";
 import { useLocation, useNavigate } from "@tanstack/react-router";
+import type { ServerProvider } from "@dak/contracts";
 
 import { useEnvironmentIdentificationMode } from "../../hooks/useSettings";
+import { undoLatestThreadAction, useThreadUndoNotice } from "../../hooks/showThreadUndoNotice";
+import { useNewLayoutEnabled } from "../../hooks/useNewLayout";
+import { useDesktopUpdateState } from "../../state/desktopUpdate";
+import { primaryServerProvidersAtom } from "../../state/server";
+import {
+  getArm64IntelBuildWarningDescription,
+  shouldShowArm64IntelBuildWarning,
+} from "../desktopUpdate.logic";
+import { getProviderUpdateSidebarPillView } from "../ProviderUpdateLaunchNotification.logic";
+import { Menu, MenuItem, MenuPopup, MenuTrigger } from "../ui/menu";
 import { cn } from "../../lib/utils";
 import { usePullRequestsSupported } from "../../state/environments";
 import {
@@ -97,6 +116,7 @@ export const SidebarUtilityMenu = memo(function SidebarUtilityMenu() {
     select: (location) => isSidebarUtilityPage(location.pathname),
   });
   const pullRequestsSupported = usePullRequestsSupported();
+  const [newLayoutEnabled] = useNewLayoutEnabled();
   const closeMobileSidebar = useCallback(() => {
     if (isMobile) {
       setOpenMobile(false);
@@ -161,12 +181,100 @@ export const SidebarUtilityMenu = memo(function SidebarUtilityMenu() {
           />
         </>
       )}
+      {newLayoutEnabled ? <SidebarNoticesButton /> : null}
       <SidebarUpdatePill />
     </SidebarMenu>
   );
 });
 
+/** New-layout notices: one bell beside the update control. Every notice the
+ *  stacked rows used to show is an item here, dispatching the same action. */
+function SidebarNoticesButton() {
+  const navigate = useNavigate();
+  const providers = useAtomValue(primaryServerProvidersAtom);
+  const notice = useThreadUndoNotice((state) => state.notice);
+  const updateState = useDesktopUpdateState();
+  const [visibleAfterIso, setVisibleAfterIso] = useState<string | undefined>();
+  const latestCheckedAt = providers.reduce<string | undefined>(
+    (latest, provider: ServerProvider) =>
+      latest === undefined || provider.checkedAt > latest ? provider.checkedAt : latest,
+    undefined,
+  );
+  useEffect(() => {
+    if (visibleAfterIso === undefined && latestCheckedAt !== undefined) {
+      setVisibleAfterIso(latestCheckedAt);
+    }
+  }, [latestCheckedAt, visibleAfterIso]);
+  const providerView = getProviderUpdateSidebarPillView(providers, {
+    ...(visibleAfterIso !== undefined ? { visibleAfterIso } : {}),
+    dismissedKeys: EMPTY_DISMISSED_KEYS,
+  });
+  const archDescription =
+    updateState && shouldShowArm64IntelBuildWarning(updateState)
+      ? getArm64IntelBuildWarningDescription(updateState)
+      : null;
+  const hasNotices = notice !== null || providerView !== null || archDescription !== null;
+  if (!hasNotices) return null;
+  return (
+    <Menu>
+      <Tooltip>
+        <TooltipTrigger
+          render={
+            <MenuTrigger
+              render={
+                <SidebarMenuButton
+                  size="icon"
+                  aria-label="Updates and notices"
+                  className="relative"
+                >
+                  <BellIcon />
+                  <span className="absolute top-1.5 right-1.5 size-1.5 rounded-full bg-primary" />
+                </SidebarMenuButton>
+              }
+            />
+          }
+        />
+        <TooltipPopup side="top">Updates &amp; notices</TooltipPopup>
+      </Tooltip>
+      <MenuPopup side="top" align="end">
+        {notice && (
+          <MenuItem onClick={() => undoLatestThreadAction()}>
+            {notice.action} {notice.count} {notice.count === 1 ? "thread" : "threads"}
+            <span className="ms-auto font-medium text-primary">Undo</span>
+          </MenuItem>
+        )}
+        {providerView && (
+          <MenuItem onClick={() => void navigate({ to: "/settings/providers" })}>
+            Provider update available
+            <span className="ms-auto font-medium text-primary">Open Providers</span>
+          </MenuItem>
+        )}
+        {archDescription && (
+          <MenuItem disabled>
+            <TriangleAlertIcon />
+            <span>Intel build on Apple Silicon — {archDescription}</span>
+          </MenuItem>
+        )}
+      </MenuPopup>
+    </Menu>
+  );
+}
+
+const EMPTY_DISMISSED_KEYS: ReadonlySet<string> = new Set();
+
 export const SidebarChromeFooter = memo(function SidebarChromeFooter() {
+  const [newLayoutEnabled] = useNewLayoutEnabled();
+  if (newLayoutEnabled) {
+    // One compact line: utility icons and the update control stay; every
+    // transient notice opens from the bell instead of stacking rows.
+    return (
+      <SidebarFooter>
+        <div className="flex min-w-0 items-center justify-end">
+          <SidebarUtilityMenu />
+        </div>
+      </SidebarFooter>
+    );
+  }
   return (
     <SidebarFooter>
       <SidebarThreadUndoNotice />
