@@ -1096,7 +1096,7 @@ import {
   PaperclipIcon,
   PlayIcon,
   PlugIcon,
-  ShieldIcon,
+  TriangleAlertIcon,
   TargetIcon,
   XIcon,
 } from "lucide-react";
@@ -7033,7 +7033,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                     data-chat-composer-collapsed-controls="true"
                   >
                     <ComposerBanner.Icon>
-                      <ShieldIcon />
+                      <TriangleAlertIcon />
                     </ComposerBanner.Icon>
                     <ComposerBanner.Content>
                       <ComposerPendingApprovalPanel
