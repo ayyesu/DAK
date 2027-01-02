@@ -1531,6 +1531,8 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(dak-mobi
 /* The stage: the conversation sits on a raised surface inset from the window
    chrome, which the sidebar and dock sit directly on. */
 [data-new-layout="true"] [data-slot="sidebar-inset"] {
+  /* Routes size the inset h-dvh; margins would overflow it by 16px. */
+  height: calc(100dvh - 16px);
   margin: 8px 8px 8px 0;
   border: 1px solid var(--border);
   border-radius: 16px;
