@@ -35,6 +35,8 @@ import {
   resolveSidebarThreadSection,
   resolveSidebarRowAccessibility,
   resolveSidebarStatusRailTone,
+  classifySidebarThreadSection,
+  SIDEBAR_STATUS_SECTIONS,
   resolveSidebarThreadStatus,
   resolveSidebarV2TopStatus,
   resolveThreadLastVisitedAt,
@@ -993,6 +995,102 @@ describe("resolveSidebarThreadStatus", () => {
   it("keeps Waiting static while Working shows elapsed duration", () => {
     expect(shouldShowSidebarV2Duration("waiting")).toBe(false);
     expect(shouldShowSidebarV2Duration("working")).toBe(true);
+  });
+});
+
+describe("classifySidebarThreadSection", () => {
+  const now = "2026-03-09T12:00:00.000Z";
+  const base = {
+    settledAt: null,
+    settledOverride: null,
+    snoozedUntil: null,
+    pinnedAt: null,
+    hasPendingApprovals: false,
+    hasPendingUserInput: false,
+    hasActionableProposedPlan: false,
+    runtime: null,
+    latestRun: null,
+    lastVisitedAt: null,
+  };
+  const classify = (overrides: Record<string, unknown>, options?: { isWoke?: boolean }) =>
+    classifySidebarThreadSection(
+      { ...base, ...overrides } as unknown as Parameters<typeof classifySidebarThreadSection>[0],
+      { now, ...options },
+    );
+  const runningRuntime = {
+    status: "running" as const,
+    activeRunId: null,
+    providerInstanceId: ProviderInstanceId.make("codex"),
+    providerName: "Codex",
+    lastError: null,
+    updatedAt: "2026-03-09T10:00:00.000Z",
+  };
+
+  it("orders sections pinned, needs-you, running, recent, later, done", () => {
+    expect(SIDEBAR_STATUS_SECTIONS).toEqual([
+      "pinned",
+      "needs-you",
+      "running",
+      "recent",
+      "later",
+      "done",
+    ]);
+  });
+
+  it("puts settled threads in Done even with a stale pin", () => {
+    expect(
+      classify({ settledAt: "2026-03-08T10:00:00.000Z", pinnedAt: "2026-03-01T10:00:00.000Z" }),
+    ).toBe("done");
+    expect(classify({ settledOverride: "settled" })).toBe("done");
+  });
+
+  it("puts future-snoozed threads in Later, keeping the pin for wake", () => {
+    expect(
+      classify({ snoozedUntil: "2026-03-10T10:00:00.000Z", pinnedAt: "2026-03-01T10:00:00.000Z" }),
+    ).toBe("later");
+    expect(classify({ snoozedUntil: "2026-03-09T10:00:00.000Z", runtime: runningRuntime })).toBe(
+      "running",
+    );
+  });
+
+  it("keeps pinned threads first while unsnoozed", () => {
+    expect(classify({ pinnedAt: "2026-03-01T10:00:00.000Z", hasPendingApprovals: true })).toBe(
+      "pinned",
+    );
+  });
+
+  it("collects everything that needs the user in Needs you", () => {
+    expect(classify({ hasPendingApprovals: true })).toBe("needs-you");
+    expect(classify({ hasPendingUserInput: true })).toBe("needs-you");
+    expect(
+      classify({ runtime: { ...runningRuntime, status: "failed" as const, lastError: "boom" } }),
+    ).toBe("needs-you");
+    expect(
+      classify({
+        runtime: {
+          ...runningRuntime,
+          status: "failed" as const,
+          lastErrorClass: "usage_limit" as const,
+        },
+      }),
+    ).toBe("needs-you");
+    expect(classify({ hasActionableProposedPlan: true })).toBe("needs-you");
+  });
+
+  it("puts working and waiting threads in Running", () => {
+    expect(classify({ runtime: runningRuntime })).toBe("running");
+    expect(classify({ runtime: { ...runningRuntime, status: "idle" as const } })).toBe("running");
+  });
+
+  it("sends unseen or woken completions to Needs you and read ready threads to Recent", () => {
+    const unseen = {
+      latestRun: { completedAt: "2026-03-09T11:00:00.000Z" },
+      lastVisitedAt: "2026-03-09T10:00:00.000Z",
+    };
+    expect(classify(unseen)).toBe("needs-you");
+    expect(classify({}, { isWoke: true })).toBe("needs-you");
+    expect(classify({ ...unseen, lastVisitedAt: "2026-03-09T11:30:00.000Z" })).toBe("recent");
+    expect(classify({})).toBe("recent");
   });
 });
 
