@@ -87,8 +87,6 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(dak-mobi
 }
 
 :root {
-  /* STONE & BLUEPRINT: wider than the old 6px so a square thumb still has a
-     comfortable hit target without needing to look like a pill. */
   --app-scrollbar-width: 9px;
   --appearance-contrast-base: 100%;
   --appearance-contrast-boost: 0%;
@@ -100,7 +98,7 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(dak-mobi
    * Compact UI geometry. Keep these values semantic so sidebar, palette,
    * tooltip, and toolbar controls cannot quietly drift apart.
    *
-   * STONE & BLUEPRINT: the app's shape language is near-square. One radius
+   * The app's shape language is near-square. One radius
    * (`--control-radius`) drives every control, and the container scale below
    * is fixed rather than derived, so a card, a menu, and the composer all land
    * within a couple of pixels of each other instead of spanning 6px to 22px.
@@ -121,9 +119,9 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(dak-mobi
      previewMiniPlayerLayout.ts), then dialogs and popovers (50 and up). */
   --z-sheet: 46;
   /*
-   * STONE & BLUEPRINT: layered surfaces are solid, so what is behind a menu
-   * never bleeds through and contrast is a property of the theme alone. This
-   * is the stylesheet's default, matching `DEFAULT_GLASS_OPACITY`; the
+   * Layered surfaces are solid by default, so what is behind a menu never
+   * bleeds through and contrast is a property of the theme alone. This is
+   * the stylesheet's default, matching `DEFAULT_GLASS_OPACITY`; the
    * Settings → Interface slider overrides it inline, so lowering glass opacity
    * still brings the blur back rather than leaving a half-declared setting.
    */
@@ -233,11 +231,40 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(dak-mobi
     U+A720-A7FF;
 }
 
+/* Geist Variable: the Graphite layout's UI face (opt-in via
+   [data-new-layout]). Vendored from @fontsource-variable/geist 6.0.2
+   (OFL-1.1, see public/fonts/geist-OFL.txt); loaded like Inter above. */
+@font-face {
+  font-family: "Geist Variable";
+  font-style: normal;
+  font-weight: 100 900;
+  font-display: swap;
+  src: url("/fonts/geist-latin-wght-normal.woff2") format("woff2-variations");
+  unicode-range:
+    U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329,
+    U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FFFD;
+}
+@font-face {
+  font-family: "Geist Variable";
+  font-style: normal;
+  font-weight: 100 900;
+  font-display: swap;
+  src: url("/fonts/geist-latin-ext-wght-normal.woff2") format("woff2-variations");
+  unicode-range:
+    U+0100-02BA, U+02BD-02C5, U+02CE-02D7, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+2020,
+    U+20A0-20AB, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+
 /* The font tokens are declared outside the inline theme so utilities reference
    the variables and Settings -> Appearance can override them at runtime. The
    default stacks are mirrored in `appearanceFonts.ts`. */
 @theme {
   --font-sans:
+    "Bricolage Grotesque", -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+  /* Display face for the new-thread headline and onboarding titles only.
+     Everything else follows --font-sans; these surfaces opt in with
+     `font-display` (kept in the new layout too, where --font-sans is Geist). */
+  --font-display:
     "Bricolage Grotesque", -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
   --font-mono:
     ui-monospace, "SF Mono", "SFMono-Regular", Menlo, Consolas, "Liberation Mono", monospace;
@@ -267,7 +294,7 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(dak-mobi
    * page, e3 is a floating layer (menu, popover, toast), e4 owns the window
    * (dialog, sheet).
    *
-   * STONE & BLUEPRINT: a contact shadow plus one tight, fast-falling shade.
+   * A contact shadow plus one tight, fast-falling shade.
    * No wide soft bloom: depth comes from the hairline border and the edge
    * highlight, so a raised surface reads as a plate of glass sitting on the
    * canvas rather than as a glowing card. Exposed as `shadow-e2` … `shadow-e4`
@@ -377,7 +404,7 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(dak-mobi
   --color-sidebar-row-selected: var(--sidebar-row-selected);
   --color-sidebar-border: var(--contrast-sidebar-border);
   /*
-   * STONE & BLUEPRINT: a fixed, tight radius scale instead of one derived from
+   * A fixed, tight radius scale instead of one derived from
    * `--radius`. The old scale spanned 6px to 22px, so a badge, a card, a menu
    * and the composer all read as differently-shaped objects. Everything now
    * sits inside 1–6px: near-square, but never harsh enough to look like a
@@ -1189,9 +1216,9 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(dak-mobi
   /* Matches `--control-radius`; everything that reads the base radius directly
      (input groups, inline code chips) lands on the same near-square edge. */
   --radius: 3px;
-  /* STONE & BLUEPRINT: warm paper ground instead of near-white zinc. Raised
-     cards sit a hair lighter than the canvas; muted/sunken fields use the
-     darker stone step. One blueprint-blue accent carries every primary action. */
+  /* Warm paper ground instead of near-white zinc. Raised cards sit a hair
+     lighter than the canvas; muted/sunken fields use the darker stone step.
+     One blueprint-blue accent carries every primary action. */
   --background: #dfdedb;
   --app-chrome-background: var(--background);
   --toolbar-background: var(--app-chrome-background);
@@ -1228,9 +1255,9 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(dak-mobi
   --error-surface: color-mix(in srgb, var(--error) 8%, transparent);
   --destructive: var(--error);
   /*
-   * STONE & BLUEPRINT: separation still comes from the hairline, warmed to sit
-   * on the paper ground. Cascades through `--contrast-border` into every
-   * `border-border` in the app.
+   * Separation still comes from the hairline, warmed to sit on the paper
+   * ground. Cascades through `--contrast-border` into every `border-border`
+   * in the app.
    */
   --border: #c7c5bf;
   --input: #b3b1aa;
@@ -1352,6 +1379,169 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(dak-mobi
     --sidebar-border: var(--border);
     --sidebar-stage-fade: var(--card);
   }
+}
+
+/*
+ * Graphite layout tokens (opt-in via `dak:new-layout:v1`, set on <html> by the
+ * boot script and NewLayoutSync). Everything the new layout needs lives here
+ * so the default look above is untouched while the setting is off. Installed
+ * themes still win: the theme mapping below has higher specificity.
+ */
+[data-new-layout="true"] {
+  --font-sans:
+    "Geist Variable", -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+  --control-radius: 8px;
+  --radius: 8px;
+  --radius-sm: 6px;
+  --radius-md: 8px;
+  --radius-lg: 12px;
+  --radius-xl: 12px;
+  --radius-2xl: 16px;
+  --radius-3xl: 16px;
+  --shadow-e2: 0 1px 2px rgb(16 24 40 / 6%);
+  --shadow-e3: 0 8px 24px rgb(16 24 40 / 12%);
+  --shadow-e4: 0 24px 64px rgb(16 24 40 / 22%);
+  --shadow-2xs: 0 1px 1px rgb(16 24 40 / 4%);
+  --shadow-xs: 0 1px 2px rgb(16 24 40 / 6%);
+  --shadow-sm: 0 1px 3px rgb(16 24 40 / 8%);
+  --shadow-md: 0 4px 12px -2px rgb(16 24 40 / 10%);
+  --shadow-lg: 0 8px 24px -4px rgb(16 24 40 / 12%);
+  --shadow-xl: 0 16px 40px -8px rgb(16 24 40 / 16%);
+  --shadow-2xl: 0 24px 64px -12px rgb(16 24 40 / 22%);
+  --shadow-composer: 0 1px 2px rgb(16 24 40 / 6%);
+  --shadow-composer-dark: 0 1px 2px rgb(16 24 40 / 6%);
+  --app-scrollbar-thumb: rgb(23 25 30 / 20%);
+  --app-scrollbar-thumb-hover: rgb(23 25 30 / 32%);
+
+  --background: #ffffff;
+  --app-chrome-background: #f4f5f7;
+  --toolbar-background: #f4f5f7;
+  --surface-raised: #ffffff;
+  --foreground: #17191e;
+  --card: #ffffff;
+  --card-foreground: #17191e;
+  --popover: #ffffff;
+  --popover-foreground: #17191e;
+  --primary: #2f5bea;
+  --primary-foreground: #ffffff;
+  --secondary: #eef0f3;
+  --secondary-foreground: #17191e;
+  --muted: #eef0f3;
+  --muted-foreground: #5c6370;
+  --message-surface: var(--muted);
+  --accent: #eef0f3;
+  --accent-foreground: #17191e;
+  --border: #e3e6eb;
+  --input: #cdd2da;
+  --sidebar: #f4f5f7;
+  --sidebar-foreground: #17191e;
+  --sidebar-muted-foreground: #5c6370;
+  --sidebar-control-surface: #eef0f3;
+  --sidebar-row-hover: #eef0f3;
+  --sidebar-row-active: #e6e9ef;
+  --sidebar-row-selected: #e6e9ef;
+  --sidebar-border: #e3e6eb;
+  --sidebar-stage-fade: #f4f5f7;
+  --code-background: #f4f5f7;
+  --terminal-cursor: #2f5bea;
+  --terminal-selection-background: rgb(47 91 234 / 20%);
+
+  @variant dark {
+    --app-scrollbar-thumb: rgb(255 255 255 / 16%);
+    --app-scrollbar-thumb-hover: rgb(255 255 255 / 28%);
+    --background: #111216;
+    --app-chrome-background: #0c0d10;
+    --toolbar-background: #0c0d10;
+    --surface-raised: #191b21;
+    --foreground: #eceef2;
+    --card: #191b21;
+    --card-foreground: #eceef2;
+    --popover: #191b21;
+    --popover-foreground: #eceef2;
+    --primary: #456ae8;
+    --secondary: #22252d;
+    --secondary-foreground: #eceef2;
+    --muted: #22252d;
+    --muted-foreground: #9aa1ae;
+    --accent: #22252d;
+    --accent-foreground: #eceef2;
+    --border: rgb(255 255 255 / 9%);
+    --input: rgb(255 255 255 / 15%);
+    --sidebar: #0c0d10;
+    --sidebar-foreground: #eceef2;
+    --sidebar-muted-foreground: #9aa1ae;
+    --sidebar-control-surface: #22252d;
+    --sidebar-row-hover: #22252d;
+    --sidebar-row-active: #22252d;
+    --sidebar-row-selected: #262a33;
+    --sidebar-stage-fade: #0c0d10;
+    --code-background: #191b21;
+    --terminal-cursor: #456ae8;
+    --terminal-selection-background: rgb(69 106 232 / 25%);
+  }
+}
+
+/* The sidebar-version compatibility block above pins its own palette inside
+   the sidebar; the layout's values must beat it there too. */
+[data-new-layout="true"] [data-app-sidebar] {
+  --background: #ffffff;
+  --foreground: #17191e;
+  --card: #ffffff;
+  --card-foreground: #17191e;
+  --accent: #eef0f3;
+  --accent-foreground: #17191e;
+  --muted: #eef0f3;
+  --muted-foreground: #5c6370;
+  --border: #e3e6eb;
+  --input: #cdd2da;
+  --sidebar: #f4f5f7;
+  --sidebar-foreground: #17191e;
+  --sidebar-muted-foreground: #5c6370;
+  --sidebar-control-surface: #eef0f3;
+  --sidebar-row-hover: #eef0f3;
+  --sidebar-row-active: #e6e9ef;
+  --sidebar-row-selected: #e6e9ef;
+  --sidebar-border: #e3e6eb;
+  --sidebar-stage-fade: #f4f5f7;
+
+  @variant dark {
+    --background: #111216;
+    --foreground: #eceef2;
+    --card: #191b21;
+    --card-foreground: #eceef2;
+    --accent: #22252d;
+    --accent-foreground: #eceef2;
+    --muted: #22252d;
+    --muted-foreground: #9aa1ae;
+    --border: rgb(255 255 255 / 9%);
+    --input: rgb(255 255 255 / 15%);
+    --sidebar: #0c0d10;
+    --sidebar-foreground: #eceef2;
+    --sidebar-muted-foreground: #9aa1ae;
+    --sidebar-control-surface: #22252d;
+    --sidebar-row-hover: #22252d;
+    --sidebar-row-active: #22252d;
+    --sidebar-row-selected: #262a33;
+    --sidebar-border: rgb(255 255 255 / 9%);
+    --sidebar-stage-fade: #0c0d10;
+  }
+}
+
+/* Composer controls join the shared 8px control radius in the new layout. */
+[data-new-layout="true"] [data-slot="composer-shell"] {
+  --control-radius: 0.5rem;
+}
+
+/* The stage: the conversation sits on a raised surface inset from the window
+   chrome, which the sidebar and dock sit directly on. */
+[data-new-layout="true"] [data-slot="sidebar-inset"] {
+  /* Routes size the inset h-dvh; margins would overflow it by 16px. */
+  height: calc(100dvh - 16px);
+  margin: 8px 8px 8px 0;
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  box-shadow: var(--shadow-e3);
+  overflow: hidden;
 }
 
 /* Theme files are expressed in app color roles and mapped to the existing
@@ -1793,17 +1983,17 @@ body {
    card) must opt in via the surface-grain utility, or they lose the
    grain's subtle brightening and stand out against the body. */
 /* The tooth is speckle in the ground's own ink, shaped by luminance so the
-   brightest noise pixels take the most color: dark flecks on the stone ground
-   read as paper fiber, not a gray film. Old value (0.035 near-black on both
-   schemes) was invisible on the ink canvas because dark-on-dark has nothing
-   to modulate. */
+   brightest noise pixels take the most color: dark flecks on the light ground
+   read as paper fiber, not a gray film. A near-black speckle on both schemes
+   was invisible on the dark canvas because dark-on-dark has nothing to
+   modulate. */
 :root {
   --surface-grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='200' height='200'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='4' stitchTiles='stitch' result='t'/%3E%3CfeColorMatrix in='t' type='luminanceToAlpha' result='a'/%3E%3CfeFlood flood-color='%2326251e' result='f'/%3E%3CfeComposite in='f' in2='a' operator='in'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='0.17'/%3E%3C/svg%3E");
   --surface-grain-size: 200px 200px;
 }
 
-/* Dark ground gets the opposite speckle: the same tooth in paper-white, so
-   the ink canvas reads as a lit surface rather than a flat void. A plain
+/* Dark ground gets the opposite speckle: the same tooth in near-white, so
+   the dark canvas reads as a lit surface rather than a flat void. A plain
    html.dark rule (not @variant dark) because the app toggles the .dark class
    on the root element itself, and @variant's generated selector did not
    reliably match it. Sits before the dak-chat preset so that branded theme
@@ -2093,12 +2283,12 @@ code {
 }
 
 /* ---------------------------------------------------------------------------
-   STONE & BLUEPRINT: typography.
+   Typography.
 
-   Three cues that read as "engineering tool" rather than "consumer app":
-   tighter tracking on prose and headings, tabular figures everywhere a number
+   Tighter tracking on prose and headings, tabular figures everywhere a number
    can change under the user (so counts and timestamps never reflow their row),
-   and small caps section labels that behave like the rules in a spec sheet.
+   and small-caps section labels that behave like rules in a spec sheet. The
+   user's font and size settings still override all of this at runtime.
    --------------------------------------------------------------------------- */
 
 body {
@@ -2110,6 +2300,13 @@ body {
    not something to impose on the agent's writing. */
 .chat-markdown {
   font-variant-numeric: normal;
+}
+
+/* Graphite conversation type: 15px/1.65 measure-matched prose in the stage.
+   Scoped to the layout attribute so installed themes keep their own scale. */
+[data-new-layout="true"] .chat-markdown {
+  font-size: 15px;
+  line-height: 1.65;
 }
 
 :is(h1, h2, h3, h4, h5, h6) {
@@ -2177,10 +2374,9 @@ body {
   -webkit-app-region: no-drag;
 }
 
-/* Scrollbar styling. STONE & BLUEPRINT: a wider gutter, so a thin thumb still
-   has a comfortable hit target without needing to look like a pill.
-   Deliberately left rounded: code blocks and the timeline style their own
-   scrollbar thumbs, and an unlayered square rule here would outrank those
+/* Scrollbar styling: a wider gutter, so a thin thumb still has a comfortable
+   hit target. Deliberately left rounded: code blocks and the timeline style
+   their own scrollbar thumbs, and an unlayered rule here would outrank those
    utilities and flatten them app-wide. */
 ::-webkit-scrollbar {
   width: var(--app-scrollbar-width);
@@ -2192,7 +2388,7 @@ body {
 
 ::-webkit-scrollbar-thumb {
   background: var(--app-scrollbar-thumb);
-  border-radius: 1px;
+  border-radius: 999px;
 }
 
 ::-webkit-scrollbar-thumb:hover {

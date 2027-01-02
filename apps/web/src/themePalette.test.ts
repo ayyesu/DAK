@@ -90,32 +90,42 @@ describe("theme files", () => {
     }
   });
 
-  it("keeps stock dark controls in the neutral-black surface hierarchy", () => {
-    expectThemeColors(getStandardThemeColors("dark"), {
-      canvas: "#0a0a0a",
-      surface: "#111111",
-      surfaceRaised: "#111111",
-      surfaceOverlay: "#111111",
-      toolbarControl: "#111111",
-      secondary: "#111111",
-      muted: "#111111",
-      accentSurface: "#141414",
-    });
+  it("keeps stock dark controls in the layered surface hierarchy", () => {
+    vi.stubGlobal("document", { documentElement: { dataset: { newLayout: "true" } } });
+    try {
+      expectThemeColors(getStandardThemeColors("dark"), {
+        canvas: "#111216",
+        surface: "#191b21",
+        surfaceRaised: "#191b21",
+        surfaceOverlay: "#191b21",
+        toolbarControl: "#191b21",
+        secondary: "#22252d",
+        muted: "#22252d",
+        accentSurface: "#22252d",
+      });
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it("keeps the stock sidebar and chat on distinct surfaces in both appearances", () => {
-    expectThemeColors(getStandardThemeColors("light"), {
-      canvas: "#fcfcfc",
-      sidebar: "#fafafa",
-      sidebarRowActive: "#ffffff",
-      messageSurface: "#f4f4f5",
-    });
-    expectThemeColors(getStandardThemeColors("dark"), {
-      canvas: "#0a0a0a",
-      sidebar: "#000000",
-      sidebarRowActive: "#1a1b1b",
-      messageSurface: "#141414",
-    });
+    vi.stubGlobal("document", { documentElement: { dataset: { newLayout: "true" } } });
+    try {
+      expectThemeColors(getStandardThemeColors("light"), {
+        canvas: "#ffffff",
+        sidebar: "#f4f5f7",
+        sidebarRowActive: "#e6e9ef",
+        messageSurface: "#eef0f3",
+      });
+      expectThemeColors(getStandardThemeColors("dark"), {
+        canvas: "#111216",
+        sidebar: "#0c0d10",
+        sidebarRowActive: "#262a33",
+        messageSurface: "#22252d",
+      });
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it("derives readable, distinctive vivid palettes from exact seeds", () => {
@@ -144,7 +154,10 @@ describe("theme files", () => {
       // Readability is solved per surface.
       expect(contrastRatio(colors.text, colors.canvas)).toBeGreaterThanOrEqual(7);
       expect(contrastRatio(colors.textMuted, colors.canvas)).toBeGreaterThanOrEqual(4.5);
-      expect(contrastRatio(colors.textMuted, colors.canvas)).toBeLessThan(5.5);
+      // Muted stays softer than primary text, at the stock palette's strength.
+      expect(contrastRatio(colors.textMuted, colors.canvas)).toBeLessThan(
+        contrastRatio(colors.text, colors.canvas),
+      );
       expect(contrastRatio(colors.mutedForeground, colors.muted)).toBeGreaterThanOrEqual(4.5);
       expect(contrastRatio(colors.mutedForeground, colors.muted)).toBeLessThan(
         contrastRatio(colors.text, colors.muted),

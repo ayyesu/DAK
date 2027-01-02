@@ -907,7 +907,7 @@ describe("MessagesTimeline", () => {
     expect(markup).toContain("size-3");
     expect(markup).not.toContain('aria-label="Collapse all folders"');
     expect(markup).toContain('aria-label="Open diff"');
-    expect(markup).toContain("1 changed file");
+    expect(markup).toContain("Edited 1 file");
   });
 
   it("treats the follow re-arm band above the content bottom as the live edge", async () => {
@@ -1355,7 +1355,7 @@ describe("MessagesTimeline", () => {
 
     expect(markup).not.toContain("Show full message");
     expect(markup).toContain('data-user-message-collapsible="false"');
-    expect(markup).toContain("rounded-2xl bg-message p-3");
+    expect(markup).toContain("rounded-2xl bg-message px-4 py-3");
   });
 
   it("identifies user-role messages sent by another agent", async () => {

@@ -16,7 +16,8 @@ function Shell({
         "@container/composer-surface group/composer-surface relative isolate mx-auto w-full max-w-(--chat-content-max-width)",
         // The composer is the one place the interface softens: the plate reads
         // as a floating object, not a panel, so it owns a larger corner radius
-        // than the app's near-square default scale.
+        // than the app's near-square default scale. (The new layout raises
+        // this to the shared 8px control radius via a scoped CSS rule.)
         "[--control-radius:0.375rem]",
         // macOS vibrancy: a frosted material that lets the canvas bleed through,
         // blurred and saturated like NSVisualEffectView, rather than an opaque

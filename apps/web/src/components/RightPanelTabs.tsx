@@ -24,6 +24,7 @@ import {
   Files,
   Frame,
   Globe2,
+  LayoutDashboard,
   Plus,
   TerminalSquare,
 } from "lucide-react";
@@ -117,6 +118,7 @@ interface RightPanelTabsProps {
   onCloseSurfacesToRight: (surface: RightPanelSurface) => void;
   onCloseAllSurfaces: () => void;
   onCopyFilePath: (relativePath: string) => void;
+  onAddOverview: () => void;
   onAddBrowser: () => void;
   /**
    * Separate from `onAddBrowser` on purpose: that one is passed directly as a
@@ -141,6 +143,7 @@ interface RightPanelTabsProps {
   deviceAvailable: boolean;
   designAvailable: boolean;
   planAvailable: boolean;
+  overviewAvailable: boolean;
   /** Plan proposals/deviations awaiting the user; badged on the Plan tab. */
   planPendingCount?: number;
   pullRequestStatusSeeds?: Readonly<Record<string, PullRequestTabStatusSeed>>;
@@ -164,6 +167,7 @@ export function shouldOpenDefaultBrowserProfileFromMenuClick(
 }
 
 const SURFACE_DISABLED_REASONS = {
+  overview: "Overview is only available on a thread.",
   browser: "Browser previews are only available in the DAK desktop app.",
   terminal: "Terminal surfaces are only available from a project thread.",
   files: "Files are only available when a project is open.",
@@ -189,6 +193,7 @@ const LAUNCHER_SHORTCUT_BLOCKING_LAYERS = [
 
 /** One-line unavailability hints for the empty-state rows. */
 const SURFACE_UNAVAILABLE_HINTS = {
+  overview: "Available from a thread.",
   browser: "Only available in the desktop app.",
   terminal: "Available when a project is open.",
   files: "Available when a project is open.",
@@ -328,6 +333,7 @@ function SurfaceMenuItem(props: {
  * surfaces stay visible with a one-line reason.
  */
 function RightPanelEmptyState(props: {
+  onAddOverview: () => void;
   onAddBrowser: () => void;
   onAddBrowserInProfile: (profileId: string) => void;
   browserProfiles: ReadonlyArray<{ readonly id: string; readonly name: string }>;
@@ -339,6 +345,7 @@ function RightPanelEmptyState(props: {
   onAddDevice: () => void;
   onAddDesign: () => void;
   onAddPlan: () => void;
+  overviewAvailable: boolean;
   browserAvailable: boolean;
   terminalAvailable: boolean;
   diffAvailable: boolean;
@@ -353,6 +360,15 @@ function RightPanelEmptyState(props: {
   const [highlight, setHighlight] = useState(-1);
 
   const actions = [
+    {
+      label: "Overview",
+      description: "Goal, workspace, pull request, scripts and agents for this thread.",
+      icon: LayoutDashboard,
+      shortcut: "O",
+      available: props.overviewAvailable,
+      disabledReason: SURFACE_UNAVAILABLE_HINTS.overview,
+      onClick: props.onAddOverview,
+    },
     {
       label: "Browser",
       icon: Globe2,
@@ -619,6 +635,8 @@ function surfaceTitle(
   terminalLabelsById: ReadonlyMap<string, string>,
 ): string {
   switch (surface.kind) {
+    case "overview":
+      return "Overview";
     case "diff":
       return "Diff";
     case "files":
@@ -692,6 +710,8 @@ function SurfaceIcon({
   pullRequestStatusSeeds: Readonly<Record<string, PullRequestTabStatusSeed>> | undefined;
 }) {
   switch (surface.kind) {
+    case "overview":
+      return <LayoutDashboard className="size-3 shrink-0" />;
     case "preview": {
       const snapshot = surface.resourceId ? sessions[surface.resourceId] : null;
       const url = !snapshot || snapshot.navStatus._tag === "Idle" ? null : snapshot.navStatus.url;
@@ -908,6 +928,14 @@ export function RightPanelTabs(props: RightPanelTabsProps) {
   }, []);
 
   const addSurfaceActions = [
+    {
+      label: "Overview",
+      icon: LayoutDashboard,
+      shortcut: "O",
+      available: props.overviewAvailable,
+      disabledReason: SURFACE_DISABLED_REASONS.overview,
+      onClick: props.onAddOverview,
+    },
     {
       label: "Browser",
       icon: Globe2,
@@ -1197,11 +1225,11 @@ export function RightPanelTabs(props: RightPanelTabsProps) {
                   onAuxClick={(event) => handleTabAuxClick(event, surface)}
                   onContextMenu={(event) => void handleTabContextMenu(event, surface)}
                   className={cn(
-                    "cursor-pointer group/tab flex h-6 max-w-36 shrink-0 items-center gap-0.5 rounded-md pr-2 pl-1.5 text-xs",
+                    "cursor-pointer group/tab flex h-8 max-w-44 shrink-0 items-center gap-1 rounded-lg pr-2.5 pl-2 text-sm",
                     ownsDesktopTitleBar && "[-webkit-app-region:no-drag]",
                     active
-                      ? "bg-accent text-foreground"
-                      : "text-muted-foreground hover:bg-accent/60 hover:text-foreground",
+                      ? "bg-muted font-semibold text-foreground"
+                      : "font-medium text-muted-foreground hover:bg-muted/60 hover:text-foreground",
                   )}
                 >
                   <PanelTabCloseButton
@@ -1459,6 +1487,8 @@ export function RightPanelTabs(props: RightPanelTabsProps) {
       <div className="flex min-h-0 flex-1 flex-col" data-right-panel-surface-content>
         {props.activeSurfaceId === null ? (
           <RightPanelEmptyState
+            onAddOverview={props.onAddOverview}
+            overviewAvailable={props.overviewAvailable}
             onAddBrowser={props.onAddBrowser}
             onAddBrowserInProfile={props.onAddBrowserInProfile}
             browserProfiles={browserProfiles}

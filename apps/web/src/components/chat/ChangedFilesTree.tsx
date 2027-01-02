@@ -47,16 +47,17 @@ export const ChangedFilesCard = memo(function ChangedFilesCard(props: {
 
   return (
     <div
-      className="@container/changed-files mt-4 rounded-lg bg-secondary dark:bg-input/20"
+      className="@container/changed-files mt-4 overflow-hidden rounded-2xl border border-border/60 bg-muted/60"
       data-changed-files-state="tree"
     >
       <div
         data-changed-files-header=""
-        className="sticky top-2 z-10 flex items-center justify-between gap-2 rounded-t-lg bg-secondary px-3 py-2 dark:bg-background dark:bg-linear-to-b dark:from-input/20 dark:to-input/20"
+        className="sticky top-2 z-10 flex items-center justify-between gap-2 bg-muted px-3.5 py-2.5"
       >
-        <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 text-xs font-medium text-foreground">
+        <div className="flex min-w-0 flex-wrap items-center gap-x-2.5 gap-y-1 text-sm font-semibold text-foreground">
+          <FileDiffIcon aria-hidden className="size-4 shrink-0 text-muted-foreground" />
           <span>
-            {files.length} changed file{files.length === 1 ? "" : "s"}
+            Edited {files.length} file{files.length === 1 ? "" : "s"}
           </span>
           {hasNonZeroStat(summaryStat) && (
             <DiffStatLabel
@@ -106,8 +107,7 @@ export const ChangedFilesCard = memo(function ChangedFilesCard(props: {
                 />
               }
             >
-              <FileDiffIcon className="size-3" />
-              <span className="hidden @[24rem]/changed-files:inline">Open diff</span>
+              <span className="hidden @[24rem]/changed-files:inline">Review</span>
             </TooltipTrigger>
             <TooltipPopup side="top">Open the full diff</TooltipPopup>
           </Tooltip>
@@ -211,7 +211,12 @@ export const ChangedFilesTree = memo(function ChangedFilesTree(props: {
             </span>
             {hasNonZeroStat(node.stat) && (
               <span className="ml-auto shrink-0 font-mono text-3xs tabular-nums">
-                <DiffStatLabel additions={node.stat.additions} deletions={node.stat.deletions} />
+                <DiffStatLabel
+                  additions={node.stat.additions}
+                  deletions={node.stat.deletions}
+                  layout="inline"
+                  showBar
+                />
               </span>
             )}
           </button>
@@ -247,19 +252,24 @@ export const ChangedFilesTree = memo(function ChangedFilesTree(props: {
           theme={resolvedTheme}
           className="size-3.5 text-muted-foreground/70"
         />
-        <span className="flex min-w-0 font-mono text-xs text-foreground/85 group-hover:text-foreground">
+        <span className="flex min-w-0 text-sm text-foreground/85 group-hover:text-foreground">
           <MiddleTruncate value={node.name} />
         </span>
         {node.stat && (
           <span className="ml-auto shrink-0 font-mono text-3xs tabular-nums">
-            <DiffStatLabel additions={node.stat.additions} deletions={node.stat.deletions} />
+            <DiffStatLabel
+              additions={node.stat.additions}
+              deletions={node.stat.deletions}
+              layout="inline"
+              showBar
+            />
           </span>
         )}
       </button>
     );
   };
 
-  return <div className="p-2">{treeNodes.map((node) => renderTreeNode(node, 0))}</div>;
+  return <div className="px-2 pb-2">{treeNodes.map((node) => renderTreeNode(node, 0))}</div>;
 });
 
 function collectDirectoryPaths(nodes: ReadonlyArray<TurnDiffTreeNode>): string[] {

@@ -481,6 +481,7 @@ import {
 } from "./chat/PanelLayoutControls";
 import { expandedImageKey, type ExpandedImagePreview } from "./chat/ExpandedImagePreview";
 import { ThreadDetailsPanel, type ThreadDetailsPanelProps } from "./chat/ThreadDetailsPanel";
+import { DockOverviewPanel } from "./chat/DockOverviewPanel";
 import { NoActiveThreadState } from "./NoActiveThreadState";
 import {
   type EnvironmentOption,
@@ -5545,6 +5546,10 @@ export default function ChatView(props: ChatViewProps) {
     },
     [activeThreadRef, canOperatePreview, openPreview],
   );
+  const addOverviewSurface = useCallback(() => {
+    if (!activeThreadRef) return;
+    useRightPanelStore.getState().open(activeThreadRef, "overview");
+  }, [activeThreadRef]);
   const addDiffSurface = useCallback(() => {
     if (!activeThreadRef || !isServerThread || !isGitRepo) return;
     useDiffPanelStore.getState().selectGitScope(activeThreadRef, "branch");
@@ -11369,6 +11374,23 @@ export default function ChatView(props: ChatViewProps) {
         newShortcutLabel={newTerminalShortcutLabel ?? undefined}
         closeShortcutLabel={closeTerminalShortcutLabel ?? undefined}
       />
+    ) : renderedRightPanelSurface?.kind === "overview" && activeThreadRef ? (
+      <DockOverviewPanel
+        threadRef={activeThreadRef}
+        gitCwd={gitCwd}
+        keybindings={keybindings}
+        availableEditors={availableEditors}
+        showOpenInPicker={showOpenInPicker}
+        activeProjectScripts={activeProject ? activeProjectScripts : undefined}
+        preferredScriptId={
+          activeProject ? (lastInvokedScriptByProjectId[activeProject.id] ?? null) : null
+        }
+        onRunProjectScript={runProjectScript}
+        onAddProjectScript={saveProjectScript}
+        onUpdateProjectScript={updateProjectScript}
+        onDeleteProjectScript={deleteProjectScript}
+        onOpenThread={(ref) => onOpenRelatedThread(ref.threadId)}
+      />
     ) : renderedRightPanelSurface?.kind === "diff" ? (
       <Suspense fallback={null}>
         <DiffPanel
@@ -12419,6 +12441,7 @@ export default function ChatView(props: ChatViewProps) {
           onCloseSurfacesToRight={closeRightPanelSurfacesToRight}
           onCloseAllSurfaces={closeAllRightPanelSurfaces}
           onCopyFilePath={copyRightPanelFilePath}
+          onAddOverview={addOverviewSurface}
           onAddBrowser={() => createBrowserSurface()}
           onAddBrowserInProfile={createBrowserSurface}
           onAddTerminal={addTerminalSurface}
@@ -12429,6 +12452,7 @@ export default function ChatView(props: ChatViewProps) {
           onAddDevice={addDeviceSurface}
           onAddDesign={addDesignSurface}
           onAddPlan={addPlanSurface}
+          overviewAvailable={activeThreadRef !== null}
           browserAvailable={canOperatePreview && browserAvailable}
           terminalAvailable={activeProject !== null && canOperateTerminal}
           diffAvailable={isServerThread && isGitRepo}
@@ -12482,6 +12506,7 @@ export default function ChatView(props: ChatViewProps) {
             onCloseSurfacesToRight={closeRightPanelSurfacesToRight}
             onCloseAllSurfaces={closeAllRightPanelSurfaces}
             onCopyFilePath={copyRightPanelFilePath}
+            onAddOverview={addOverviewSurface}
             onAddBrowser={() => createBrowserSurface()}
             onAddBrowserInProfile={createBrowserSurface}
             onAddTerminal={addTerminalSurface}
@@ -12492,6 +12517,7 @@ export default function ChatView(props: ChatViewProps) {
             onAddDevice={addDeviceSurface}
             onAddDesign={addDesignSurface}
             onAddPlan={addPlanSurface}
+            overviewAvailable={activeThreadRef !== null}
             browserAvailable={canOperatePreview && browserAvailable}
             terminalAvailable={activeProject !== null && canOperateTerminal}
             diffAvailable={isServerThread && isGitRepo}

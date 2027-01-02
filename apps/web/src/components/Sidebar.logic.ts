@@ -1009,6 +1009,60 @@ export function resolveSidebarThreadStatus(thread: SidebarThreadStatusInput): Si
   return "ready";
 }
 
+/**
+ * Status-view sections for the new layout, in display order. Derived purely
+ * from the shell every row already carries: settled threads are Done even if
+ * a stale pin survives, snoozed threads are Later even while pinned (the pin
+ * returns when they wake), and everything the user must act on — approval,
+ * question, actionable plan, failure, limit, or an unseen/woken completion —
+ * collects in Needs you ahead of Running.
+ */
+export type SidebarStatusSection = "pinned" | "needs-you" | "running" | "recent" | "later" | "done";
+
+export const SIDEBAR_STATUS_SECTIONS: ReadonlyArray<SidebarStatusSection> = [
+  "pinned",
+  "needs-you",
+  "running",
+  "recent",
+  "later",
+  "done",
+];
+
+type SidebarStatusSectionInput = Pick<
+  SidebarThreadSummary,
+  | "settledAt"
+  | "settledOverride"
+  | "snoozedUntil"
+  | "pinnedAt"
+  | "hasPendingApprovals"
+  | "hasPendingUserInput"
+  | "hasActionableProposedPlan"
+  | "interactionMode"
+  | "planPendingCount"
+  | "planStatus"
+  | "runtime"
+  | "latestRun"
+  | "lastVisitedAt"
+>;
+
+export function classifySidebarThreadSection(
+  thread: SidebarStatusSectionInput,
+  options?: { readonly now?: string; readonly isWoke?: boolean },
+): SidebarStatusSection {
+  if (thread.settledAt !== null || thread.settledOverride === "settled") return "done";
+  const nowMs = options?.now !== undefined ? Date.parse(options.now) : Date.now();
+  if (thread.snoozedUntil !== null && Date.parse(thread.snoozedUntil) > nowMs) return "later";
+  if (thread.pinnedAt !== null) return "pinned";
+  const status = resolveSidebarThreadStatus(thread);
+  if (status === "approval" || status === "input" || status === "failed" || status === "limited") {
+    return "needs-you";
+  }
+  if (thread.hasActionableProposedPlan) return "needs-you";
+  if (status === "working" || status === "waiting") return "running";
+  if (options?.isWoke === true || hasUnseenCompletion(thread)) return "needs-you";
+  return "recent";
+}
+
 export type SidebarV2TopStatusKind =
   | "approval"
   | "done"

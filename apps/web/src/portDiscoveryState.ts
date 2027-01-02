@@ -3,7 +3,6 @@ import {
   PREVIEW_URL_MAX_LENGTH,
   type DiscoveredLocalServer,
   type EnvironmentId,
-  type ThreadId,
 } from "@dak/contracts";
 import { isLoopbackHost } from "@dak/shared/preview";
 import { useMemo } from "react";
@@ -69,19 +68,5 @@ export function useDiscoveredPortsState(
       configuredUrlProbing: query.data?.configuredUrlProbing === true,
     }),
     [query.data?.configuredUrlProbing, query.data?.servers],
-  );
-}
-
-export function useThreadDiscoveredPorts(input: {
-  readonly environmentId: EnvironmentId | null;
-  readonly threadId: ThreadId | null;
-}): ReadonlyArray<DiscoveredLocalServer> {
-  const ports = useDiscoveredPorts(input.environmentId);
-  return useMemo(
-    () =>
-      input.threadId
-        ? ports.filter((port) => port.terminal?.threadId === input.threadId)
-        : EMPTY_PORTS,
-    [input.threadId, ports],
   );
 }
