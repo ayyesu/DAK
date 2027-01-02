@@ -1528,6 +1528,16 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(dak-mobi
   --control-radius: 0.5rem;
 }
 
+/* The stage: the conversation sits on a raised surface inset from the window
+   chrome, which the sidebar and dock sit directly on. */
+[data-new-layout="true"] [data-slot="sidebar-inset"] {
+  margin: 8px 8px 8px 0;
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  box-shadow: var(--shadow-e3);
+  overflow: hidden;
+}
+
 /* Theme files are expressed in app color roles and mapped to the existing
    semantic surface tokens here. Keep this block after the sidebar-version
    compatibility overrides so both navigation implementations receive the
