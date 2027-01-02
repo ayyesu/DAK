@@ -144,7 +144,6 @@ import { startNewThreadFromContext } from "../lib/chatThreadActions";
 import { useClientSettings } from "../hooks/useSettings";
 import { useCopyToClipboard } from "../hooks/useCopyToClipboard";
 import { useLocalStorage } from "../hooks/useLocalStorage";
-import { useNewLayoutEnabled } from "../hooks/useNewLayout";
 import { useNowMinute } from "../hooks/useNowMinute";
 import {
   useEnvironmentIdentities,
@@ -3140,16 +3139,15 @@ export default function Sidebar() {
     return routeThread === undefined ? EMPTY_THREADS : [routeThread];
   }, [routeThreadKey, workingShelfExpanded, workingThreads]);
 
-  // New-layout sidebar views (Status / Project / Manual). Off by default:
-  // Manual is today's list untouched. Switching views never moves threads
-  // between devices — the choice is local, like the shelf expansions.
-  const [newLayoutEnabled] = useNewLayoutEnabled();
+  // Sidebar views (Status / Project / Manual), device-local like the shelf
+  // expansions. Status is the Graphite default; Manual keeps the classic
+  // saved order and drag behaviour.
   const [sidebarView, setSidebarView] = useLocalStorage(
     "dak:sidebar-view:v1",
-    "manual",
+    "status",
     Schema.Literals(["status", "project", "manual"]),
   );
-  const effectiveSidebarView = newLayoutEnabled ? sidebarView : "manual";
+  const effectiveSidebarView = sidebarView;
   const [listHovered, setListHovered] = useState(false);
   const statusGroups = useMemo(() => {
     const groups = new Map<SidebarStatusSection, EnvironmentThreadShell[]>(
@@ -5388,37 +5386,35 @@ export default function Sidebar() {
                 onDragEnd={handleThreadDragEnd}
               >
                 <SidebarDragLifecycle onUnmount={cancelThreadDrag} />
-                {newLayoutEnabled ? (
-                  <div
-                    className="mx-2 mb-1 flex rounded-lg bg-sidebar-control-surface/60 p-0.5"
-                    role="tablist"
-                    aria-label="Sidebar view"
-                  >
-                    {(
-                      [
-                        ["status", "Status"],
-                        ["project", "Project"],
-                        ["manual", "Manual"],
-                      ] as const
-                    ).map(([value, label]) => (
-                      <button
-                        key={value}
-                        type="button"
-                        role="tab"
-                        aria-selected={effectiveSidebarView === value}
-                        onClick={() => setSidebarView(value)}
-                        className={cn(
-                          "flex-1 rounded-md py-1 text-xs font-medium",
-                          effectiveSidebarView === value
-                            ? "bg-sidebar-row-selected text-sidebar-foreground shadow-sm"
-                            : "text-sidebar-muted-foreground hover:text-sidebar-foreground",
-                        )}
-                      >
-                        {label}
-                      </button>
-                    ))}
-                  </div>
-                ) : null}
+                <div
+                  className="mx-2 mb-1 flex rounded-lg bg-sidebar-control-surface/60 p-0.5"
+                  role="tablist"
+                  aria-label="Sidebar view"
+                >
+                  {(
+                    [
+                      ["status", "Status"],
+                      ["project", "Project"],
+                      ["manual", "Manual"],
+                    ] as const
+                  ).map(([value, label]) => (
+                    <button
+                      key={value}
+                      type="button"
+                      role="tab"
+                      aria-selected={effectiveSidebarView === value}
+                      onClick={() => setSidebarView(value)}
+                      className={cn(
+                        "flex-1 rounded-md py-1 text-xs font-medium",
+                        effectiveSidebarView === value
+                          ? "bg-sidebar-row-selected text-sidebar-foreground shadow-sm"
+                          : "text-sidebar-muted-foreground hover:text-sidebar-foreground",
+                      )}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
                 <SortableContext items={sortableIds} strategy={sidebarSortingStrategy}>
                   <ul
                     ref={attachListMotionRef}

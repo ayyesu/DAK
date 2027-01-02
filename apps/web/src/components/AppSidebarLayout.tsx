@@ -2,7 +2,6 @@ import { useAtomValue } from "@effect/atom-react";
 import * as Schema from "effect/Schema";
 import {
   useEffect,
-  useMemo,
   useState,
   useSyncExternalStore,
   type CSSProperties,
@@ -26,21 +25,17 @@ import { selectThreadTerminalUiState, useTerminalUiStateStore } from "../termina
 import { resolveThreadRouteRef } from "../threadRoutes";
 import { isMacPlatform } from "../lib/utils";
 import { primaryServerKeybindingsAtom } from "../state/server";
-import { useLegacySidebarEnabled } from "../hooks/useSettings";
 import {
   PanelAnimationSuppressionProvider,
   usePanelAnimationSettings,
   usePanelNavigationSuppression,
 } from "../panelAnimations";
-import LegacyThreadSidebar from "./LegacySidebar";
 import { useThreadVisitedMigration } from "../hooks/useThreadVisitedMigration";
 import ThreadSidebar from "./Sidebar";
 import { SettingsSidebarNav } from "./settings/SettingsSidebarNav";
 import { SidebarChromeHeader } from "./sidebar/SidebarChrome";
 import { MainAppLocationTracker } from "./sidebar/mainAppLocation";
-import { useProjects, useThreadShells } from "../state/entities";
-import { classifySidebarThreadSection } from "./Sidebar.logic";
-import { useNewLayoutEnabled } from "../hooks/useNewLayout";
+import { useProjects } from "../state/entities";
 import {
   clampThreadSidebarWidth,
   resolveInitialThreadSidebarWidth,
@@ -78,16 +73,7 @@ function readInitialThreadSidebarWidth(): number {
 function SidebarControl() {
   const usagePageOpen = useLocation({ select: (location) => location.pathname === "/usage" });
   const keybindings = useAtomValue(primaryServerKeybindingsAtom);
-  const { toggleSidebar, open: sidebarOpen } = useSidebar();
-  const [newLayoutEnabled] = useNewLayoutEnabled();
-  const threads = useThreadShells();
-  const needsYouCount = useMemo(
-    () =>
-      newLayoutEnabled
-        ? threads.filter((thread) => classifySidebarThreadSection(thread) === "needs-you").length
-        : 0,
-    [newLayoutEnabled, threads],
-  );
+  const { toggleSidebar } = useSidebar();
   const shortcutLabel = shortcutLabelForCommand(keybindings, "sidebar.toggle", {
     context: { usagePageOpen },
   });
@@ -137,18 +123,11 @@ function SidebarControl() {
       <Tooltip>
         <TooltipTrigger
           render={
-            <span className="relative inline-flex">
-              <SidebarTrigger
-                variant="ghost"
-                className="pointer-events-auto"
-                aria-label="Toggle main sidebar"
-              />
-              {newLayoutEnabled && !sidebarOpen && needsYouCount > 0 ? (
-                <span className="pointer-events-none absolute -top-1 -right-1 grid h-4 min-w-4 place-items-center rounded-full bg-warning px-1 text-3xs font-bold text-warning-foreground">
-                  {needsYouCount}
-                </span>
-              ) : null}
-            </span>
+            <SidebarTrigger
+              variant="ghost"
+              className="pointer-events-auto"
+              aria-label="Toggle main sidebar"
+            />
           }
         />
         <TooltipPopup side="bottom">
@@ -219,7 +198,6 @@ function ProjectProjectionRetention() {
 
 export function AppSidebarLayout({ children }: { children: ReactNode }) {
   const navigate = useNavigate();
-  const legacySidebarEnabled = useLegacySidebarEnabled();
   const { active: panelAnimationsActive, durationMs: panelAnimationDurationMs } =
     usePanelAnimationSettings();
   // Settings routes show the settings nav in place of whichever thread
@@ -254,6 +232,7 @@ export function AppSidebarLayout({ children }: { children: ReactNode }) {
   });
   const sidebarProviderStyle = {
     "--sidebar-width": `${clampThreadSidebarWidth(sidebarWidth, sidebarMinimumWidth, sidebarMaximumWidth)}px`,
+    "--sidebar-width-icon": "3.5rem",
     "--panel-animation-duration": `${panelAnimationDurationMs}ms`,
     ...(isMacosDesktop && !isWindowFullscreen
       ? { "--workspace-controls-left": MACOS_TRAFFIC_LIGHTS_LEFT_INSET }
@@ -297,22 +276,18 @@ export function AppSidebarLayout({ children }: { children: ReactNode }) {
     };
   }, [navigate, pathname]);
 
-  const [newLayoutEnabled] = useNewLayoutEnabled();
   return (
     <PanelAnimationSuppressionProvider value={panelAnimationsSuppressed}>
       <SidebarProvider
         className="h-dvh! min-h-0!"
         data-panel-animations={routePanelAnimationsActive ? "true" : "false"}
         defaultOpen
-        style={{
-          ...sidebarProviderStyle,
-          ...(newLayoutEnabled ? { "--sidebar-width-icon": "3.5rem" } : {}),
-        }}
+        style={sidebarProviderStyle}
       >
         <ProjectProjectionRetention />
         <Sidebar
           side="left"
-          collapsible={newLayoutEnabled ? "icon" : "offcanvas"}
+          collapsible="icon"
           data-app-sidebar=""
           role="navigation"
           aria-label={isOnSettings ? "Settings" : "Threads"}
@@ -331,8 +306,6 @@ export function AppSidebarLayout({ children }: { children: ReactNode }) {
               <SidebarChromeHeader isElectron={isElectron} />
               <SettingsSidebarNav pathname={pathname} />
             </>
-          ) : legacySidebarEnabled ? (
-            <LegacyThreadSidebar />
           ) : (
             <ThreadSidebar />
           )}

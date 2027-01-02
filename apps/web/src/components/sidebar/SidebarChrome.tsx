@@ -14,7 +14,6 @@ import type { ServerProvider } from "@dak/contracts";
 
 import { useEnvironmentIdentificationMode } from "../../hooks/useSettings";
 import { undoLatestThreadAction, useThreadUndoNotice } from "../../hooks/showThreadUndoNotice";
-import { useNewLayoutEnabled } from "../../hooks/useNewLayout";
 import { useDesktopUpdateState } from "../../state/desktopUpdate";
 import { primaryServerProvidersAtom } from "../../state/server";
 import {
@@ -41,10 +40,7 @@ import {
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { readPullRequestListPreferences } from "../pullRequest/pullRequestListPreferences";
 import { isSidebarUtilityPage, useNavigateToMainApp } from "./mainAppLocation";
-import { SidebarThreadUndoNotice } from "./SidebarThreadUndoNotice";
-import { SidebarProviderUpdatePill } from "./SidebarProviderUpdatePill";
 import { SidebarUpdatePill } from "./SidebarUpdatePill";
-import { SidebarUpdateArchitectureWarning } from "./SidebarUpdateArchitectureWarning";
 import { PullRequestGlyph } from "~/components/pullRequest/pullRequestIcons";
 
 export const SidebarChromeHeader = memo(function SidebarChromeHeader({
@@ -116,7 +112,6 @@ export const SidebarUtilityMenu = memo(function SidebarUtilityMenu() {
     select: (location) => isSidebarUtilityPage(location.pathname),
   });
   const pullRequestsSupported = usePullRequestsSupported();
-  const [newLayoutEnabled] = useNewLayoutEnabled();
   const closeMobileSidebar = useCallback(() => {
     if (isMobile) {
       setOpenMobile(false);
@@ -181,7 +176,7 @@ export const SidebarUtilityMenu = memo(function SidebarUtilityMenu() {
           />
         </>
       )}
-      {newLayoutEnabled ? <SidebarNoticesButton /> : null}
+      <SidebarNoticesButton />
       <SidebarUpdatePill />
     </SidebarMenu>
   );
@@ -263,24 +258,10 @@ function SidebarNoticesButton() {
 const EMPTY_DISMISSED_KEYS: ReadonlySet<string> = new Set();
 
 export const SidebarChromeFooter = memo(function SidebarChromeFooter() {
-  const [newLayoutEnabled] = useNewLayoutEnabled();
-  if (newLayoutEnabled) {
-    // One compact line: utility icons and the update control stay; every
-    // transient notice opens from the bell instead of stacking rows.
-    return (
-      <SidebarFooter>
-        <div className="flex min-w-0 items-center justify-end">
-          <SidebarUtilityMenu />
-        </div>
-      </SidebarFooter>
-    );
-  }
+  // One compact line: utility icons and the update control stay; every
+  // transient notice opens from the bell instead of stacking rows.
   return (
     <SidebarFooter>
-      <SidebarThreadUndoNotice />
-      <SidebarProviderUpdatePill />
-      <SidebarUpdateArchitectureWarning />
-      {/* Every utility entry point (Settings, Design, Pull Requests, Usage, update) stays. */}
       <div className="flex min-w-0 items-center justify-end">
         <SidebarUtilityMenu />
       </div>

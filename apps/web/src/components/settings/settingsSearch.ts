@@ -266,12 +266,6 @@ export const SETTINGS_SEARCH_ITEMS = [
     searchTerms: ["transparent transparency solid menus dialogs composer"],
   },
   {
-    id: "setting-new-layout",
-    title: "New layout",
-    to: "/settings/appearance",
-    searchTerms: ["graphite stage layout sidebar dock launcher experimental"],
-  },
-  {
     id: "setting-background-image",
     title: "Background picture",
     to: "/settings/appearance",
@@ -367,12 +361,6 @@ export const SETTINGS_SEARCH_ITEMS = [
     title: "Auto-resume limited threads",
     to: "/settings/general",
     searchTerms: ["usage quota rate limit reset recover continue"],
-  },
-  {
-    id: "working-shelf",
-    title: "Working section (beta)",
-    to: "/settings/general",
-    searchTerms: ["hide fold running monitoring threads inbox sidebar shelf"],
   },
   {
     id: "auto-settle-inactive-threads",

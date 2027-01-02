@@ -1,12 +1,12 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-new-layout="true">
   <head>
     <meta charset="UTF-8" />
     <meta
       name="viewport"
       content="width=device-width, initial-scale=1.0, viewport-fit=cover, interactive-widget=resizes-content"
     />
-    <meta name="theme-color" content="#1b1a17" />
+    <meta name="theme-color" content="#0c0d10" />
     <!-- The island measures its text when a notice opens; with the font already fetched that
          measurement is the final one, not the fallback's. -->
     <link
@@ -21,30 +21,18 @@
     <link rel="manifest" href="/manifest.webmanifest" />
     <script>
       (() => {
-        // The Graphite layout is opt-in (dak:new-layout:v1); its boot colours
-        // only apply when the device has it on, so the default boot stays stone.
-        const NEW_LAYOUT = (() => {
-          try {
-            return JSON.parse(window.localStorage.getItem("dak:new-layout:v1") ?? "false") === true;
-          } catch {
-            return false;
-          }
-        })();
-        const LIGHT_BACKGROUND = NEW_LAYOUT ? "#f4f5f7" : "#dfdedb";
-        const DARK_BACKGROUND = NEW_LAYOUT ? "#0c0d10" : "#1b1a17";
+        // Graphite is the only layout; these are its boot colours, kept in sync
+        // with the scoped token block in src/index.css.
+        const LIGHT_BACKGROUND = "#f4f5f7";
+        const DARK_BACKGROUND = "#0c0d10";
         const CUSTOM_THEMES_STORAGE_KEY = "dak:themes:v1";
         const THEME_FOLLOW_SYSTEM_STORAGE_KEY = "dak:theme-follow-system";
         const THEME_APPEARANCE_MODE_STORAGE_KEY = "dak:theme-appearance-mode";
         const THEME_HALVES_STORAGE_KEY = "dak:theme-halves:v1";
-        const SPLASH_COLORS = NEW_LAYOUT
-          ? {
-              light: { background: "#ffffff", foreground: "#17191e", accent: "#2f5bea" },
-              dark: { background: "#111216", foreground: "#eceef2", accent: "#456ae8" },
-            }
-          : {
-              light: { background: "#dfdedb", foreground: "#26251e", accent: "#2456d6" },
-              dark: { background: "#1b1a17", foreground: "#e7e5df", accent: "#3f6ee0" },
-            };
+        const SPLASH_COLORS = {
+          light: { background: "#ffffff", foreground: "#17191e", accent: "#2f5bea" },
+          dark: { background: "#111216", foreground: "#eceef2", accent: "#456ae8" },
+        };
         // These are the runtime defaults used to complete a custom palette
         // when a stored theme omits a role. Keep them separate from the
         // unselected splash so a partial custom theme does not flash generic
@@ -382,7 +370,6 @@
             delete document.documentElement.dataset.themeSelected;
           }
           document.documentElement.classList.toggle("dark", isDark);
-          if (NEW_LAYOUT) document.documentElement.dataset.newLayout = "true";
           const chromeColor = customColors
             ? isThemeColor(customColors.chrome)
               ? customColors.chrome
@@ -427,22 +414,12 @@
       }
 
       body {
-        background: #dfdedb;
-        color: #26251e;
+        background: #f4f5f7;
+        color: #17191e;
         font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
       }
 
       html.dark body {
-        background: #1b1a17;
-        color: #e7e5df;
-      }
-
-      html[data-new-layout="true"] body {
-        background: #f4f5f7;
-        color: #17191e;
-      }
-
-      html[data-new-layout="true"].dark body {
         background: #0c0d10;
         color: #eceef2;
       }
