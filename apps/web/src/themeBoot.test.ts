@@ -493,8 +493,8 @@ describe("index.html boot script", () => {
 
     expect(boot.themeId).toBeUndefined();
     expect(boot.themeSelected).toBeUndefined();
-    expect(boot.backgroundColor).toBe("#dfdedb");
-    expect(boot.metaContent).toBe("#dfdedb");
+    expect(boot.backgroundColor).toBe("#f4f5f7");
+    expect(boot.metaContent).toBe("#f4f5f7");
   });
 
   it("leaves unknown preferences unthemed so the runtime default applies", () => {

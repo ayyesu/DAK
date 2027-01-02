@@ -87,25 +87,21 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(dak-mobi
 }
 
 :root {
-  /* STONE & BLUEPRINT: wider than the old 6px so a square thumb still has a
-     comfortable hit target without needing to look like a pill. */
   --app-scrollbar-width: 9px;
   --appearance-contrast-base: 100%;
   --appearance-contrast-boost: 0%;
   --appearance-contrast-border-boost: 0%;
   --appearance-contrast-target: black;
-  --app-scrollbar-thumb: rgb(217 217 217);
-  --app-scrollbar-thumb-hover: rgb(191 191 191);
+  --app-scrollbar-thumb: rgb(23 25 30 / 20%);
+  --app-scrollbar-thumb-hover: rgb(23 25 30 / 32%);
   /*
-   * Compact UI geometry. Keep these values semantic so sidebar, palette,
-   * tooltip, and toolbar controls cannot quietly drift apart.
-   *
-   * STONE & BLUEPRINT: the app's shape language is near-square. One radius
-   * (`--control-radius`) drives every control, and the container scale below
-   * is fixed rather than derived, so a card, a menu, and the composer all land
-   * within a couple of pixels of each other instead of spanning 6px to 22px.
+   * Shared geometry. `--control-radius` drives every button-like control;
+   * the `--radius-*` scale in `@theme inline` below steps outward from it:
+   * badges and inline code 6px, controls and rows 8px, menus/popovers/cards
+   * 12px, dialogs/composer/bubbles 16px. Nested corners stay concentric by
+   * subtracting the 1px border (`calc(var(--radius-*) - 1px)`).
    */
-  --control-radius: 3px;
+  --control-radius: 8px;
   --sidebar-content-inset: 0.5rem;
   --sidebar-control-gap: 0.5rem;
   --sidebar-icon-color: color-mix(
@@ -121,9 +117,9 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(dak-mobi
      previewMiniPlayerLayout.ts), then dialogs and popovers (50 and up). */
   --z-sheet: 46;
   /*
-   * STONE & BLUEPRINT: layered surfaces are solid, so what is behind a menu
-   * never bleeds through and contrast is a property of the theme alone. This
-   * is the stylesheet's default, matching `DEFAULT_GLASS_OPACITY`; the
+   * Layered surfaces are solid by default, so what is behind a menu never
+   * bleeds through and contrast is a property of the theme alone. This is
+   * the stylesheet's default, matching `DEFAULT_GLASS_OPACITY`; the
    * Settings → Interface slider overrides it inline, so lowering glass opacity
    * still brings the blur back rather than leaving a half-declared setting.
    */
@@ -161,8 +157,8 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(dak-mobi
 
   @variant dark {
     --appearance-contrast-target: white;
-    --app-scrollbar-thumb: rgb(255 255 255 / 14%);
-    --app-scrollbar-thumb-hover: rgb(255 255 255 / 22%);
+    --app-scrollbar-thumb: rgb(255 255 255 / 16%);
+    --app-scrollbar-thumb-hover: rgb(255 255 255 / 28%);
     --glass-blur: 16px;
     --glass-saturation: 1.08;
   }
@@ -238,6 +234,10 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(dak-mobi
    default stacks are mirrored in `appearanceFonts.ts`. */
 @theme {
   --font-sans:
+    "Inter Variable", -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+  /* Display face for the new-thread headline and onboarding titles only.
+     Everything else is Inter; these surfaces opt in with `font-display`. */
+  --font-display:
     "Bricolage Grotesque", -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
   --font-mono:
     ui-monospace, "SF Mono", "SFMono-Regular", Menlo, Consolas, "Liberation Mono", monospace;
@@ -263,37 +263,28 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(dak-mobi
   --inset-shadow-control-pressed: 0 1px rgb(0 0 0 / 8%);
   --ease-drawer: cubic-bezier(0.32, 0.72, 0, 1);
   /*
-   * Elevation scale. Three steps, one job each: e2 lifts a card out of the
-   * page, e3 is a floating layer (menu, popover, toast), e4 owns the window
-   * (dialog, sheet).
-   *
-   * STONE & BLUEPRINT: a contact shadow plus one tight, fast-falling shade.
-   * No wide soft bloom: depth comes from the hairline border and the edge
-   * highlight, so a raised surface reads as a plate of glass sitting on the
-   * canvas rather than as a glowing card. Exposed as `shadow-e2` … `shadow-e4`
-   * utilities and as `var(--shadow-e*)` for the surfaces that compose them
-   * with a highlight.
+   * Elevation scale. Three steps, one job each: e2 lifts a card or the
+   * composer off the canvas, e3 is a floating layer (menu, popover, toast),
+   * e4 owns the window (dialog, sheet). In dark mode the lighter surface and
+   * border carry the height; the same steps stay quiet there.
    */
-  --shadow-e2: 0 1px 0 0 rgb(0 0 0 / 5%);
-  --shadow-e3: 0 1px 0 0 rgb(0 0 0 / 6%), 0 4px 10px -4px rgb(0 0 0 / 16%);
-  --shadow-e4: 0 1px 0 0 rgb(0 0 0 / 7%), 0 10px 20px -8px rgb(0 0 0 / 20%);
+  --shadow-e2: 0 1px 2px rgb(16 24 40 / 6%);
+  --shadow-e3: 0 8px 24px rgb(16 24 40 / 12%);
+  --shadow-e4: 0 24px 64px rgb(16 24 40 / 22%);
   --shadow-hairline: inset 0 1px 0 0 rgb(255 255 255 / 5%);
-  /*
-   * Tailwind's built-in shadow scale, retuned to the same crisp profile so the
-   * ad-hoc `shadow-xs` / `shadow-sm` / `shadow-lg` sprinkled across features
-   * stop reintroducing the soft bloom the app no longer uses.
-   */
-  --shadow-2xs: 0 1px 0 0 rgb(0 0 0 / 4%);
-  --shadow-xs: 0 1px 1px -0.5px rgb(0 0 0 / 6%);
-  --shadow-sm: 0 1px 2px -1px rgb(0 0 0 / 8%);
-  --shadow-md: 0 2px 4px -2px rgb(0 0 0 / 10%);
-  --shadow-lg: 0 4px 8px -4px rgb(0 0 0 / 12%);
-  --shadow-xl: 0 8px 14px -6px rgb(0 0 0 / 14%);
-  --shadow-2xl: 0 12px 22px -10px rgb(0 0 0 / 16%);
-  /* The composer's elevation: a soft drop pulled in under the surface, shared
-     by the composer, its context strip and attached banners. */
-  --shadow-composer: 0 1px 0 0 rgb(0 0 0 / 5%);
-  --shadow-composer-dark: 0 1px 0 0 rgb(0 0 0 / 5%);
+  /* Tailwind's built-in shadow scale, retuned onto the same steps so ad-hoc
+     `shadow-xs` / `shadow-lg` utilities land on the shared elevation. */
+  --shadow-2xs: 0 1px 1px rgb(16 24 40 / 4%);
+  --shadow-xs: 0 1px 2px rgb(16 24 40 / 6%);
+  --shadow-sm: 0 1px 3px rgb(16 24 40 / 8%);
+  --shadow-md: 0 4px 12px -2px rgb(16 24 40 / 10%);
+  --shadow-lg: 0 8px 24px -4px rgb(16 24 40 / 12%);
+  --shadow-xl: 0 16px 40px -8px rgb(16 24 40 / 16%);
+  --shadow-2xl: 0 24px 64px -12px rgb(16 24 40 / 22%);
+  /* The composer's elevation: the raised step, shared by the composer, its
+     context strip and attached banners. */
+  --shadow-composer: 0 1px 2px rgb(16 24 40 / 6%);
+  --shadow-composer-dark: 0 1px 2px rgb(16 24 40 / 6%);
   /* Dark-mode shade where an attached surface meets the composer: 10px of
      shadow fading away from the seam. Inline, so the offsets resolve on the
      element. below: the context strip under the composer (1rem seam, faint
@@ -377,18 +368,17 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(dak-mobi
   --color-sidebar-row-selected: var(--sidebar-row-selected);
   --color-sidebar-border: var(--contrast-sidebar-border);
   /*
-   * STONE & BLUEPRINT: a fixed, tight radius scale instead of one derived from
-   * `--radius`. The old scale spanned 6px to 22px, so a badge, a card, a menu
-   * and the composer all read as differently-shaped objects. Everything now
-   * sits inside 1–6px: near-square, but never harsh enough to look like a
-   * missing radius at small sizes.
+   * Fixed radius scale: badges and inline code 6px, buttons/inputs/rows 8px,
+   * menus/popovers/cards 12px, dialogs/composer/message bubbles 16px.
+   * `rounded-sm` … `rounded-3xl` map onto these steps, so feature code picks
+   * a step by role rather than by pixel.
    */
-  --radius-sm: 1px;
-  --radius-md: 2px;
-  --radius-lg: 3px;
-  --radius-xl: 4px;
-  --radius-2xl: 5px;
-  --radius-3xl: 6px;
+  --radius-sm: 6px;
+  --radius-md: 8px;
+  --radius-lg: 12px;
+  --radius-xl: 12px;
+  --radius-2xl: 16px;
+  --radius-3xl: 16px;
   @keyframes skeleton {
     /* The single loading-bar breath used by every skeleton: one opacity pulse
        per container, stepped so however many bars sit under it, the compositor
@@ -1187,12 +1177,13 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(dak-mobi
 :root {
   color-scheme: light;
   /* Matches `--control-radius`; everything that reads the base radius directly
-     (input groups, inline code chips) lands on the same near-square edge. */
-  --radius: 3px;
-  /* STONE & BLUEPRINT: warm paper ground instead of near-white zinc. Raised
-     cards sit a hair lighter than the canvas; muted/sunken fields use the
-     darker stone step. One blueprint-blue accent carries every primary action. */
-  --background: #dfdedb;
+     (input groups, inline code chips) lands on the same control edge. */
+  --radius: 8px;
+  /* Layered neutral surfaces: white canvas, a step darker for sidebar and
+     chrome, white raised cards, and one muted fill for hover/sunken fields.
+     Blue is reserved for primary actions, focus, selection and links;
+     green/amber/red appear only as status. */
+  --background: #ffffff;
   --app-chrome-background: var(--background);
   --toolbar-background: var(--app-chrome-background);
   --toolbar-foreground: var(--foreground);
@@ -1200,40 +1191,37 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(dak-mobi
   --toolbar-control: var(--popover);
   --toolbar-control-foreground: var(--foreground);
   --toolbar-control-hover: var(--accent);
-  --surface-raised: color-mix(in srgb, var(--card) 20%, transparent);
-  --foreground: #26251e;
-  --card: #e8e7e3;
-  --card-foreground: #26251e;
-  --popover: #e8e7e3;
-  --popover-foreground: #26251e;
-  --primary: #2456d6;
+  --surface-raised: #ffffff;
+  --foreground: #17191e;
+  --card: #ffffff;
+  --card-foreground: #17191e;
+  --popover: #ffffff;
+  --popover-foreground: #17191e;
+  --primary: #2f5bea;
   --primary-foreground: #ffffff;
-  --secondary: #d3d2ce;
-  --secondary-foreground: #26251e;
-  --muted: #d3d2ce;
-  --muted-foreground: #5f5d55;
+  --secondary: #eef0f3;
+  --secondary-foreground: #17191e;
+  --muted: #eef0f3;
+  --muted-foreground: #5c6370;
   --placeholder: var(--muted-foreground);
   --secondary-label: var(--muted-foreground);
   --icon-muted: var(--muted-foreground);
-  --message-surface: var(--accent);
+  --message-surface: var(--muted);
   --message-foreground: var(--foreground);
   --message-action: var(--primary);
   --message-action-foreground: var(--primary-foreground);
   --message-action-hover: color-mix(in srgb, var(--primary) 90%, var(--background));
-  --accent: #d3d2ce;
-  --accent-foreground: #26251e;
+  --accent: #eef0f3;
+  --accent-foreground: #17191e;
   --error: var(--color-red-500);
   --error-foreground: var(--color-red-700);
   --tool-error-icon: var(--error);
   --error-surface: color-mix(in srgb, var(--error) 8%, transparent);
   --destructive: var(--error);
-  /*
-   * STONE & BLUEPRINT: separation still comes from the hairline, warmed to sit
-   * on the paper ground. Cascades through `--contrast-border` into every
-   * `border-border` in the app.
-   */
-  --border: #c7c5bf;
-  --input: #b3b1aa;
+  /* Hairline separation between canvas, sidebar and cards. Cascades through
+     `--contrast-border` into every `border-border` in the app. */
+  --border: #e3e6eb;
+  --input: #cdd2da;
   --ring: var(--primary);
   --destructive-foreground: var(--error-foreground);
   --info: var(--color-blue-500);
@@ -1246,111 +1234,110 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(dak-mobi
   --update: var(--primary);
   --update-foreground: var(--primary);
   --update-surface: color-mix(in srgb, var(--update) 12%, transparent);
-  /* Keep every sidebar primitive on the same warm stone hierarchy, including
-     portaled mobile sheets and settings navigation outside the app sidebar. */
-  --sidebar: #d9d8d4;
+  /* Keep every sidebar primitive on the same hierarchy, including portaled
+     mobile sheets and settings navigation outside the app sidebar. */
+  --sidebar: #f4f5f7;
   --sidebar-foreground: var(--foreground);
   --sidebar-muted-foreground: var(--muted-foreground);
-  --sidebar-control-surface: #cfceca;
-  --sidebar-row-hover: #d3d2ce;
-  --sidebar-row-active: #e8e7e3;
-  --sidebar-row-selected: #e8e7e3;
+  --sidebar-control-surface: #eef0f3;
+  --sidebar-row-hover: #eef0f3;
+  --sidebar-row-active: #e6e9ef;
+  --sidebar-row-selected: #e6e9ef;
   --sidebar-border: var(--border);
   --sidebar-stage-fade: var(--sidebar);
-  --code-background: color-mix(in srgb, var(--card) 90%, var(--background));
+  --code-background: #f4f5f7;
   --code-foreground: var(--foreground);
   --terminal-background: var(--background);
   --terminal-foreground: var(--foreground);
-  --terminal-cursor: #2456d6;
-  --terminal-selection-background: rgb(36 86 214 / 20%);
+  --terminal-cursor: #2f5bea;
+  --terminal-selection-background: rgb(47 91 234 / 20%);
 
   @variant dark {
     color-scheme: dark;
-    /* Warm ink ground for dark mode: a near-black with the paper's warmth, so
-       the two schemes read as one family rather than a cold/warm split. */
-    --background: #1b1a17;
-    --surface-raised: color-mix(in srgb, var(--background) 94%, var(--color-white));
-    --foreground: #e7e5df;
-    --card: color-mix(in srgb, var(--background) 94%, var(--color-white));
-    --card-foreground: #e7e5df;
-    --popover: color-mix(in srgb, var(--background) 94%, var(--color-white));
-    --popover-foreground: #e7e5df;
-    --primary: #3f6ee0;
-    --secondary: --alpha(var(--color-white) / 5%);
-    --secondary-foreground: #e7e5df;
-    --muted: --alpha(var(--color-white) / 5%);
-    --muted-foreground: #a29f96;
-    --accent: --alpha(var(--color-white) / 6%);
-    --accent-foreground: #e7e5df;
+    /* Dark canvas with lighter raised surfaces: height reads from the
+       surface step and the border, not from shadow. */
+    --background: #111216;
+    --surface-raised: #191b21;
+    --foreground: #eceef2;
+    --card: #191b21;
+    --card-foreground: #eceef2;
+    --popover: #191b21;
+    --popover-foreground: #eceef2;
+    --primary: #456ae8;
+    --secondary: #22252d;
+    --secondary-foreground: #eceef2;
+    --muted: #22252d;
+    --muted-foreground: #9aa1ae;
+    --accent: #22252d;
+    --accent-foreground: #eceef2;
     --error: color-mix(in srgb, var(--color-red-500) 90%, var(--color-white));
     --error-foreground: var(--color-red-400);
     --tool-error-icon: #fca5a5;
     --error-surface: color-mix(in srgb, var(--error) 16%, transparent);
-    /* Warmed hairline, a step stronger than the old near-invisible white 6%, so
-       panels separate on the ink canvas without a glow. */
-    --border: rgb(231 229 223 / 14%);
-    --input: rgb(231 229 223 / 20%);
+    --border: rgb(255 255 255 / 9%);
+    --input: rgb(255 255 255 / 15%);
     --info-foreground: var(--color-blue-400);
     --success-foreground: var(--color-emerald-400);
     --warning-foreground: var(--color-amber-400);
     --warning-surface: color-mix(in srgb, var(--warning) 16%, transparent);
     --update-foreground: var(--color-blue-400);
     --update-surface: color-mix(in srgb, var(--update) 18%, transparent);
-    --sidebar: var(--card);
+    --code-background: #191b21;
+    --sidebar: #0c0d10;
     --sidebar-control-surface: var(--muted);
     --sidebar-row-hover: var(--accent);
     --sidebar-row-active: var(--accent);
-    --sidebar-row-selected: var(--muted);
-    --sidebar-stage-fade: var(--card);
-    --terminal-cursor: #6f94ec;
-    --terminal-selection-background: rgb(111 148 236 / 25%);
+    --sidebar-row-selected: #262a33;
+    --sidebar-stage-fade: var(--sidebar);
+    --terminal-cursor: #456ae8;
+    --terminal-selection-background: rgb(69 106 232 / 25%);
   }
 }
 
-/* Keep both sidebar implementations (default and legacy) on the same warm
-   stone hierarchy: stone-50 navigation, stone-25 hover, and lighter
-   selected/raised surfaces. */
+/* Keep both sidebar implementations (default and legacy) on the same
+   hierarchy: chrome-filled navigation, muted-fill hover, and a soft filled
+   selected row. */
 [data-app-sidebar] {
-  --background: #dfdedb;
-  --foreground: #26251e;
-  --card: #e8e7e3;
-  --card-foreground: #26251e;
-  --accent: #d3d2ce;
-  --accent-foreground: #26251e;
-  --muted: #d3d2ce;
-  --muted-foreground: #5f5d55;
-  --border: #c7c5bf;
-  --input: #b3b1aa;
-  --sidebar: #d9d8d4;
-  --sidebar-foreground: #26251e;
-  --sidebar-muted-foreground: #5f5d55;
-  --sidebar-control-surface: #cfceca;
-  --sidebar-row-hover: #d3d2ce;
-  --sidebar-row-active: #e8e7e3;
-  --sidebar-row-selected: #e8e7e3;
-  --sidebar-border: #c7c5bf;
+  --background: #ffffff;
+  --foreground: #17191e;
+  --card: #ffffff;
+  --card-foreground: #17191e;
+  --accent: #eef0f3;
+  --accent-foreground: #17191e;
+  --muted: #eef0f3;
+  --muted-foreground: #5c6370;
+  --border: #e3e6eb;
+  --input: #cdd2da;
+  --sidebar: #f4f5f7;
+  --sidebar-foreground: #17191e;
+  --sidebar-muted-foreground: #5c6370;
+  --sidebar-control-surface: #eef0f3;
+  --sidebar-row-hover: #eef0f3;
+  --sidebar-row-active: #e6e9ef;
+  --sidebar-row-selected: #e6e9ef;
+  --sidebar-border: #e3e6eb;
   --sidebar-stage-fade: var(--sidebar);
 
   @variant dark {
-    --background: #141311;
-    --foreground: #e7e5df;
-    --card: #1b1a17;
-    --card-foreground: #e7e5df;
-    --accent: #26241f;
-    --accent-foreground: #e7e5df;
-    --muted: #201f1b;
-    --muted-foreground: #a29f96;
-    --border: rgb(231 229 223 / 13%);
-    --input: rgb(231 229 223 / 20%);
-    --sidebar: var(--card);
+    --background: #111216;
+    --foreground: #eceef2;
+    --card: #191b21;
+    --card-foreground: #eceef2;
+    --accent: #22252d;
+    --accent-foreground: #eceef2;
+    --muted: #22252d;
+    --muted-foreground: #9aa1ae;
+    --border: rgb(255 255 255 / 9%);
+    --input: rgb(255 255 255 / 15%);
+    --sidebar: #0c0d10;
     --sidebar-foreground: var(--foreground);
     --sidebar-muted-foreground: var(--muted-foreground);
     --sidebar-control-surface: var(--muted);
-    --sidebar-row-hover: color-mix(in srgb, var(--contrast-foreground) 8%, transparent);
-    --sidebar-row-active: color-mix(in srgb, var(--contrast-foreground) 11%, transparent);
-    --sidebar-row-selected: color-mix(in srgb, var(--contrast-foreground) 7%, transparent);
+    --sidebar-row-hover: #22252d;
+    --sidebar-row-active: #22252d;
+    --sidebar-row-selected: #262a33;
     --sidebar-border: var(--border);
-    --sidebar-stage-fade: var(--card);
+    --sidebar-stage-fade: var(--sidebar);
   }
 }
 
@@ -1793,23 +1780,23 @@ body {
    card) must opt in via the surface-grain utility, or they lose the
    grain's subtle brightening and stand out against the body. */
 /* The tooth is speckle in the ground's own ink, shaped by luminance so the
-   brightest noise pixels take the most color: dark flecks on the stone ground
-   read as paper fiber, not a gray film. Old value (0.035 near-black on both
-   schemes) was invisible on the ink canvas because dark-on-dark has nothing
-   to modulate. */
+   brightest noise pixels take the most color: dark flecks on the light ground
+   read as paper fiber, not a gray film. A near-black speckle on both schemes
+   was invisible on the dark canvas because dark-on-dark has nothing to
+   modulate. */
 :root {
-  --surface-grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='200' height='200'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='4' stitchTiles='stitch' result='t'/%3E%3CfeColorMatrix in='t' type='luminanceToAlpha' result='a'/%3E%3CfeFlood flood-color='%2326251e' result='f'/%3E%3CfeComposite in='f' in2='a' operator='in'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='0.17'/%3E%3C/svg%3E");
+  --surface-grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='200' height='200'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='4' stitchTiles='stitch' result='t'/%3E%3CfeColorMatrix in='t' type='luminanceToAlpha' result='a'/%3E%3CfeFlood flood-color='%2317191e' result='f'/%3E%3CfeComposite in='f' in2='a' operator='in'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='0.17'/%3E%3C/svg%3E");
   --surface-grain-size: 200px 200px;
 }
 
-/* Dark ground gets the opposite speckle: the same tooth in paper-white, so
-   the ink canvas reads as a lit surface rather than a flat void. A plain
+/* Dark ground gets the opposite speckle: the same tooth in near-white, so
+   the dark canvas reads as a lit surface rather than a flat void. A plain
    html.dark rule (not @variant dark) because the app toggles the .dark class
    on the root element itself, and @variant's generated selector did not
    reliably match it. Sits before the dak-chat preset so that branded theme
    keeps its own texture in either mode. */
 html.dark {
-  --surface-grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='200' height='200'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='4' stitchTiles='stitch' result='t'/%3E%3CfeColorMatrix in='t' type='luminanceToAlpha' result='a'/%3E%3CfeFlood flood-color='%23e7e5df' result='f'/%3E%3CfeComposite in='f' in2='a' operator='in'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='0.14'/%3E%3C/svg%3E");
+  --surface-grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='200' height='200'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='4' stitchTiles='stitch' result='t'/%3E%3CfeColorMatrix in='t' type='luminanceToAlpha' result='a'/%3E%3CfeFlood flood-color='%23eceef2' result='f'/%3E%3CfeComposite in='f' in2='a' operator='in'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='0.14'/%3E%3C/svg%3E");
   --surface-grain-size: 200px 200px;
 }
 
@@ -2093,12 +2080,12 @@ code {
 }
 
 /* ---------------------------------------------------------------------------
-   STONE & BLUEPRINT: typography.
+   Typography.
 
-   Three cues that read as "engineering tool" rather than "consumer app":
-   tighter tracking on prose and headings, tabular figures everywhere a number
+   Tighter tracking on prose and headings, tabular figures everywhere a number
    can change under the user (so counts and timestamps never reflow their row),
-   and small caps section labels that behave like the rules in a spec sheet.
+   and small-caps section labels that behave like rules in a spec sheet. The
+   user's font and size settings still override all of this at runtime.
    --------------------------------------------------------------------------- */
 
 body {
@@ -2177,10 +2164,9 @@ body {
   -webkit-app-region: no-drag;
 }
 
-/* Scrollbar styling. STONE & BLUEPRINT: a wider gutter, so a thin thumb still
-   has a comfortable hit target without needing to look like a pill.
-   Deliberately left rounded: code blocks and the timeline style their own
-   scrollbar thumbs, and an unlayered square rule here would outrank those
+/* Scrollbar styling: a wider gutter, so a thin thumb still has a comfortable
+   hit target. Deliberately left rounded: code blocks and the timeline style
+   their own scrollbar thumbs, and an unlayered rule here would outrank those
    utilities and flatten them app-wide. */
 ::-webkit-scrollbar {
   width: var(--app-scrollbar-width);
@@ -2192,7 +2178,7 @@ body {
 
 ::-webkit-scrollbar-thumb {
   background: var(--app-scrollbar-thumb);
-  border-radius: 1px;
+  border-radius: 999px;
 }
 
 ::-webkit-scrollbar-thumb:hover {

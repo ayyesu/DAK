@@ -329,6 +329,123 @@ function legacyThemeMode(theme: ThemePreference): ThemeAppearance | null {
 }
 
 /**
+ * The standard (unthemed) look as theme colors, flattened over the canvas or
+ * sidebar each role sits on. Built over the shared seed palettes so any role
+ * not listed keeps a value; the listed roles are the stock hierarchy from
+ * `index.css`. Web-only on purpose: the shared seeds also feed mobile and
+ * HTML rendering, which keep their own defaults.
+ */
+const STANDARD_LIGHT_THEME_COLORS: ThemeColors = {
+  ...DAK_CODE_LIGHT_THEME_COLORS,
+  canvas: "#ffffff",
+  chrome: "#f4f5f7",
+  toolbar: "#f4f5f7",
+  toolbarForeground: "#17191e",
+  toolbarBorder: "#e3e6eb",
+  toolbarControl: "#ffffff",
+  toolbarControlForeground: "#17191e",
+  toolbarControlHover: "#eef0f3",
+  surface: "#ffffff",
+  surfaceRaised: "#ffffff",
+  surfaceOverlay: "#ffffff",
+  text: "#17191e",
+  textMuted: "#5c6370",
+  border: "#e3e6eb",
+  input: "#cdd2da",
+  focus: "#2f5bea",
+  accent: "#2f5bea",
+  accentForeground: "#ffffff",
+  secondary: "#eef0f3",
+  secondaryForeground: "#17191e",
+  muted: "#eef0f3",
+  mutedForeground: "#5c6370",
+  placeholder: "#5c6370",
+  secondaryLabel: "#5c6370",
+  iconMuted: "#5c6370",
+  update: "#2f5bea",
+  updateForeground: "#2f5bea",
+  updateSurface: "#e8edfd",
+  accentSurface: "#eef0f3",
+  accentSurfaceForeground: "#17191e",
+  messageSurface: "#eef0f3",
+  messageForeground: "#17191e",
+  messageAction: "#2f5bea",
+  messageActionForeground: "#ffffff",
+  messageActionHover: "#2a52d3",
+  codeBackground: "#f4f5f7",
+  codeForeground: "#17191e",
+  sidebar: "#f4f5f7",
+  sidebarForeground: "#17191e",
+  sidebarMutedForeground: "#5c6370",
+  sidebarControlSurface: "#eef0f3",
+  sidebarRowHover: "#eef0f3",
+  sidebarRowActive: "#e6e9ef",
+  sidebarRowSelected: "#e6e9ef",
+  sidebarBorder: "#e3e6eb",
+  terminalBackground: "#ffffff",
+  terminalForeground: "#17191e",
+  terminalCursor: "#2f5bea",
+  terminalSelection: "#d7e0fb",
+  terminalScrollbar: "#d4d8de",
+  terminalScrollbarHover: "#b9bfc9",
+};
+
+const STANDARD_DARK_THEME_COLORS: ThemeColors = {
+  ...DAK_CODE_DARK_THEME_COLORS,
+  canvas: "#111216",
+  chrome: "#0c0d10",
+  toolbar: "#0c0d10",
+  toolbarForeground: "#eceef2",
+  toolbarBorder: "#26272b",
+  toolbarControl: "#191b21",
+  toolbarControlForeground: "#eceef2",
+  toolbarControlHover: "#22252d",
+  surface: "#191b21",
+  surfaceRaised: "#191b21",
+  surfaceOverlay: "#191b21",
+  text: "#eceef2",
+  textMuted: "#9aa1ae",
+  border: "#26272b",
+  input: "#353639",
+  focus: "#456ae8",
+  accent: "#456ae8",
+  accentForeground: "#ffffff",
+  secondary: "#22252d",
+  secondaryForeground: "#eceef2",
+  muted: "#22252d",
+  mutedForeground: "#9aa1ae",
+  placeholder: "#9aa1ae",
+  secondaryLabel: "#9aa1ae",
+  iconMuted: "#9aa1ae",
+  update: "#456ae8",
+  updateForeground: "#9db1f8",
+  updateSurface: "#1a223c",
+  accentSurface: "#22252d",
+  accentSurfaceForeground: "#eceef2",
+  messageSurface: "#22252d",
+  messageForeground: "#eceef2",
+  messageAction: "#456ae8",
+  messageActionForeground: "#ffffff",
+  messageActionHover: "#5b7ceb",
+  codeBackground: "#191b21",
+  codeForeground: "#eceef2",
+  sidebar: "#0c0d10",
+  sidebarForeground: "#eceef2",
+  sidebarMutedForeground: "#9aa1ae",
+  sidebarControlSurface: "#22252d",
+  sidebarRowHover: "#22252d",
+  sidebarRowActive: "#262a33",
+  sidebarRowSelected: "#262a33",
+  sidebarBorder: "#222326",
+  terminalBackground: "#111216",
+  terminalForeground: "#eceef2",
+  terminalCursor: "#456ae8",
+  terminalSelection: "#1e284a",
+  terminalScrollbar: "#2e3138",
+  terminalScrollbarHover: "#3d414b",
+};
+
+/**
  * The standard DAK look as a theme palette, for seeding a new theme when
  * no theme is installed. Distinct from {@link getDefaultThemeColors}, which
  * carries the flagship DAK Chat palette used to fill roles omitted by theme
@@ -336,9 +453,9 @@ function legacyThemeMode(theme: ThemePreference): ThemeAppearance | null {
  */
 export function getStandardThemeColors(appearance: ThemeAppearance): ThemeColors {
   if (appearance === "dark") {
-    return (standardDarkThemeColors ??= decodeThemeColors(DAK_CODE_DARK_THEME_COLORS));
+    return (standardDarkThemeColors ??= decodeThemeColors(STANDARD_DARK_THEME_COLORS));
   }
-  return (standardLightThemeColors ??= decodeThemeColors(DAK_CODE_LIGHT_THEME_COLORS));
+  return (standardLightThemeColors ??= decodeThemeColors(STANDARD_LIGHT_THEME_COLORS));
 }
 
 type ThemeRgbColor = {
@@ -854,10 +971,10 @@ function readableThemeText(
 }
 
 // Match the perceived strength of the stock palettes rather than choosing an
-// arbitrary foreground mix. These are the measured contrast ratios of zinc-500
-// on the standard light canvas and #818181 on the standard dark canvas.
-const STANDARD_LIGHT_MUTED_CONTRAST = 4.705;
-const STANDARD_DARK_MUTED_CONTRAST = 5.082;
+// arbitrary foreground mix. These are the measured contrast ratios of the
+// stock muted text on the stock canvases.
+const STANDARD_LIGHT_MUTED_CONTRAST = 6.045;
+const STANDARD_DARK_MUTED_CONTRAST = 7.205;
 
 function standardMutedThemeText(
   background: ThemeRgbColor,
