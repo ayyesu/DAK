@@ -15,7 +15,7 @@ import {
   TriangleAlertIcon,
 } from "lucide-react";
 import type { ReactNode } from "react";
-import { memo, useCallback, useEffect, useState } from "react";
+import { Fragment, memo, useCallback, useEffect, useState } from "react";
 import { useLocation, useNavigate } from "@tanstack/react-router";
 import type { ServerProvider } from "@dak/contracts";
 
@@ -36,6 +36,8 @@ import {
   usePrimaryEnvironmentId,
   usePullRequestsSupported,
 } from "../../state/environments";
+import { useThreadShells } from "../../state/entities";
+import { classifySidebarThreadSection } from "../Sidebar.logic";
 import {
   resolveEnvironmentIdentificationPillLabel,
   useEnvironmentStageLabel,
@@ -67,7 +69,82 @@ export const SidebarChromeHeader = memo(function SidebarChromeHeader({
       : null;
   const envLabel = pillLabel ?? stageLabel;
   const { resolvedTheme, setAppearanceMode } = useTheme();
-  const { toggleSidebar, isMobile, setOpenMobile } = useSidebar();
+  const { toggleSidebar, isMobile, setOpenMobile, state: sidebarState } = useSidebar();
+  const threads = useThreadShells();
+  const needsYouCount = threads.filter(
+    (thread) => classifySidebarThreadSection(thread) === "needs-you",
+  ).length;
+
+  if (!isMobile && sidebarState === "collapsed") {
+    // Icon rail header: brand diamond carrying the Needs-you count, then theme
+    // and expand. Clicking the diamond re-expands the sidebar.
+    return (
+      <div className="relative flex shrink-0 flex-col items-center gap-1 px-2 pt-14">
+        <Tooltip>
+          <TooltipTrigger
+            render={
+              <button
+                type="button"
+                className="relative grid size-9 place-items-center rounded-xl bg-primary text-primary-foreground transition-transform hover:scale-105"
+                aria-label={
+                  needsYouCount > 0
+                    ? `${needsYouCount} threads need you. Expand sidebar`
+                    : "Expand sidebar"
+                }
+                onClick={toggleSidebar}
+              >
+                <span className="rotate-45 text-sm font-extrabold">D</span>
+                {needsYouCount > 0 ? (
+                  <span className="absolute -top-1 -right-1 grid h-4 min-w-4 place-items-center rounded-full bg-warning px-1 text-3xs font-bold text-warning-foreground">
+                    {needsYouCount}
+                  </span>
+                ) : null}
+              </button>
+            }
+          />
+          <TooltipPopup side="right">Expand sidebar</TooltipPopup>
+        </Tooltip>
+        <Tooltip>
+          <TooltipTrigger
+            render={
+              <button
+                type="button"
+                className="grid size-9 place-items-center rounded-lg text-sidebar-muted-foreground transition-colors hover:bg-sidebar-row-hover hover:text-sidebar-foreground"
+                aria-label={
+                  resolvedTheme === "dark" ? "Switch to light theme" : "Switch to dark theme"
+                }
+                onClick={() => setAppearanceMode(resolvedTheme === "dark" ? "light" : "dark")}
+              >
+                {resolvedTheme === "dark" ? (
+                  <SunIcon className="size-4" />
+                ) : (
+                  <MoonIcon className="size-4" />
+                )}
+              </button>
+            }
+          />
+          <TooltipPopup side="right">
+            {resolvedTheme === "dark" ? "Light theme" : "Dark theme"}
+          </TooltipPopup>
+        </Tooltip>
+        <Tooltip>
+          <TooltipTrigger
+            render={
+              <button
+                type="button"
+                className="grid size-9 place-items-center rounded-lg text-sidebar-muted-foreground transition-colors hover:bg-sidebar-row-hover hover:text-sidebar-foreground"
+                aria-label="Expand sidebar"
+                onClick={toggleSidebar}
+              >
+                <PanelLeftIcon className="size-4" />
+              </button>
+            }
+          />
+          <TooltipPopup side="right">Expand sidebar</TooltipPopup>
+        </Tooltip>
+      </div>
+    );
+  }
 
   return (
     // Brand row: wordmark, environment pill, theme and collapse. The fixed
@@ -143,7 +220,8 @@ const UTILITY_PREFIXES = ["/pull-requests", "/usage", "/design", "/settings"];
 export const SidebarNavGrid = memo(function SidebarNavGrid() {
   const navigate = useNavigate();
   const pathname = useLocation({ select: (location) => location.pathname });
-  const { isMobile, setOpenMobile } = useSidebar();
+  const { isMobile, setOpenMobile, state: sidebarState } = useSidebar();
+  const collapsed = !isMobile && sidebarState === "collapsed";
 
   const items: SidebarNavItem[] = [
     {
@@ -191,15 +269,21 @@ export const SidebarNavGrid = memo(function SidebarNavGrid() {
   ];
 
   return (
-    <nav className="grid grid-cols-6 gap-0.5 px-2 pb-1" aria-label="Main navigation">
+    <nav
+      className={cn(
+        "grid gap-0.5 pb-1",
+        collapsed ? "grid-cols-1 justify-items-center px-2" : "grid-cols-6 px-2",
+      )}
+      aria-label="Main navigation"
+    >
       {items.map((item) => {
         const active = item.active(pathname);
-        return (
+        const button = (
           <button
-            key={item.key}
             type="button"
             data-active={active}
             aria-current={active ? "page" : undefined}
+            aria-label={collapsed ? item.label : undefined}
             onClick={() => {
               if (isMobile) setOpenMobile(false);
               if (item.key === "prs") {
@@ -208,12 +292,27 @@ export const SidebarNavGrid = memo(function SidebarNavGrid() {
                 void navigate({ to: item.to });
               }
             }}
-            className="relative flex min-w-0 flex-col items-center gap-1 rounded-lg py-1.5 text-3xs leading-none font-medium tracking-tight whitespace-nowrap text-sidebar-muted-foreground transition-colors hover:bg-sidebar-row-hover hover:text-sidebar-foreground data-[active=true]:text-primary"
+            className={cn(
+              "relative flex min-w-0 items-center text-sidebar-muted-foreground transition-colors hover:bg-sidebar-row-hover hover:text-sidebar-foreground data-[active=true]:text-primary",
+              collapsed
+                ? "size-10 justify-center rounded-xl data-[active=true]:bg-sidebar-row-selected"
+                : "flex-col gap-1 rounded-lg py-1.5 text-3xs leading-none font-medium tracking-tight whitespace-nowrap",
+            )}
           >
             <span className="grid size-5 place-items-center [&_svg]:size-[18px]">{item.icon}</span>
-            <span>{item.label}</span>
-            <span className="absolute -bottom-0.5 h-0.5 w-5 rounded-full bg-primary opacity-0 transition-opacity data-[active=true]:opacity-100" />
+            {collapsed ? null : <span>{item.label}</span>}
+            {collapsed ? null : (
+              <span className="absolute -bottom-0.5 h-0.5 w-5 rounded-full bg-primary opacity-0 transition-opacity data-[active=true]:opacity-100" />
+            )}
           </button>
+        );
+        return collapsed ? (
+          <Tooltip key={item.key}>
+            <TooltipTrigger render={button} />
+            <TooltipPopup side="right">{item.label}</TooltipPopup>
+          </Tooltip>
+        ) : (
+          <Fragment key={item.key}>{button}</Fragment>
         );
       })}
     </nav>
@@ -398,7 +497,7 @@ function SidebarNoticesButton() {
 
 const EMPTY_DISMISSED_KEYS: ReadonlySet<string> = new Set();
 
-function MachineChip() {
+function MachineChip({ collapsed = false }: { collapsed?: boolean }) {
   const stageLabel = useEnvironmentStageLabel();
   const label = stageLabel ?? "This Mac";
   const initial = label.trim().charAt(0).toUpperCase() || "D";
@@ -407,16 +506,23 @@ function MachineChip() {
     <button
       type="button"
       onClick={() => void navigate({ to: "/settings/connections" })}
-      className="flex min-w-0 flex-1 items-center gap-2 rounded-lg px-1.5 py-1 text-left transition-colors hover:bg-sidebar-row-hover"
+      className={cn(
+        "flex min-w-0 items-center rounded-lg transition-colors hover:bg-sidebar-row-hover",
+        collapsed ? "justify-center p-1" : "flex-1 gap-2 px-1.5 py-1 text-left",
+      )}
       aria-label={`Environment: ${label}. Open connection settings`}
     >
       <span className="grid size-6 shrink-0 place-items-center rounded-full bg-primary text-2xs font-bold text-primary-foreground">
         {initial}
       </span>
-      <span className="min-w-0 flex-1 truncate text-xs font-medium text-sidebar-foreground">
-        {label}
-      </span>
-      <ChevronDownIcon className="size-3.5 shrink-0 text-sidebar-muted-foreground" />
+      {collapsed ? null : (
+        <>
+          <span className="min-w-0 flex-1 truncate text-xs font-medium text-sidebar-foreground">
+            {label}
+          </span>
+          <ChevronDownIcon className="size-3.5 shrink-0 text-sidebar-muted-foreground" />
+        </>
+      )}
     </button>
   );
 }
@@ -425,13 +531,20 @@ export const SidebarChromeFooter = memo(function SidebarChromeFooter() {
   const navigate = useNavigate();
   const connectedEnvironmentIds = useConnectedEnvironmentIds();
   const primaryEnvironmentId = usePrimaryEnvironmentId();
+  const { isMobile, state: sidebarState } = useSidebar();
+  const collapsed = !isMobile && sidebarState === "collapsed";
   const connected =
     primaryEnvironmentId === null || connectedEnvironmentIds.includes(primaryEnvironmentId);
-  // One compact line: Settings, the machine chip, notices and the update
-  // control. The other utility destinations live in the nav grid above.
+  // One compact line (rail: one column): Settings, the machine chip, notices
+  // and the update control. Other destinations live in the nav grid above.
   return (
     <SidebarFooter>
-      <div className="flex min-w-0 items-center gap-0.5 border-t border-sidebar-border/60 pt-1.5">
+      <div
+        className={cn(
+          "flex min-w-0 border-t border-sidebar-border/60 pt-1.5",
+          collapsed ? "flex-col items-center gap-1" : "items-center gap-0.5",
+        )}
+      >
         <Tooltip>
           <TooltipTrigger
             render={
@@ -461,7 +574,7 @@ export const SidebarChromeFooter = memo(function SidebarChromeFooter() {
           />
           <TooltipPopup side="top">{connected ? "Connected" : "Not connected"}</TooltipPopup>
         </Tooltip>
-        <MachineChip />
+        <MachineChip collapsed={collapsed} />
         <SidebarNoticesButton />
         <SidebarUpdatePill />
       </div>

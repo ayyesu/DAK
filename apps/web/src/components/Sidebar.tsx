@@ -2474,7 +2474,7 @@ export default function Sidebar() {
   const projectOrder = useUiStateStore((store) => store.projectOrder);
   const threads = useThreadShells();
   const router = useRouter();
-  const { isMobile, setOpenMobile } = useSidebar();
+  const { isMobile, setOpenMobile, state: sidebarState } = useSidebar();
   const keybindings = useAtomValue(primaryServerKeybindingsAtom);
   const confirmThreadDelete = useClientSettings((s) => s.confirmThreadDelete);
   const confirmThreadArchive = useClientSettings((s) => s.confirmThreadArchive);
@@ -5132,6 +5132,36 @@ export default function Sidebar() {
     shortcutLabelForCommand(keybindings, "chat.new") ??
     (projectGroups.length <= 1 ? shortcutLabelForCommand(keybindings, "chat.newLocal") : undefined);
   const newThreadInProjectShortcutLabel = shortcutLabelForCommand(keybindings, "chat.newLocal");
+  // Collapsed rail: just the create action and the icon nav. The full search,
+  // view switch and thread list return when the sidebar expands again.
+  if (!isMobile && sidebarState === "collapsed") {
+    return (
+      <>
+        <ThreadContextDragGhost />
+        <SidebarChromeHeader isElectron={isElectron} />
+        <div className="flex min-h-0 flex-1 flex-col items-center gap-1 overflow-hidden pt-1">
+          <Tooltip>
+            <TooltipTrigger
+              render={
+                <button
+                  type="button"
+                  aria-label="New thread"
+                  disabled={projects.length === 0}
+                  onClick={handleNewThreadClick}
+                  className="grid size-10 place-items-center rounded-xl bg-primary text-primary-foreground transition-transform hover:scale-105 disabled:opacity-50"
+                >
+                  <PlusIcon className="size-5" />
+                </button>
+              }
+            />
+            <TooltipPopup side="right">New thread</TooltipPopup>
+          </Tooltip>
+          <SidebarNavGrid />
+        </div>
+        <SidebarChromeFooter />
+      </>
+    );
+  }
   return (
     <>
       <ThreadContextDragGhost />
