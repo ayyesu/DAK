@@ -1516,9 +1516,13 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(dak-mobi
     --border: rgb(255 255 255 / 9%);
     --input: rgb(255 255 255 / 15%);
     --sidebar: #0c0d10;
+    --sidebar-foreground: #eceef2;
+    --sidebar-muted-foreground: #9aa1ae;
+    --sidebar-control-surface: #22252d;
     --sidebar-row-hover: #22252d;
     --sidebar-row-active: #22252d;
     --sidebar-row-selected: #262a33;
+    --sidebar-border: rgb(255 255 255 / 9%);
     --sidebar-stage-fade: #0c0d10;
   }
 }
