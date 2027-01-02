@@ -581,6 +581,7 @@ type MessagesTimelineRowContent =
       createdAt: string;
       runId: RunId;
       label: string;
+      stepCount: number;
       expanded: boolean;
     }
   | {
@@ -756,6 +757,8 @@ interface TurnFold {
   createdAt: string;
   hiddenEntryIds: ReadonlySet<string>;
   label: string;
+  /** Hidden work entries (tool/activity steps), excluding prose messages. */
+  stepCount: number;
 }
 
 interface SupersededAttemptFold {
@@ -1154,6 +1157,9 @@ function deriveTurnFolds(input: {
       createdAt: group.startBoundary ?? firstEntry.createdAt,
       hiddenEntryIds,
       label,
+      stepCount: group.entries.filter(
+        (entry) => entry.kind === "work" && hiddenEntryIds.has(entry.id),
+      ).length,
     });
   }
   return foldsByAnchorEntryId;
@@ -1536,6 +1542,7 @@ export function deriveMessagesTimelineRows(input: {
         createdAt: turnFold.createdAt,
         runId: turnFold.runId,
         label: turnFold.label,
+        stepCount: turnFold.stepCount,
         expanded: input.expandedRunIds?.has(turnFold.runId) ?? false,
       });
     }

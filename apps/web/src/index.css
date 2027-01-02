@@ -2302,6 +2302,13 @@ body {
   font-variant-numeric: normal;
 }
 
+/* Graphite conversation type: 15px/1.65 measure-matched prose in the stage.
+   Scoped to the layout attribute so installed themes keep their own scale. */
+[data-new-layout="true"] .chat-markdown {
+  font-size: 15px;
+  line-height: 1.65;
+}
+
 :is(h1, h2, h3, h4, h5, h6) {
   letter-spacing: -0.02em;
 }

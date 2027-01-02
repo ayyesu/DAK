@@ -5,7 +5,7 @@ import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
 } from "@dak/client-runtime/state/runtime";
-import { ChevronDownIcon } from "lucide-react";
+import { ChevronDownIcon, GitBranchIcon } from "lucide-react";
 import {
   memo,
   useCallback,
@@ -33,6 +33,19 @@ import {
   WorkspaceBreadcrumbText,
 } from "../WorkspaceBreadcrumb";
 import { cn } from "~/lib/utils";
+import { useThreadShell } from "../../state/entities";
+import { resolveSidebarThreadStatus } from "../Sidebar.logic";
+import { PullRequestGlyph } from "~/components/pullRequest/pullRequestIcons";
+
+const THREAD_META_STATUS_LABELS = {
+  approval: "Waiting for approval",
+  input: "Waiting for your input",
+  failed: "Failed",
+  limited: "Usage limit reached",
+  working: "Working",
+  waiting: "Waiting on background work",
+  ready: null,
+} as const;
 
 interface ChatHeaderProps {
   activeThreadEnvironmentId: EnvironmentId;
@@ -83,6 +96,12 @@ export const ChatHeader = memo(function ChatHeader({
     () => scopeThreadRef(activeThreadEnvironmentId, activeThreadId),
     [activeThreadEnvironmentId, activeThreadId],
   );
+  const activeThreadShell = useThreadShell(isServerThread ? activeThreadRef : null);
+  const pullRequest =
+    activeThreadShell?.linkedPullRequest ?? activeThreadShell?.branchPullRequest ?? null;
+  const metaStatusLabel = activeThreadShell
+    ? THREAD_META_STATUS_LABELS[resolveSidebarThreadStatus(activeThreadShell)]
+    : null;
   const canOperateThread = useEnvironmentScope(
     activeThreadEnvironmentId,
     AuthOrchestrationOperateScope,
@@ -250,45 +269,12 @@ export const ChatHeader = memo(function ChatHeader({
   return (
     <div
       className={cn(
-        "flex min-w-0 flex-1 items-center gap-2 sm:gap-3",
+        "flex min-w-0 flex-1 flex-col justify-center gap-0.5",
         rightPanelOpen ? "pr-10" : "pr-24",
       )}
       onContextMenu={handleHeaderContextMenu}
     >
-      <WorkspaceBreadcrumb
-        ariaLabel="Thread breadcrumb"
-        className="flex-1 overflow-clip [overflow-clip-margin:2px]"
-      >
-        {/* The project always leads the header: knowing which project a
-            thread lives in is priority zero, and the thread title alone
-            doesn't answer it. */}
-        {activeProject ? (
-          <>
-            <WorkspaceBreadcrumbItem className="shrink">
-              <Tooltip>
-                <TooltipTrigger
-                  render={
-                    <button
-                      type="button"
-                      aria-label={`New thread in ${activeProjectName}`}
-                      onClick={onNewThreadInProject}
-                      className="inline-flex min-w-0 max-w-full cursor-pointer items-center gap-1.5 rounded-sm text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
-                    />
-                  }
-                >
-                  <ProjectFavicon project={activeProject} className="size-3.5" />
-                  <WorkspaceBreadcrumbText className="max-w-40">
-                    {activeProjectName}
-                  </WorkspaceBreadcrumbText>
-                </TooltipTrigger>
-                <TooltipPopup side="top">New thread in {activeProjectName}</TooltipPopup>
-              </Tooltip>
-            </WorkspaceBreadcrumbItem>
-            <WorkspaceBreadcrumbSeparator>
-              <WorkspaceBreadcrumbText>/</WorkspaceBreadcrumbText>
-            </WorkspaceBreadcrumbSeparator>
-          </>
-        ) : null}
+      <WorkspaceBreadcrumb ariaLabel="Thread breadcrumb" className="flex-1 overflow-clip">
         <WorkspaceBreadcrumbItem current className="min-w-10 flex-1">
           {renamingTitle !== null ? (
             <input
@@ -329,7 +315,9 @@ export const ChatHeader = memo(function ChatHeader({
                 }
               >
                 <h2 className="min-w-0">
-                  <WorkspaceBreadcrumbText>{activeThreadTitle}</WorkspaceBreadcrumbText>
+                  <WorkspaceBreadcrumbText className="text-base font-semibold text-foreground">
+                    {activeThreadTitle}
+                  </WorkspaceBreadcrumbText>
                 </h2>
                 <ChevronDownIcon
                   aria-hidden
@@ -344,13 +332,58 @@ export const ChatHeader = memo(function ChatHeader({
               <TooltipTrigger
                 render={<h2 aria-label={activeThreadTitle} className="min-w-0 flex-1" />}
               >
-                <WorkspaceBreadcrumbText>{activeThreadTitle}</WorkspaceBreadcrumbText>
+                <WorkspaceBreadcrumbText className="text-base font-semibold text-foreground">
+                  {activeThreadTitle}
+                </WorkspaceBreadcrumbText>
               </TooltipTrigger>
               <TooltipPopup side="top">{activeThreadTitle}</TooltipPopup>
             </Tooltip>
           )}
         </WorkspaceBreadcrumbItem>
       </WorkspaceBreadcrumb>
+      {/* Meta row: where this thread lives and what it needs. The project chip
+          keeps its new-thread-in-project action; branch/PR/status are read-only
+          facts from the thread shell. Hidden on narrow widths except project. */}
+      <div className="flex min-w-0 items-center gap-3 text-xs text-muted-foreground">
+        {activeProject ? (
+          <Tooltip>
+            <TooltipTrigger
+              render={
+                <button
+                  type="button"
+                  aria-label={`New thread in ${activeProjectName}`}
+                  onClick={onNewThreadInProject}
+                  className="inline-flex min-w-0 cursor-pointer items-center gap-1.5 rounded-sm transition-colors hover:text-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
+                />
+              }
+            >
+              <ProjectFavicon project={activeProject} className="size-3.5 shrink-0" />
+              <span className="max-w-40 truncate font-medium">{activeProjectName}</span>
+            </TooltipTrigger>
+            <TooltipPopup side="top">New thread in {activeProjectName}</TooltipPopup>
+          </Tooltip>
+        ) : null}
+        {activeThreadShell?.branch ? (
+          <span className="hidden min-w-0 items-center gap-1 min-[560px]:inline-flex">
+            <GitBranchIcon aria-hidden className="size-3.5 shrink-0" />
+            <span className="max-w-48 truncate font-mono text-2xs">{activeThreadShell.branch}</span>
+          </span>
+        ) : null}
+        {pullRequest ? (
+          <a
+            href={pullRequest.url}
+            target="_blank"
+            rel="noreferrer"
+            className="hidden items-center gap-1 rounded-sm transition-colors hover:text-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring min-[560px]:inline-flex"
+          >
+            <PullRequestGlyph.pullRequest />
+            <span className="font-mono text-2xs">PR #{pullRequest.number}</span>
+          </a>
+        ) : null}
+        {metaStatusLabel ? (
+          <span className="hidden truncate min-[560px]:inline">{metaStatusLabel}</span>
+        ) : null}
+      </div>
     </div>
   );
 });

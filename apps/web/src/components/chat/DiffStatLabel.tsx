@@ -25,8 +25,18 @@ export const DiffStatLabel = memo(function DiffStatLabel(props: {
   className?: string;
   showParentheses?: boolean;
   layout?: "aligned" | "inline";
+  /** Proportional green/red bar before the counts (file rows in the turn card). */
+  showBar?: boolean;
 }) {
-  const { additions, deletions, className, showParentheses = false, layout = "aligned" } = props;
+  const {
+    additions,
+    deletions,
+    className,
+    showParentheses = false,
+    layout = "aligned",
+    showBar = false,
+  } = props;
+  const total = additions + deletions;
   return (
     <>
       {showParentheses && <span className="text-muted-foreground/70">(</span>}
@@ -35,11 +45,26 @@ export const DiffStatLabel = memo(function DiffStatLabel(props: {
         aria-label={`${additions} additions, ${deletions} deletions`}
         className={cn(
           layout === "inline"
-            ? "inline-flex items-center gap-1 tabular-nums align-middle"
+            ? "inline-flex items-center gap-1.5 tabular-nums align-middle"
             : "inline-grid grid-cols-[4ch_4ch] gap-2 text-right tabular-nums align-middle",
           className,
         )}
       >
+        {showBar && total > 0 ? (
+          <span
+            aria-hidden="true"
+            className="flex h-1.5 w-10 shrink-0 overflow-hidden rounded-full bg-muted-foreground/15"
+          >
+            <span
+              className="h-full bg-diff-addition"
+              style={{ width: `${Math.max(8, (additions / total) * 100)}%` }}
+            />
+            <span
+              className="h-full bg-diff-deletion"
+              style={{ width: `${Math.max(8, (deletions / total) * 100)}%` }}
+            />
+          </span>
+        ) : null}
         <span aria-hidden="true" className="font-mono text-diff-addition">
           +{formatCompactDiffCount(additions)}
         </span>
