@@ -451,11 +451,27 @@ const STANDARD_DARK_THEME_COLORS: ThemeColors = {
  * carries the flagship DAK Chat palette used to fill roles omitted by theme
  * files.
  */
+/** The Graphite layout is opt-in; the standard palette follows it so a draft
+ *  seeded while it is on paints the Graphite hierarchy, and the shared seeds
+ *  keep serving the default look (and mobile-adjacent consumers) while off. */
+function newLayoutEnabled(): boolean {
+  return typeof document !== "undefined" && document.documentElement.dataset.newLayout === "true";
+}
+
+let standardGraphiteLightThemeColors: ThemeColors | undefined;
+let standardGraphiteDarkThemeColors: ThemeColors | undefined;
+
 export function getStandardThemeColors(appearance: ThemeAppearance): ThemeColors {
-  if (appearance === "dark") {
-    return (standardDarkThemeColors ??= decodeThemeColors(STANDARD_DARK_THEME_COLORS));
+  if (newLayoutEnabled()) {
+    if (appearance === "dark") {
+      return (standardGraphiteDarkThemeColors ??= decodeThemeColors(STANDARD_DARK_THEME_COLORS));
+    }
+    return (standardGraphiteLightThemeColors ??= decodeThemeColors(STANDARD_LIGHT_THEME_COLORS));
   }
-  return (standardLightThemeColors ??= decodeThemeColors(STANDARD_LIGHT_THEME_COLORS));
+  if (appearance === "dark") {
+    return (standardDarkThemeColors ??= decodeThemeColors(DAK_CODE_DARK_THEME_COLORS));
+  }
+  return (standardLightThemeColors ??= decodeThemeColors(DAK_CODE_LIGHT_THEME_COLORS));
 }
 
 type ThemeRgbColor = {
@@ -972,18 +988,26 @@ function readableThemeText(
 
 // Match the perceived strength of the stock palettes rather than choosing an
 // arbitrary foreground mix. These are the measured contrast ratios of the
-// stock muted text on the stock canvases.
-const STANDARD_LIGHT_MUTED_CONTRAST = 6.045;
-const STANDARD_DARK_MUTED_CONTRAST = 7.205;
+// stock muted text on the stock canvases: Stone defaults first, then the
+// stronger Graphite values while the new layout is on.
+const STANDARD_LIGHT_MUTED_CONTRAST = 4.705;
+const STANDARD_DARK_MUTED_CONTRAST = 5.082;
+const GRAPHITE_LIGHT_MUTED_CONTRAST = 6.045;
+const GRAPHITE_DARK_MUTED_CONTRAST = 7.205;
 
 function standardMutedThemeText(
   background: ThemeRgbColor,
   foreground: ThemeRgbColor,
 ): ThemeRgbColor {
+  const graphite = newLayoutEnabled();
   const target =
     themeRelativeLuminance(background) < 0.179
-      ? STANDARD_DARK_MUTED_CONTRAST
-      : STANDARD_LIGHT_MUTED_CONTRAST;
+      ? graphite
+        ? GRAPHITE_DARK_MUTED_CONTRAST
+        : STANDARD_DARK_MUTED_CONTRAST
+      : graphite
+        ? GRAPHITE_LIGHT_MUTED_CONTRAST
+        : STANDARD_LIGHT_MUTED_CONTRAST;
   return readableThemeText(background, foreground, 1, target);
 }
 

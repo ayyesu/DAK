@@ -68,6 +68,7 @@ import {
   applyAppearanceBackground,
 } from "~/appearanceBackground";
 import { useLocalStorage } from "../hooks/useLocalStorage";
+import { useNewLayoutEnabled } from "../hooks/useNewLayout";
 import { useClientSettings } from "../hooks/useSettings";
 import { useDisplayHasNotch } from "../hooks/useDisplayHasNotch";
 import { resolveIslandStyle } from "../lib/islandStyle";
@@ -209,6 +210,7 @@ function RootRouteView() {
           <GlassAppearanceSync />
           <BackgroundAppearanceSync />
           <FontAppearanceSync />
+          <NewLayoutSync />
           <ProviderAuthCallbackCoordinator />
           <CustomSnoozeDialogHost />
           <CommandPalette>
@@ -250,6 +252,7 @@ function RootRouteView() {
         <GlassAppearanceSync />
         <BackgroundAppearanceSync />
         <FontAppearanceSync />
+        <NewLayoutSync />
         <ProviderAuthCallbackCoordinator />
         <ChatGptWelcomeCoordinator />
         <FirstRunGate
@@ -328,6 +331,22 @@ function EnvironmentThemeSync() {
   // Ordered after the palette sync so a first-run client adopting the
   // environment's own theme finds it already in the library.
   useDefaultThemeAdoption();
+  return null;
+}
+
+/** The Graphite stage layout is device-local (see useNewLayout): flip the
+ *  attribute the scoped tokens and frame rules key off. Theme sync above
+ *  still wins for installed themes — their mapping follows this block. */
+function NewLayoutSync() {
+  const [enabled] = useNewLayoutEnabled();
+  useEffect(() => {
+    if (enabled) {
+      document.documentElement.dataset.newLayout = "true";
+    } else {
+      delete document.documentElement.dataset.newLayout;
+    }
+    syncBrowserChromeTheme();
+  }, [enabled]);
   return null;
 }
 

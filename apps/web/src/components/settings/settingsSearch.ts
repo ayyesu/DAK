@@ -266,6 +266,12 @@ export const SETTINGS_SEARCH_ITEMS = [
     searchTerms: ["transparent transparency solid menus dialogs composer"],
   },
   {
+    id: "setting-new-layout",
+    title: "New layout",
+    to: "/settings/appearance",
+    searchTerms: ["graphite stage layout sidebar dock launcher experimental"],
+  },
+  {
     id: "setting-background-image",
     title: "Background picture",
     to: "/settings/appearance",

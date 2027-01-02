@@ -80,6 +80,7 @@ import {
   useTheme,
 } from "../../hooks/useTheme";
 import { useLocalStorage } from "../../hooks/useLocalStorage";
+import { useNewLayoutEnabled } from "../../hooks/useNewLayout";
 import {
   useScopedSettings,
   useScopedSettingsMixed,
@@ -1064,6 +1065,17 @@ function BackgroundActivityAdvancedDialog({
   );
 }
 
+function NewLayoutSwitch() {
+  const [enabled, setEnabled] = useNewLayoutEnabled();
+  return (
+    <Switch
+      checked={enabled}
+      onCheckedChange={(checked) => setEnabled(Boolean(checked))}
+      aria-label="New layout"
+    />
+  );
+}
+
 export function AppearanceSettingsPanel() {
   const {
     appearanceMode,
@@ -1126,6 +1138,12 @@ export function AppearanceSettingsPanel() {
       <BackgroundImageSection />
 
       <SettingsSection id="appearance-interface" title="Interface">
+        <SettingsRow
+          {...searchableSetting("setting-new-layout")}
+          description="The Graphite stage layout: raised stage, status sidebar, dock and title-bar island. Off by default; this device only."
+          control={<NewLayoutSwitch />}
+        />
+
         <SettingsRow
           {...searchableSetting("setting-appearance-contrast")}
           description="Adjust the contrast of colors and borders across the interface."

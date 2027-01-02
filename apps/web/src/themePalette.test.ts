@@ -91,31 +91,41 @@ describe("theme files", () => {
   });
 
   it("keeps stock dark controls in the layered surface hierarchy", () => {
-    expectThemeColors(getStandardThemeColors("dark"), {
-      canvas: "#111216",
-      surface: "#191b21",
-      surfaceRaised: "#191b21",
-      surfaceOverlay: "#191b21",
-      toolbarControl: "#191b21",
-      secondary: "#22252d",
-      muted: "#22252d",
-      accentSurface: "#22252d",
-    });
+    vi.stubGlobal("document", { documentElement: { dataset: { newLayout: "true" } } });
+    try {
+      expectThemeColors(getStandardThemeColors("dark"), {
+        canvas: "#111216",
+        surface: "#191b21",
+        surfaceRaised: "#191b21",
+        surfaceOverlay: "#191b21",
+        toolbarControl: "#191b21",
+        secondary: "#22252d",
+        muted: "#22252d",
+        accentSurface: "#22252d",
+      });
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it("keeps the stock sidebar and chat on distinct surfaces in both appearances", () => {
-    expectThemeColors(getStandardThemeColors("light"), {
-      canvas: "#ffffff",
-      sidebar: "#f4f5f7",
-      sidebarRowActive: "#e6e9ef",
-      messageSurface: "#eef0f3",
-    });
-    expectThemeColors(getStandardThemeColors("dark"), {
-      canvas: "#111216",
-      sidebar: "#0c0d10",
-      sidebarRowActive: "#262a33",
-      messageSurface: "#22252d",
-    });
+    vi.stubGlobal("document", { documentElement: { dataset: { newLayout: "true" } } });
+    try {
+      expectThemeColors(getStandardThemeColors("light"), {
+        canvas: "#ffffff",
+        sidebar: "#f4f5f7",
+        sidebarRowActive: "#e6e9ef",
+        messageSurface: "#eef0f3",
+      });
+      expectThemeColors(getStandardThemeColors("dark"), {
+        canvas: "#111216",
+        sidebar: "#0c0d10",
+        sidebarRowActive: "#262a33",
+        messageSurface: "#22252d",
+      });
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it("derives readable, distinctive vivid palettes from exact seeds", () => {

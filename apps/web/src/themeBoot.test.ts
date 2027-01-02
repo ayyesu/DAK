@@ -493,8 +493,19 @@ describe("index.html boot script", () => {
 
     expect(boot.themeId).toBeUndefined();
     expect(boot.themeSelected).toBeUndefined();
+    expect(boot.backgroundColor).toBe("#dfdedb");
+    expect(boot.metaContent).toBe("#dfdedb");
+  });
+
+  it("uses the graphite boot colours only while the new layout is enabled", () => {
+    const boot = runBootScript({
+      storage: { [THEME_STORAGE_KEY]: "light", "dak:new-layout:v1": "true" },
+      prefersDark: false,
+    });
+
     expect(boot.backgroundColor).toBe("#f4f5f7");
     expect(boot.metaContent).toBe("#f4f5f7");
+    expect(boot.bootVariables["--boot-background"]).toBe("#ffffff");
   });
 
   it("leaves unknown preferences unthemed so the runtime default applies", () => {
