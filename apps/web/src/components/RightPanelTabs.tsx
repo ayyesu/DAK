@@ -1197,11 +1197,11 @@ export function RightPanelTabs(props: RightPanelTabsProps) {
                   onAuxClick={(event) => handleTabAuxClick(event, surface)}
                   onContextMenu={(event) => void handleTabContextMenu(event, surface)}
                   className={cn(
-                    "cursor-pointer group/tab flex h-6 max-w-36 shrink-0 items-center gap-0.5 rounded-md pr-2 pl-1.5 text-xs",
+                    "cursor-pointer group/tab flex h-8 max-w-44 shrink-0 items-center gap-1 rounded-lg pr-2.5 pl-2 text-sm",
                     ownsDesktopTitleBar && "[-webkit-app-region:no-drag]",
                     active
-                      ? "bg-accent text-foreground"
-                      : "text-muted-foreground hover:bg-accent/60 hover:text-foreground",
+                      ? "bg-muted font-semibold text-foreground"
+                      : "font-medium text-muted-foreground hover:bg-muted/60 hover:text-foreground",
                   )}
                 >
                   <PanelTabCloseButton
